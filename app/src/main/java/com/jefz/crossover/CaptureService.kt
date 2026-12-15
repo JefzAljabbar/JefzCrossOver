@@ -7,6 +7,8 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.media.AudioFormat
 import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
@@ -64,6 +66,7 @@ class CaptureService : Service() {
         // mode: 0 Normal (L=MidHigh, R=Sub), 1 Swap (L=Sub, R=MidHigh), 2 Mono full, 3 Senyap
         @Volatile var mode = 0
         @Volatile var fc = 100
+        @Volatile var gain = 1.0f
         @Volatile var inDb = -120f
         @Volatile var outDb = -120f
         @Volatile var running = false
@@ -87,7 +90,7 @@ class CaptureService : Service() {
 
         val resultCode = intent.getIntExtra("resultCode", 0)
         val data = intent.getParcelableExtra<Intent>("data")
-        val alarmOut = intent.getBooleanExtra("alarmOut", false)
+        val btOnly = intent.getBooleanExtra("btOnly", true)
         if (data == null) {
             status = "Gagal: data izin kosong"
             stopSelf()
@@ -125,7 +128,7 @@ class CaptureService : Service() {
                 .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                 .build()
             val attrs = AudioAttributes.Builder()
-                .setUsage(if (alarmOut) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_MEDIA)
+                .setUsage(AudioAttributes.USAGE_ALARM)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                 .build()
             val minOut = AudioTrack.getMinBufferSize(
@@ -138,8 +141,22 @@ class CaptureService : Service() {
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
 
+            var btInfo = "output default"
+            if (btOnly) {
+                val am = getSystemService(AUDIO_SERVICE) as AudioManager
+                val bt = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                    .firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
+                btInfo = if (bt == null) {
+                    "BT A2DP tidak ditemukan, pakai default"
+                } else if (track!!.setPreferredDevice(bt)) {
+                    "hanya BT: " + bt.productName
+                } else {
+                    "gagal set BT, pakai default"
+                }
+            }
+
             running = true
-            status = "Jalan (output: " + (if (alarmOut) "ALARM" else "MEDIA") + ")"
+            status = "Jalan (ALARM, " + btInfo + ")"
             worker = Thread { loop() }.also { it.start() }
         } catch (e: Exception) {
             status = "Gagal: " + e.message
@@ -172,6 +189,7 @@ class CaptureService : Service() {
             if (n <= 0) continue
 
             val m = mode
+            val g = gain.toDouble()
             var pin = 0
             var pout = 0
             var i = 0
@@ -192,8 +210,8 @@ class CaptureService : Service() {
                     2 -> { outL = mono; outR = mono }
                     else -> { outL = 0.0; outR = 0.0 }
                 }
-                val sl = (outL * 32767.0).coerceIn(-32768.0, 32767.0).toInt()
-                val sr = (outR * 32767.0).coerceIn(-32768.0, 32767.0).toInt()
+                val sl = (outL * g * 32767.0).coerceIn(-32768.0, 32767.0).toInt()
+                val sr = (outR * g * 32767.0).coerceIn(-32768.0, 32767.0).toInt()
                 out[i] = sl.toShort()
                 out[i + 1] = sr.toShort()
                 pout = maxOf(pout, abs(sl), abs(sr))

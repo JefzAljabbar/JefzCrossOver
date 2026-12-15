@@ -46,6 +46,11 @@ class MainActivity : Activity() {
         tvStatus.textSize = 16f
         root.addView(tvStatus)
 
+        val tvHint = TextView(this)
+        tvHint.text = "Pakai: set volume MEDIA = 0, atur volume ALARM di pengaturan HP, lalu START."
+        tvHint.textSize = 13f
+        root.addView(tvHint)
+
         val rg = RadioGroup(this)
         val names = arrayOf(
             "Normal (L=MidHigh, R=Sub)",
@@ -82,8 +87,26 @@ class MainActivity : Activity() {
         root.addView(sb)
 
         cbAlarm = CheckBox(this)
-        cbAlarm.text = "Output lewat stream ALARM (ubah sebelum START)"
+        cbAlarm.text = "Output hanya ke Bluetooth, bukan speaker HP (ubah sebelum START)"
+        cbAlarm.isChecked = true
         root.addView(cbAlarm)
+
+        val tvGain = TextView(this)
+        tvGain.text = "Gain output: 100%"
+        root.addView(tvGain)
+
+        val sbGain = SeekBar(this)
+        sbGain.max = 100
+        sbGain.progress = 100
+        sbGain.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                CaptureService.gain = p / 100f
+                tvGain.text = "Gain output: $p%"
+            }
+            override fun onStartTrackingTouch(s: SeekBar?) {}
+            override fun onStopTrackingTouch(s: SeekBar?) {}
+        })
+        root.addView(sbGain)
 
         tvMeter = TextView(this)
         tvMeter.textSize = 18f
@@ -135,7 +158,7 @@ class MainActivity : Activity() {
             val i = Intent(this, CaptureService::class.java)
             i.putExtra("resultCode", resultCode)
             i.putExtra("data", data)
-            i.putExtra("alarmOut", cbAlarm.isChecked)
+            i.putExtra("btOnly", cbAlarm.isChecked)
             startForegroundService(i)
         }
     }
