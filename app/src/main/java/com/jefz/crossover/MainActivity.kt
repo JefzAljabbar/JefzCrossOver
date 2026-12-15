@@ -47,9 +47,18 @@ class MainActivity : Activity() {
         root.addView(tvStatus)
 
         val tvHint = TextView(this)
-        tvHint.text = "Pakai: set volume MEDIA = 0, atur volume ALARM di pengaturan HP, lalu START."
+        tvHint.text = "Pakai: aktifkan 'Nonaktifkan volume absolut' di Opsi Developer, sambung ulang Bluetooth, set volume MEDIA = 0, atur volume ALARM, lalu START."
         tvHint.textSize = 13f
         root.addView(tvHint)
+
+        val btnDev = Button(this)
+        btnDev.text = "Buka Opsi Developer"
+        btnDev.setOnClickListener {
+            try {
+                startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+            } catch (e: Exception) {}
+        }
+        root.addView(btnDev)
 
         val rg = RadioGroup(this)
         val names = arrayOf(

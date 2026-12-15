@@ -1,6 +1,7 @@
 package com.jefz.crossover
 
 import android.app.Notification
+import android.bluetooth.BluetoothAdapter
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
@@ -149,7 +150,7 @@ class CaptureService : Service() {
                 btInfo = if (bt == null) {
                     "BT A2DP tidak ditemukan, pakai default"
                 } else if (track!!.setPreferredDevice(bt)) {
-                    "hanya BT: " + bt.productName
+                    "hanya BT: " + btName(bt)
                 } else {
                     "gagal set BT, pakai default"
                 }
@@ -221,6 +222,17 @@ class CaptureService : Service() {
 
             inDb = if (pin > 0) 20f * log10(pin / 32768f) else -120f
             outDb = if (pout > 0) 20f * log10(pout / 32768f) else -120f
+        }
+    }
+
+    private fun btName(d: AudioDeviceInfo): String {
+        return try {
+            val addr = d.address
+            val n = BluetoothAdapter.getDefaultAdapter()?.bondedDevices
+                ?.firstOrNull { it.address == addr }?.name
+            (n ?: d.productName.toString()) + " (" + addr + ")"
+        } catch (e: Exception) {
+            d.productName.toString()
         }
     }
 
