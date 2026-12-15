@@ -28,10 +28,22 @@ class MainActivity : Activity() {
     private lateinit var tvStatus: TextView
     private lateinit var tvMeter: TextView
     private lateinit var tvFc: TextView
-    private lateinit var cbAlarm: CheckBox
+    private lateinit var tvVol: TextView
+    private lateinit var tvMax: TextView
+    private lateinit var sbVol: SeekBar
+    private lateinit var sbMax: SeekBar
+    private lateinit var cbBt: CheckBox
+    private var touchingVol = false
+
+    private fun volLabel(): String {
+        val s = CaptureService.step
+        val db = if (s <= 0) "mute" else "%.1f dB".format(CaptureService.dbFor(s))
+        return "Volume: $s / ${CaptureService.STEPS} ($db)"
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CaptureService.load(this)
 
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
@@ -47,7 +59,9 @@ class MainActivity : Activity() {
         root.addView(tvStatus)
 
         val tvHint = TextView(this)
-        tvHint.text = "Pakai: aktifkan 'Nonaktifkan volume absolut' di Opsi Developer, sambung ulang Bluetooth, set volume MEDIA = 0, atur volume ALARM, lalu START."
+        tvHint.text = "Pakai: Opsi Developer > matikan volume absolut, sambung ulang BT, " +
+            "volume MEDIA = 0, volume ALARM = plafon aman, lalu START. " +
+            "Atur volume dengan tombol fisik atau tombol Vol di notifikasi."
         tvHint.textSize = 13f
         root.addView(tvHint)
 
@@ -60,6 +74,52 @@ class MainActivity : Activity() {
         }
         root.addView(btnDev)
 
+        // Volume
+        tvVol = TextView(this)
+        tvVol.textSize = 18f
+        tvVol.text = volLabel()
+        root.addView(tvVol)
+
+        sbVol = SeekBar(this)
+        sbVol.max = CaptureService.STEPS
+        sbVol.progress = CaptureService.step
+        sbVol.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    CaptureService.setStep(this@MainActivity, p)
+                    tvVol.text = volLabel()
+                }
+            }
+            override fun onStartTrackingTouch(s: SeekBar?) { touchingVol = true }
+            override fun onStopTrackingTouch(s: SeekBar?) {
+                touchingVol = false
+                sbVol.progress = CaptureService.step
+            }
+        })
+        root.addView(sbVol)
+
+        tvMax = TextView(this)
+        tvMax.text = "Batas maksimum volume: ${CaptureService.maxStep}"
+        root.addView(tvMax)
+
+        sbMax = SeekBar(this)
+        sbMax.max = CaptureService.STEPS - 1 // progress 0..49 = batas 1..50
+        sbMax.progress = CaptureService.maxStep - 1
+        sbMax.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    CaptureService.setMax(this@MainActivity, p + 1)
+                    tvMax.text = "Batas maksimum volume: ${CaptureService.maxStep}"
+                    tvVol.text = volLabel()
+                    sbVol.progress = CaptureService.step
+                }
+            }
+            override fun onStartTrackingTouch(s: SeekBar?) {}
+            override fun onStopTrackingTouch(s: SeekBar?) {}
+        })
+        root.addView(sbMax)
+
+        // Mode
         val rg = RadioGroup(this)
         val names = arrayOf(
             "Normal (L=MidHigh, R=Sub)",
@@ -73,49 +133,37 @@ class MainActivity : Activity() {
             rb.text = names[i]
             rg.addView(rb)
         }
-        rg.check(100)
-        rg.setOnCheckedChangeListener { _, id -> CaptureService.mode = id - 100 }
+        rg.check(100 + CaptureService.mode)
+        rg.setOnCheckedChangeListener { _, id ->
+            CaptureService.mode = id - 100
+            CaptureService.save(this)
+        }
         root.addView(rg)
 
+        // Crossover
         tvFc = TextView(this)
-        tvFc.text = "Crossover: 100 Hz"
+        tvFc.text = "Crossover: ${CaptureService.fc} Hz"
         root.addView(tvFc)
 
-        val sb = SeekBar(this)
-        sb.max = 200 // 50..250 Hz
-        sb.progress = 50
-        sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        val sbFc = SeekBar(this)
+        sbFc.max = 200 // 50..250 Hz
+        sbFc.progress = CaptureService.fc - 50
+        sbFc.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
                 val f = 50 + p
                 CaptureService.fc = f
                 tvFc.text = "Crossover: $f Hz"
+                if (fromUser) CaptureService.save(this@MainActivity)
             }
             override fun onStartTrackingTouch(s: SeekBar?) {}
             override fun onStopTrackingTouch(s: SeekBar?) {}
         })
-        root.addView(sb)
+        root.addView(sbFc)
 
-        cbAlarm = CheckBox(this)
-        cbAlarm.text = "Output hanya ke Bluetooth, bukan speaker HP (ubah sebelum START)"
-        cbAlarm.isChecked = true
-        root.addView(cbAlarm)
-
-        val tvGain = TextView(this)
-        tvGain.text = "Gain output: 100%"
-        root.addView(tvGain)
-
-        val sbGain = SeekBar(this)
-        sbGain.max = 100
-        sbGain.progress = 100
-        sbGain.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                CaptureService.gain = p / 100f
-                tvGain.text = "Gain output: $p%"
-            }
-            override fun onStartTrackingTouch(s: SeekBar?) {}
-            override fun onStopTrackingTouch(s: SeekBar?) {}
-        })
-        root.addView(sbGain)
+        cbBt = CheckBox(this)
+        cbBt.text = "Output hanya ke Bluetooth, bukan speaker HP (ubah sebelum START)"
+        cbBt.isChecked = true
+        root.addView(cbBt)
 
         tvMeter = TextView(this)
         tvMeter.textSize = 18f
@@ -132,6 +180,10 @@ class MainActivity : Activity() {
                 tvMeter.text = "Capture masuk: %.1f dB\nOutput: %.1f dB".format(
                     CaptureService.inDb, CaptureService.outDb)
                 btn.text = if (CaptureService.running) "STOP" else "START"
+                if (!touchingVol) {
+                    sbVol.progress = CaptureService.step
+                    tvVol.text = volLabel()
+                }
                 handler.postDelayed(this, 200)
             }
         })
@@ -167,7 +219,7 @@ class MainActivity : Activity() {
             val i = Intent(this, CaptureService::class.java)
             i.putExtra("resultCode", resultCode)
             i.putExtra("data", data)
-            i.putExtra("btOnly", cbAlarm.isChecked)
+            i.putExtra("btOnly", cbBt.isChecked)
             startForegroundService(i)
         }
     }

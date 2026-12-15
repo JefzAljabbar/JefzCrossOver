@@ -1,27 +1,34 @@
 package com.jefz.crossover
 
 import android.app.Notification
-import android.bluetooth.BluetoothAdapter
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
+import android.bluetooth.BluetoothAdapter
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
-import android.media.AudioManager
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.AudioTrack
+import android.media.VolumeProvider
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.IBinder
 import android.os.Process
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.log10
+import kotlin.math.pow
 import kotlin.math.sin
 
 class Biquad {
@@ -67,22 +74,77 @@ class CaptureService : Service() {
         // mode: 0 Normal (L=MidHigh, R=Sub), 1 Swap (L=Sub, R=MidHigh), 2 Mono full, 3 Senyap
         @Volatile var mode = 0
         @Volatile var fc = 100
-        @Volatile var gain = 1.0f
+        @Volatile var step = 15
+        @Volatile var maxStep = 50
         @Volatile var inDb = -120f
         @Volatile var outDb = -120f
         @Volatile var running = false
         @Volatile var status = "Berhenti"
+        @Volatile var instance: CaptureService? = null
         const val FS = 48000
+        const val STEPS = 50
+
+        // step 1 = -50 dB, step 50 = 0 dB, step 0 = mute
+        fun dbFor(s: Int): Double =
+            if (s <= 0) -99.0 else -50.0 * (STEPS - s) / (STEPS - 1.0)
+
+        fun gainFor(s: Int): Double =
+            if (s <= 0) 0.0 else 10.0.pow(dbFor(s) / 20.0)
+
+        fun load(ctx: Context) {
+            val p = ctx.getSharedPreferences("cfg", Context.MODE_PRIVATE)
+            maxStep = p.getInt("maxStep", STEPS).coerceIn(1, STEPS)
+            step = p.getInt("step", 15).coerceIn(0, maxStep)
+            fc = p.getInt("fc", 100).coerceIn(50, 250)
+            mode = p.getInt("mode", 0).coerceIn(0, 3)
+        }
+
+        fun save(ctx: Context) {
+            ctx.getSharedPreferences("cfg", Context.MODE_PRIVATE).edit()
+                .putInt("maxStep", maxStep)
+                .putInt("step", step)
+                .putInt("fc", fc)
+                .putInt("mode", mode)
+                .apply()
+        }
+
+        fun setStep(ctx: Context, v: Int) {
+            step = v.coerceIn(0, maxStep)
+            save(ctx)
+            instance?.syncUi()
+        }
+
+        fun setMax(ctx: Context, v: Int) {
+            maxStep = v.coerceIn(1, STEPS)
+            if (step > maxStep) step = maxStep
+            save(ctx)
+            instance?.syncUi()
+        }
     }
 
     private var projection: MediaProjection? = null
     private var record: AudioRecord? = null
     private var track: AudioTrack? = null
     private var worker: Thread? = null
+    private var session: MediaSession? = null
+    private var provider: VolumeProvider? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val a = intent?.action
+        if (a != null) {
+            if (!running) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            when (a) {
+                "VOL_UP" -> setStep(this, step + 1)
+                "VOL_DOWN" -> setStep(this, step - 1)
+                "STOP" -> stopSelf()
+            }
+            return START_NOT_STICKY
+        }
         if (intent == null) {
             stopSelf()
             return START_NOT_STICKY
@@ -156,6 +218,8 @@ class CaptureService : Service() {
                 }
             }
 
+            startSession()
+            instance = this
             running = true
             status = "Jalan (ALARM, " + btInfo + ")"
             worker = Thread { loop() }.also { it.start() }
@@ -167,12 +231,46 @@ class CaptureService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun startSession() {
+        val s = MediaSession(this, "JefzCrossover")
+        val vp = object : VolumeProvider(VOLUME_CONTROL_ABSOLUTE, STEPS, step) {
+            override fun onSetVolumeTo(volume: Int) {
+                CaptureService.setStep(this@CaptureService, volume)
+            }
+
+            override fun onAdjustVolume(direction: Int) {
+                CaptureService.setStep(this@CaptureService, CaptureService.step + direction)
+            }
+        }
+        s.setPlaybackToRemote(vp)
+        s.setPlaybackState(
+            PlaybackState.Builder()
+                .setState(PlaybackState.STATE_PLAYING, 0L, 1f)
+                .setActions(0L)
+                .build()
+        )
+        s.isActive = true
+        session = s
+        provider = vp
+    }
+
+    fun syncUi() {
+        try {
+            provider?.currentVolume = step
+            val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(1, buildNotification())
+        } catch (_: Exception) {}
+    }
+
     private fun loop() {
         val rec = record ?: return
         val trk = track ?: return
         val lp1 = Biquad(); val lp2 = Biquad()
         val hp1 = Biquad(); val hp2 = Biquad()
         var curFc = -1
+        var curG = 0.0
+        var ramp = 0.0
+        val rampInc = 1.0 / (FS * 2.0) // soft start 2 detik
         val buf = ShortArray(1920) // 960 frame stereo = 20 ms
         val out = ShortArray(1920)
 
@@ -190,7 +288,7 @@ class CaptureService : Service() {
             if (n <= 0) continue
 
             val m = mode
-            val g = gain.toDouble()
+            val tg = gainFor(step)
             var pin = 0
             var pout = 0
             var i = 0
@@ -198,6 +296,10 @@ class CaptureService : Service() {
                 val l = buf[i].toInt()
                 val r = buf[i + 1].toInt()
                 pin = maxOf(pin, abs(l), abs(r))
+
+                curG += (tg - curG) * 0.0007
+                if (ramp < 1.0) ramp = minOf(1.0, ramp + rampInc)
+                val g = curG * ramp
 
                 val mono = (l + r) / 2.0 / 32768.0
                 val low = lp2.process(lp1.process(mono))
@@ -244,10 +346,14 @@ class CaptureService : Service() {
         try { track?.stop() } catch (_: Exception) {}
         try { track?.release() } catch (_: Exception) {}
         try { projection?.stop() } catch (_: Exception) {}
+        try { session?.isActive = false } catch (_: Exception) {}
+        try { session?.release() } catch (_: Exception) {}
         record = null; track = null; projection = null; worker = null
+        session = null; provider = null
     }
 
     override fun onDestroy() {
+        instance = null
         cleanup()
         if (!status.startsWith("Gagal")) status = "Berhenti"
         inDb = -120f
@@ -255,14 +361,37 @@ class CaptureService : Service() {
         super.onDestroy()
     }
 
+    private fun pi(action: String, code: Int): PendingIntent {
+        val i = Intent(this, CaptureService::class.java).setAction(action)
+        return PendingIntent.getService(
+            this, code, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun act(title: String, action: String, code: Int): Notification.Action {
+        return Notification.Action.Builder(
+            Icon.createWithResource(this, android.R.drawable.ic_media_play),
+            title, pi(action, code)
+        ).build()
+    }
+
+    private fun buildNotification(): Notification {
+        return Notification.Builder(this, "xo")
+            .setContentTitle("Jefz Crossover jalan")
+            .setContentText("Volume: $step / $STEPS (batas $maxStep)")
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .addAction(act("Vol -", "VOL_DOWN", 1))
+            .addAction(act("Vol +", "VOL_UP", 2))
+            .addAction(act("Stop", "STOP", 3))
+            .build()
+    }
+
     private fun startAsForeground() {
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         val ch = NotificationChannel("xo", "Crossover", NotificationManager.IMPORTANCE_LOW)
         nm.createNotificationChannel(ch)
-        val n = Notification.Builder(this, "xo")
-            .setContentTitle("Jefz Crossover jalan")
-            .setSmallIcon(android.R.drawable.ic_media_play)
-            .build()
-        startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        startForeground(1, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
     }
 }
