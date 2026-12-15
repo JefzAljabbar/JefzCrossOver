@@ -11,19 +11,24 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
+import android.media.AudioRouting
 import android.media.AudioTrack
 import android.media.VolumeProvider
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -74,19 +79,22 @@ class CaptureService : Service() {
         // mode: 0 Normal (L=MidHigh, R=Sub), 1 Swap (L=Sub, R=MidHigh), 2 Mono full, 3 Senyap
         @Volatile var mode = 0
         @Volatile var fc = 100
-        @Volatile var step = 15
+        @Volatile var step = 35
         @Volatile var maxStep = 50
+        @Volatile var plafon = 0 // 0 = ikut pengaturan HP, >0 = indeks volume alarm saat app aktif
         @Volatile var inDb = -120f
         @Volatile var outDb = -120f
         @Volatile var running = false
         @Volatile var status = "Berhenti"
+        @Volatile var route = "-"
+        @Volatile var alarmDiag = "-"
         @Volatile var instance: CaptureService? = null
         const val FS = 48000
         const val STEPS = 50
 
-        // step 1 = -50 dB, step 50 = 0 dB, step 0 = mute
+        // step 1 = -40 dB, step 50 = 0 dB, step 0 = mute
         fun dbFor(s: Int): Double =
-            if (s <= 0) -99.0 else -50.0 * (STEPS - s) / (STEPS - 1.0)
+            if (s <= 0) -99.0 else -40.0 * (STEPS - s) / (STEPS - 1.0)
 
         fun gainFor(s: Int): Double =
             if (s <= 0) 0.0 else 10.0.pow(dbFor(s) / 20.0)
@@ -94,9 +102,10 @@ class CaptureService : Service() {
         fun load(ctx: Context) {
             val p = ctx.getSharedPreferences("cfg", Context.MODE_PRIVATE)
             maxStep = p.getInt("maxStep", STEPS).coerceIn(1, STEPS)
-            step = p.getInt("step", 15).coerceIn(0, maxStep)
+            step = p.getInt("step", 35).coerceIn(0, maxStep)
             fc = p.getInt("fc", 100).coerceIn(50, 250)
             mode = p.getInt("mode", 0).coerceIn(0, 3)
+            plafon = p.getInt("plafon", 0).coerceAtLeast(0)
         }
 
         fun save(ctx: Context) {
@@ -105,6 +114,7 @@ class CaptureService : Service() {
                 .putInt("step", step)
                 .putInt("fc", fc)
                 .putInt("mode", mode)
+                .putInt("plafon", plafon)
                 .apply()
         }
 
@@ -120,14 +130,29 @@ class CaptureService : Service() {
             save(ctx)
             instance?.syncUi()
         }
+
+        fun setPlafon(ctx: Context, v: Int) {
+            plafon = v.coerceAtLeast(0)
+            save(ctx)
+            instance?.syncPlafon()
+        }
     }
 
+    private val ui = Handler(Looper.getMainLooper())
     private var projection: MediaProjection? = null
     private var record: AudioRecord? = null
     private var track: AudioTrack? = null
     private var worker: Thread? = null
     private var session: MediaSession? = null
     private var provider: VolumeProvider? = null
+    private var routeListener: AudioRouting.OnRoutingChangedListener? = null
+    private var devCb: AudioDeviceCallback? = null
+
+    @Volatile private var muteOut = true
+    private var btOnlyFlag = true
+    private var plafonApplied = false
+    private var routeReady = false
+    private var startedAt = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -204,19 +229,28 @@ class CaptureService : Service() {
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
 
+            val am = getSystemService(AUDIO_SERVICE) as AudioManager
+            btOnlyFlag = btOnly
+            muteOut = btOnly
+            routeReady = false
+            plafonApplied = false
+            startedAt = SystemClock.elapsedRealtime()
+
             var btInfo = "output default"
             if (btOnly) {
-                val am = getSystemService(AUDIO_SERVICE) as AudioManager
-                val bt = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                    .firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
+                val bt = findA2dp(am)
                 btInfo = if (bt == null) {
-                    "BT A2DP tidak ditemukan, pakai default"
+                    "menunggu BT A2DP (output dibisukan)"
                 } else if (track!!.setPreferredDevice(bt)) {
                     "hanya BT: " + btName(bt)
                 } else {
-                    "gagal set BT, pakai default"
+                    "gagal set BT (output dibisukan)"
                 }
+                registerDeviceCallback(am)
             }
+            val rl = AudioRouting.OnRoutingChangedListener { ui.post { onRoute() } }
+            routeListener = rl
+            track!!.addOnRoutingChangedListener(rl, ui)
 
             startSession()
             instance = this
@@ -229,6 +263,94 @@ class CaptureService : Service() {
             stopSelf()
         }
         return START_NOT_STICKY
+    }
+
+    private fun findA2dp(am: AudioManager): AudioDeviceInfo? {
+        return am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
+    }
+
+    private fun registerDeviceCallback(am: AudioManager) {
+        val cb = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+                ui.post { onRoute() }
+            }
+
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+                ui.post { onRoute() }
+            }
+        }
+        am.registerAudioDeviceCallback(cb, ui)
+        devCb = cb
+    }
+
+    private fun refreshPreferred(am: AudioManager) {
+        val bt = findA2dp(am)
+        if (bt != null) {
+            track?.setPreferredDevice(bt)
+        } else {
+            muteOut = true
+            route = "menunggu Bluetooth"
+        }
+    }
+
+    private fun onRoute() {
+        val t = track ?: return
+        if (!running) return
+        try {
+            val am = getSystemService(AUDIO_SERVICE) as AudioManager
+            val d = t.routedDevice
+            val known = d != null
+            val isBt = d != null && d.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+            val young = SystemClock.elapsedRealtime() - startedAt < 1500
+
+            route = when {
+                d == null -> "belum ada rute"
+                isBt -> "Bluetooth A2DP"
+                d.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "SPEAKER HP"
+                else -> "tipe " + d.type
+            }
+
+            if (btOnlyFlag) {
+                muteOut = if (known) !isBt else young
+                if (known && !isBt) refreshPreferred(am)
+                routeReady = isBt || (!known && !young)
+            } else {
+                muteOut = false
+                routeReady = true
+            }
+            if (routeReady) syncPlafon()
+
+            alarmDiag = "Indeks alarm saat ini: " +
+                am.getStreamVolume(AudioManager.STREAM_ALARM) + " / " +
+                am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+        } catch (_: Exception) {}
+    }
+
+    fun syncPlafon() {
+        if (!routeReady) return
+        try {
+            val am = getSystemService(AUDIO_SERVICE) as AudioManager
+            val p = getSharedPreferences("cfg", Context.MODE_PRIVATE)
+            if (plafon > 0) {
+                if (!plafonApplied) {
+                    p.edit().putInt("alarmBackup", am.getStreamVolume(AudioManager.STREAM_ALARM)).apply()
+                    plafonApplied = true
+                }
+                val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+                am.setStreamVolume(AudioManager.STREAM_ALARM, plafon.coerceIn(1, max), 0)
+            } else if (plafonApplied) {
+                restoreAlarm(am)
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun restoreAlarm(am: AudioManager) {
+        val p = getSharedPreferences("cfg", Context.MODE_PRIVATE)
+        val b = p.getInt("alarmBackup", -1)
+        if (b >= 0) am.setStreamVolume(AudioManager.STREAM_ALARM, b, 0)
+        p.edit().remove("alarmBackup").apply()
+        plafonApplied = false
     }
 
     private fun startSession() {
@@ -270,6 +392,7 @@ class CaptureService : Service() {
         var curFc = -1
         var curG = 0.0
         var ramp = 0.0
+        var tick = 0
         val rampInc = 1.0 / (FS * 2.0) // soft start 2 detik
         val buf = ShortArray(1920) // 960 frame stereo = 20 ms
         val out = ShortArray(1920)
@@ -320,10 +443,17 @@ class CaptureService : Service() {
                 pout = maxOf(pout, abs(sl), abs(sr))
                 i += 2
             }
+            if (muteOut) {
+                java.util.Arrays.fill(out, 0, n, 0.toShort())
+                pout = 0
+            }
             trk.write(out, 0, n)
 
             inDb = if (pin > 0) 20f * log10(pin / 32768f) else -120f
             outDb = if (pout > 0) 20f * log10(pout / 32768f) else -120f
+
+            tick++
+            if (tick % 25 == 0) ui.post { onRoute() }
         }
     }
 
@@ -341,6 +471,12 @@ class CaptureService : Service() {
     private fun cleanup() {
         running = false
         try { worker?.join(500) } catch (_: Exception) {}
+        try {
+            val am = getSystemService(AUDIO_SERVICE) as AudioManager
+            if (plafonApplied) restoreAlarm(am)
+            devCb?.let { am.unregisterAudioDeviceCallback(it) }
+        } catch (_: Exception) {}
+        try { routeListener?.let { track?.removeOnRoutingChangedListener(it) } } catch (_: Exception) {}
         try { record?.stop() } catch (_: Exception) {}
         try { record?.release() } catch (_: Exception) {}
         try { track?.stop() } catch (_: Exception) {}
@@ -349,15 +485,19 @@ class CaptureService : Service() {
         try { session?.isActive = false } catch (_: Exception) {}
         try { session?.release() } catch (_: Exception) {}
         record = null; track = null; projection = null; worker = null
-        session = null; provider = null
+        session = null; provider = null; devCb = null; routeListener = null
+        routeReady = false
     }
 
     override fun onDestroy() {
         instance = null
+        ui.removeCallbacksAndMessages(null)
         cleanup()
         if (!status.startsWith("Gagal")) status = "Berhenti"
         inDb = -120f
         outDb = -120f
+        route = "-"
+        alarmDiag = "-"
         super.onDestroy()
     }
 

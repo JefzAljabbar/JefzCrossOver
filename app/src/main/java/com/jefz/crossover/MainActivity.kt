@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.os.Handler
@@ -26,14 +27,17 @@ class MainActivity : Activity() {
 
     private lateinit var btn: Button
     private lateinit var tvStatus: TextView
+    private lateinit var tvRoute: TextView
     private lateinit var tvMeter: TextView
     private lateinit var tvFc: TextView
     private lateinit var tvVol: TextView
     private lateinit var tvMax: TextView
+    private lateinit var tvPlafon: TextView
     private lateinit var sbVol: SeekBar
     private lateinit var sbMax: SeekBar
     private lateinit var cbBt: CheckBox
     private var touchingVol = false
+    private var alarmMax = 7
 
     private fun volLabel(): String {
         val s = CaptureService.step
@@ -41,9 +45,26 @@ class MainActivity : Activity() {
         return "Volume: $s / ${CaptureService.STEPS} ($db)"
     }
 
+    private fun plafonLabel(): String {
+        val p = CaptureService.plafon
+        return if (p <= 0) "Plafon musik: ikut pengaturan HP (tidak diubah)"
+        else "Plafon musik (volume alarm saat app aktif): $p / $alarmMax"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CaptureService.load(this)
+
+        val am = getSystemService(AUDIO_SERVICE) as AudioManager
+        alarmMax = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+
+        // pulihkan volume alarm jika sesi sebelumnya berhenti tak wajar
+        val pr = getSharedPreferences("cfg", MODE_PRIVATE)
+        val backup = pr.getInt("alarmBackup", -1)
+        if (backup >= 0 && !CaptureService.running) {
+            try { am.setStreamVolume(AudioManager.STREAM_ALARM, backup, 0) } catch (_: Exception) {}
+            pr.edit().remove("alarmBackup").apply()
+        }
 
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
@@ -58,9 +79,13 @@ class MainActivity : Activity() {
         tvStatus.textSize = 16f
         root.addView(tvStatus)
 
+        tvRoute = TextView(this)
+        tvRoute.textSize = 14f
+        root.addView(tvRoute)
+
         val tvHint = TextView(this)
         tvHint.text = "Pakai: Opsi Developer > matikan volume absolut, sambung ulang BT, " +
-            "volume MEDIA = 0, volume ALARM = plafon aman, lalu START. " +
+            "volume MEDIA = 0, lalu START. " +
             "Atur volume dengan tombol fisik atau tombol Vol di notifikasi."
         tvHint.textSize = 13f
         root.addView(tvHint)
@@ -118,6 +143,32 @@ class MainActivity : Activity() {
             override fun onStopTrackingTouch(s: SeekBar?) {}
         })
         root.addView(sbMax)
+
+        // Plafon musik
+        tvPlafon = TextView(this)
+        tvPlafon.text = plafonLabel()
+        root.addView(tvPlafon)
+
+        val sbPlafon = SeekBar(this)
+        sbPlafon.max = alarmMax
+        sbPlafon.progress = CaptureService.plafon.coerceAtMost(alarmMax)
+        sbPlafon.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    CaptureService.setPlafon(this@MainActivity, p)
+                    tvPlafon.text = plafonLabel()
+                }
+            }
+            override fun onStartTrackingTouch(s: SeekBar?) {}
+            override fun onStopTrackingTouch(s: SeekBar?) {}
+        })
+        root.addView(sbPlafon)
+
+        val tvPlafonNote = TextView(this)
+        tvPlafonNote.text = "Saat app aktif, volume alarm HP diatur ke plafon ini dan " +
+            "dikembalikan saat STOP. Alarm asli yang berbunyi saat app aktif ikut sekeras plafon."
+        tvPlafonNote.textSize = 12f
+        root.addView(tvPlafonNote)
 
         // Mode
         val rg = RadioGroup(this)
@@ -177,6 +228,7 @@ class MainActivity : Activity() {
         handler.post(object : Runnable {
             override fun run() {
                 tvStatus.text = "Status: " + CaptureService.status
+                tvRoute.text = "Rute output: " + CaptureService.route + "\n" + CaptureService.alarmDiag
                 tvMeter.text = "Capture masuk: %.1f dB\nOutput: %.1f dB".format(
                     CaptureService.inDb, CaptureService.outDb)
                 btn.text = if (CaptureService.running) "STOP" else "START"
