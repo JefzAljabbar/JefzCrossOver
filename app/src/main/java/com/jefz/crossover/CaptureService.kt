@@ -77,64 +77,53 @@ class CaptureService : Service() {
 
     companion object {
         // mode: 0 Normal (L=MidHigh, R=Sub), 1 Swap (L=Sub, R=MidHigh), 2 Mono full, 3 Senyap
+        const val FS = 48000
+        const val ZERO = 40   // posisi 0 dB = sama dengan level volume alarm HP
+        const val STEPS = 52  // 0 = mute, 1..52 = -39 dB .. +12 dB (1 dB per langkah)
+
         @Volatile var mode = 0
         @Volatile var fc = 100
-        @Volatile var step = 35
-        @Volatile var maxStep = 50
-        @Volatile var plafon = 0 // 0 = ikut pengaturan HP, >0 = indeks volume alarm saat app aktif
+        @Volatile var step = ZERO
         @Volatile var inDb = -120f
         @Volatile var outDb = -120f
         @Volatile var running = false
         @Volatile var status = "Berhenti"
         @Volatile var route = "-"
         @Volatile var alarmDiag = "-"
+        @Volatile var cbAdjust = 0
+        @Volatile var cbSet = 0
+        @Volatile var cbLast = "-"
         @Volatile var instance: CaptureService? = null
-        const val FS = 48000
-        const val STEPS = 50
 
-        // step 1 = -40 dB, step 50 = 0 dB, step 0 = mute
-        fun dbFor(s: Int): Double =
-            if (s <= 0) -99.0 else -40.0 * (STEPS - s) / (STEPS - 1.0)
+        fun dbFor(s: Int): Double = if (s <= 0) -99.0 else (s - ZERO).toDouble()
 
-        fun gainFor(s: Int): Double =
-            if (s <= 0) 0.0 else 10.0.pow(dbFor(s) / 20.0)
+        fun gainFor(s: Int): Double = if (s <= 0) 0.0 else 10.0.pow(dbFor(s) / 20.0)
+
+        fun label(s: Int): String {
+            if (s <= 0) return "mute"
+            val d = s - ZERO
+            return (if (d > 0) "+" else "") + d + " dB"
+        }
 
         fun load(ctx: Context) {
             val p = ctx.getSharedPreferences("cfg", Context.MODE_PRIVATE)
-            maxStep = p.getInt("maxStep", STEPS).coerceIn(1, STEPS)
-            step = p.getInt("step", 35).coerceIn(0, maxStep)
+            step = p.getInt("vol2", ZERO).coerceIn(0, STEPS)
             fc = p.getInt("fc", 100).coerceIn(50, 250)
             mode = p.getInt("mode", 0).coerceIn(0, 3)
-            plafon = p.getInt("plafon", 0).coerceAtLeast(0)
         }
 
         fun save(ctx: Context) {
             ctx.getSharedPreferences("cfg", Context.MODE_PRIVATE).edit()
-                .putInt("maxStep", maxStep)
-                .putInt("step", step)
+                .putInt("vol2", step)
                 .putInt("fc", fc)
                 .putInt("mode", mode)
-                .putInt("plafon", plafon)
                 .apply()
         }
 
         fun setStep(ctx: Context, v: Int) {
-            step = v.coerceIn(0, maxStep)
+            step = v.coerceIn(0, STEPS)
             save(ctx)
             instance?.syncUi()
-        }
-
-        fun setMax(ctx: Context, v: Int) {
-            maxStep = v.coerceIn(1, STEPS)
-            if (step > maxStep) step = maxStep
-            save(ctx)
-            instance?.syncUi()
-        }
-
-        fun setPlafon(ctx: Context, v: Int) {
-            plafon = v.coerceAtLeast(0)
-            save(ctx)
-            instance?.syncPlafon()
         }
     }
 
@@ -150,8 +139,6 @@ class CaptureService : Service() {
 
     @Volatile private var muteOut = true
     private var btOnlyFlag = true
-    private var plafonApplied = false
-    private var routeReady = false
     private var startedAt = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -232,8 +219,6 @@ class CaptureService : Service() {
             val am = getSystemService(AUDIO_SERVICE) as AudioManager
             btOnlyFlag = btOnly
             muteOut = btOnly
-            routeReady = false
-            plafonApplied = false
             startedAt = SystemClock.elapsedRealtime()
 
             var btInfo = "output default"
@@ -314,53 +299,28 @@ class CaptureService : Service() {
             if (btOnlyFlag) {
                 muteOut = if (known) !isBt else young
                 if (known && !isBt) refreshPreferred(am)
-                routeReady = isBt || (!known && !young)
             } else {
                 muteOut = false
-                routeReady = true
             }
-            if (routeReady) syncPlafon()
 
-            alarmDiag = "Indeks alarm saat ini: " +
+            alarmDiag = "Volume alarm HP saat ini: " +
                 am.getStreamVolume(AudioManager.STREAM_ALARM) + " / " +
                 am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
         } catch (_: Exception) {}
-    }
-
-    fun syncPlafon() {
-        if (!routeReady) return
-        try {
-            val am = getSystemService(AUDIO_SERVICE) as AudioManager
-            val p = getSharedPreferences("cfg", Context.MODE_PRIVATE)
-            if (plafon > 0) {
-                if (!plafonApplied) {
-                    p.edit().putInt("alarmBackup", am.getStreamVolume(AudioManager.STREAM_ALARM)).apply()
-                    plafonApplied = true
-                }
-                val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
-                am.setStreamVolume(AudioManager.STREAM_ALARM, plafon.coerceIn(1, max), 0)
-            } else if (plafonApplied) {
-                restoreAlarm(am)
-            }
-        } catch (_: Exception) {}
-    }
-
-    private fun restoreAlarm(am: AudioManager) {
-        val p = getSharedPreferences("cfg", Context.MODE_PRIVATE)
-        val b = p.getInt("alarmBackup", -1)
-        if (b >= 0) am.setStreamVolume(AudioManager.STREAM_ALARM, b, 0)
-        p.edit().remove("alarmBackup").apply()
-        plafonApplied = false
     }
 
     private fun startSession() {
         val s = MediaSession(this, "JefzCrossover")
         val vp = object : VolumeProvider(VOLUME_CONTROL_ABSOLUTE, STEPS, step) {
             override fun onSetVolumeTo(volume: Int) {
+                cbSet++
+                cbLast = "set $volume"
                 CaptureService.setStep(this@CaptureService, volume)
             }
 
             override fun onAdjustVolume(direction: Int) {
+                cbAdjust++
+                cbLast = "adjust $direction"
                 CaptureService.setStep(this@CaptureService, CaptureService.step + direction)
             }
         }
@@ -392,8 +352,10 @@ class CaptureService : Service() {
         var curFc = -1
         var curG = 0.0
         var ramp = 0.0
+        var lim = 1.0
         var tick = 0
-        val rampInc = 1.0 / (FS * 2.0) // soft start 2 detik
+        val rampInc = 1.0 / (FS * 2.0)   // soft start 2 detik
+        val relCoef = 1.0 / (FS * 0.15)  // release limiter 150 ms
         val buf = ShortArray(1920) // 960 frame stereo = 20 ms
         val out = ShortArray(1920)
 
@@ -436,8 +398,15 @@ class CaptureService : Service() {
                     2 -> { outL = mono; outR = mono }
                     else -> { outL = 0.0; outR = 0.0 }
                 }
-                val sl = (outL * g * 32767.0).coerceIn(-32768.0, 32767.0).toInt()
-                val sr = (outR * g * 32767.0).coerceIn(-32768.0, 32767.0).toInt()
+
+                // limiter (linked L/R): mencegah clipping saat gain > 0 dB
+                val peak = maxOf(abs(outL), abs(outR)) * g
+                val need = if (peak > 0.98) 0.98 / peak else 1.0
+                if (need < lim) lim = need else lim += (1.0 - lim) * relCoef
+                val fg = g * lim
+
+                val sl = (outL * fg * 32767.0).coerceIn(-32768.0, 32767.0).toInt()
+                val sr = (outR * fg * 32767.0).coerceIn(-32768.0, 32767.0).toInt()
                 out[i] = sl.toShort()
                 out[i + 1] = sr.toShort()
                 pout = maxOf(pout, abs(sl), abs(sr))
@@ -473,7 +442,6 @@ class CaptureService : Service() {
         try { worker?.join(500) } catch (_: Exception) {}
         try {
             val am = getSystemService(AUDIO_SERVICE) as AudioManager
-            if (plafonApplied) restoreAlarm(am)
             devCb?.let { am.unregisterAudioDeviceCallback(it) }
         } catch (_: Exception) {}
         try { routeListener?.let { track?.removeOnRoutingChangedListener(it) } } catch (_: Exception) {}
@@ -486,7 +454,6 @@ class CaptureService : Service() {
         try { session?.release() } catch (_: Exception) {}
         record = null; track = null; projection = null; worker = null
         session = null; provider = null; devCb = null; routeListener = null
-        routeReady = false
     }
 
     override fun onDestroy() {
@@ -518,7 +485,7 @@ class CaptureService : Service() {
     private fun buildNotification(): Notification {
         return Notification.Builder(this, "xo")
             .setContentTitle("Jefz Crossover jalan")
-            .setContentText("Volume: $step / $STEPS (batas $maxStep)")
+            .setContentText("Volume app: " + label(step) + " (0 dB = level alarm HP)")
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

@@ -31,38 +31,26 @@ class MainActivity : Activity() {
     private lateinit var tvMeter: TextView
     private lateinit var tvFc: TextView
     private lateinit var tvVol: TextView
-    private lateinit var tvMax: TextView
-    private lateinit var tvPlafon: TextView
+    private lateinit var tvKeys: TextView
     private lateinit var sbVol: SeekBar
-    private lateinit var sbMax: SeekBar
     private lateinit var cbBt: CheckBox
     private var touchingVol = false
-    private var alarmMax = 7
 
-    private fun volLabel(): String {
-        val s = CaptureService.step
-        val db = if (s <= 0) "mute" else "%.1f dB".format(CaptureService.dbFor(s))
-        return "Volume: $s / ${CaptureService.STEPS} ($db)"
-    }
-
-    private fun plafonLabel(): String {
-        val p = CaptureService.plafon
-        return if (p <= 0) "Plafon musik: ikut pengaturan HP (tidak diubah)"
-        else "Plafon musik (volume alarm saat app aktif): $p / $alarmMax"
-    }
+    private fun volLabel(): String =
+        "Volume app: " + CaptureService.label(CaptureService.step) + "  (0 dB = sama dengan level volume alarm HP)"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CaptureService.load(this)
 
-        val am = getSystemService(AUDIO_SERVICE) as AudioManager
-        alarmMax = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
-
-        // pulihkan volume alarm jika sesi sebelumnya berhenti tak wajar
+        // bersihkan sisa cadangan volume alarm dari versi sebelumnya
         val pr = getSharedPreferences("cfg", MODE_PRIVATE)
         val backup = pr.getInt("alarmBackup", -1)
         if (backup >= 0 && !CaptureService.running) {
-            try { am.setStreamVolume(AudioManager.STREAM_ALARM, backup, 0) } catch (_: Exception) {}
+            try {
+                val am = getSystemService(AUDIO_SERVICE) as AudioManager
+                am.setStreamVolume(AudioManager.STREAM_ALARM, backup, 0)
+            } catch (_: Exception) {}
             pr.edit().remove("alarmBackup").apply()
         }
 
@@ -85,8 +73,8 @@ class MainActivity : Activity() {
 
         val tvHint = TextView(this)
         tvHint.text = "Pakai: Opsi Developer > matikan volume absolut, sambung ulang BT, " +
-            "volume MEDIA = 0, lalu START. " +
-            "Atur volume dengan tombol fisik atau tombol Vol di notifikasi."
+            "volume MEDIA = 0, atur volume ALARM HP sebagai level acuan, lalu START. " +
+            "Kalau 'Capture masuk' tetap -120 dB, pause lalu play ulang YouTube SETELAH START."
         tvHint.textSize = 13f
         root.addView(tvHint)
 
@@ -99,7 +87,7 @@ class MainActivity : Activity() {
         }
         root.addView(btnDev)
 
-        // Volume
+        // Satu-satunya slider volume
         tvVol = TextView(this)
         tvVol.textSize = 18f
         tvVol.text = volLabel()
@@ -123,52 +111,9 @@ class MainActivity : Activity() {
         })
         root.addView(sbVol)
 
-        tvMax = TextView(this)
-        tvMax.text = "Batas maksimum volume: ${CaptureService.maxStep}"
-        root.addView(tvMax)
-
-        sbMax = SeekBar(this)
-        sbMax.max = CaptureService.STEPS - 1 // progress 0..49 = batas 1..50
-        sbMax.progress = CaptureService.maxStep - 1
-        sbMax.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                if (fromUser) {
-                    CaptureService.setMax(this@MainActivity, p + 1)
-                    tvMax.text = "Batas maksimum volume: ${CaptureService.maxStep}"
-                    tvVol.text = volLabel()
-                    sbVol.progress = CaptureService.step
-                }
-            }
-            override fun onStartTrackingTouch(s: SeekBar?) {}
-            override fun onStopTrackingTouch(s: SeekBar?) {}
-        })
-        root.addView(sbMax)
-
-        // Plafon musik
-        tvPlafon = TextView(this)
-        tvPlafon.text = plafonLabel()
-        root.addView(tvPlafon)
-
-        val sbPlafon = SeekBar(this)
-        sbPlafon.max = alarmMax
-        sbPlafon.progress = CaptureService.plafon.coerceAtMost(alarmMax)
-        sbPlafon.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                if (fromUser) {
-                    CaptureService.setPlafon(this@MainActivity, p)
-                    tvPlafon.text = plafonLabel()
-                }
-            }
-            override fun onStartTrackingTouch(s: SeekBar?) {}
-            override fun onStopTrackingTouch(s: SeekBar?) {}
-        })
-        root.addView(sbPlafon)
-
-        val tvPlafonNote = TextView(this)
-        tvPlafonNote.text = "Saat app aktif, volume alarm HP diatur ke plafon ini dan " +
-            "dikembalikan saat STOP. Alarm asli yang berbunyi saat app aktif ikut sekeras plafon."
-        tvPlafonNote.textSize = 12f
-        root.addView(tvPlafonNote)
+        tvKeys = TextView(this)
+        tvKeys.textSize = 12f
+        root.addView(tvKeys)
 
         // Mode
         val rg = RadioGroup(this)
@@ -229,6 +174,8 @@ class MainActivity : Activity() {
             override fun run() {
                 tvStatus.text = "Status: " + CaptureService.status
                 tvRoute.text = "Rute output: " + CaptureService.route + "\n" + CaptureService.alarmDiag
+                tvKeys.text = "Tombol fisik terbaca app: adjust=" + CaptureService.cbAdjust +
+                    ", set=" + CaptureService.cbSet + ", terakhir=" + CaptureService.cbLast
                 tvMeter.text = "Capture masuk: %.1f dB\nOutput: %.1f dB".format(
                     CaptureService.inDb, CaptureService.outDb)
                 btn.text = if (CaptureService.running) "STOP" else "START"
