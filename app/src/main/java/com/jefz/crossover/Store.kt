@@ -96,7 +96,6 @@ object Store {
             o.optJSONArray("eqDash")?.let { a -> for (i in 0 until min(a.length(), 2)) Model.eqDash[i] = a.getInt(i) }
             o.optJSONArray("eqW")?.let { a -> for (i in 0 until min(a.length(), 2)) Model.eqW[i] = a.getDouble(i).toFloat() }
             // mixer + tone
-            Model.stereo = o.optBoolean("stereo", true)
             Model.vocalDb = o.optDouble("vocalDb", 0.0).toFloat(); Model.subDb = o.optDouble("subDb", 0.0).toFloat()
             Model.balance = o.optDouble("balance", 0.0).toFloat(); Model.pre = o.optDouble("pre", 0.0).toFloat(); Model.gain = o.optDouble("gain", 0.0).toFloat()
             o.optJSONArray("tone")?.let { a -> for (c in 0 until min(a.length(), 2)) { val t = a.getJSONArray(c); for (i in 0 until min(t.length(), 5)) Model.ch[c].tone[i] = t.getDouble(i).toFloat() } }
@@ -115,7 +114,7 @@ object Store {
             Model.enhAir = o.optDouble("enhAir", 2.0).toFloat(); Model.enhSubsonic = o.optDouble("enhSubsonic", 25.0).toFloat(); Model.enhDyn = o.optDouble("enhDyn", 0.7).toFloat()
             Model.antiClip = o.optBoolean("antiClip", true); Model.limCeil = o.optDouble("limCeil", -1.0).toFloat()
             // crossover + output
-            Model.xMode = o.optInt("xMode", 0).coerceIn(0, 3); Model.xFc = o.optDouble("xFc", 100.0).toFloat().coerceIn(50f, 250f)
+            Model.xMode = o.optInt("xMode", 0).coerceIn(0, 3); Model.xFc = o.optDouble("xFc", 100.0).toFloat().coerceIn(50f, 1000f)
             Model.vol = o.optInt("vol", VOL_ZERO).coerceIn(0, VOL_STEPS); Model.btOnly = o.optBoolean("btOnly", true)
             // kunci
             Model.lockAll = o.optBoolean("lockAll", false)

@@ -11,3 +11,6 @@ Persiapan sekali:
 
 Update tanpa uninstall: ditandatangani keystore tetap app/release.keystore (jangan dihapus dari repo).
 Enhance bawaan OFF. Password awal sama seperti JefzRTA.
+
+## Riwayat versi (1.0.<nomor build>)
+- Terbaru: L/R diganti jalur Mid+High dan Sub+Bass; crossover FIR 50-1000 Hz, menyatu dengan EQ (luar jalur mati total); satu limiter yang bisa diatur; PreAmp/Gain diperbaiki; delay +-0,1 dtk; kompresor multiband Enhance belum tersedia.

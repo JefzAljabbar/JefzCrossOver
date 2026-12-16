@@ -2,8 +2,6 @@ package com.jefz.crossover
 
 import android.annotation.SuppressLint
 import android.media.*
-import android.media.audiofx.DynamicsProcessing
-import android.media.audiofx.Equalizer
 import android.media.projection.MediaProjection
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -104,8 +102,6 @@ object Engine {
     val peak = FloatArray(2) { -100f }
     val outPeak = FloatArray(2) { -100f }          // peak level OUT (mic) untuk meter Master
     @Volatile var uiVisible = true   // UI tampil? (bila tidak, gambar RTA berhenti agar HP tidak panas)
-    @Volatile var domV = -1      // channel dominan untuk Vocal (-1 = keduanya)
-    @Volatile var domS = -1      // channel dominan untuk SubBass
     const val VOC_HI = 20000f        // Vocal = Mid-High (250 Hz .. 20 kHz)
     @Volatile var vocLvl = -100f
     @Volatile var subLvl = -100f
@@ -137,64 +133,15 @@ object Engine {
         }
         return m
     }
-    /**
-     * Penentu kanal dominan yang STABIL (anti kedap-kedip): level dihaluskan (EMA ~0.4 dtk), ada zona mati (hysteresis),
-     * dan perpindahan hanya terjadi bila selisih bertahan `dwellMs` serta sudah `holdMs` sejak perpindahan terakhir.
-     * state: 0 = L, 1 = R, -1 = keduanya.
-     */
-    private class Dom(val enter: Float, val dwellMs: Long, val holdMs: Long) {
-        var state = -1; private var cand = -1; private var candSince = 0L; private var lastSwitch = 0L
-        private var a = Float.NaN; private var b = Float.NaN
-        fun reset() { state = -1; cand = -1; candSince = 0L; lastSwitch = 0L; a = Float.NaN; b = Float.NaN }
-        fun update(la: Float, lb: Float, now: Long, dtMs: Float): Int {
-            if (la < -80f && lb < -80f) { cand = state; return state }          // senyap / band dilarang: pertahankan
-            val x = la.coerceAtLeast(-120f); val y = lb.coerceAtLeast(-120f)
-            if (a.isNaN() || b.isNaN()) { a = x; b = y }
-            else { val k = 1f - exp(-dtMs / 400f); a += (x - a) * k; b += (y - b) * k }
-            val d = a - b
-            val want = when {
-                d > enter -> 0
-                d < -enter -> 1
-                abs(d) < enter * 0.35f -> -1
-                else -> state                                                    // zona mati: jangan berubah
-            }
-            if (want == state) { cand = state; return state }
-            if (want != cand) { cand = want; candSince = now }
-            if (now - candSince >= dwellMs && now - lastSwitch >= holdMs) { state = want; lastSwitch = now }
-            return state
-        }
-    }
-    private val domVc = Dom(5f, 800L, 2000L)      // Vocal: paling ketat (tidak mudah pindah kanal)
-    private val domSc = Dom(4f, 500L, 1200L)
-    private var lastBand = 0L
     @Volatile private var run = false
     @Volatile private var inGen = 0
     private var proj: MediaProjection? = null
     val hasCapture get() = proj != null
-    /** gain Vocal / SubBass yang SEDANG diterapkan ke kanal c (dikeluarkan dari level Out agar tidak terjadi umpan balik) */
-    private fun appliedV(c: Int) = if (!Model.stereo || domV == -1 || domV == c) Model.vocalDb else 0f
-    private fun appliedS(c: Int) = if (!Model.stereo || domS == -1 || domS == c) Model.subDb else 0f
-
-    /**
-     * Vocal = band Tone Mid sampai High (250 Hz ke atas), SubBass = band Tone Sub+Bass (10-250 Hz); frekuensi yang dipakai tetap
-     * (hanya band Tone yang aktif). Penentuan kanal dominan memakai sumber OUT (mic); meter memakai level hasil dari In.
-     * Dipanggil ~10x/detik dari thread khusus (bukan UI), jadi tetap berjalan saat aplikasi di latar belakang.
-     */
-    fun updateBands() {
-        val now = System.nanoTime() / 1_000_000L
-        val dt = (now - lastBand).coerceIn(1L, 500L).toFloat(); lastBand = now
-        val vl = tonePeak(outAn[0].spec, 250f, VOC_HI, 0, false) - appliedV(0)
-        val vr = tonePeak(outAn[1].spec, 250f, VOC_HI, 1, false) - appliedV(1)
-        val sl = tonePeak(outAn[0].spec, 10f, 250f, 0, false) - appliedS(0)
-        val sr = tonePeak(outAn[1].spec, 10f, 250f, 1, false) - appliedS(1)
-        val nv = domVc.update(vl, vr, now, dt); val ns = domSc.update(sl, sr, now, dt)
-        if (nv != domV || ns != domS) { domV = nv; domS = ns; Eq.request() }
-    }
     /** meter Vocal/SubBass dari OUT: spektrum sudah dihaluskan Analyzer (attack/release sama dengan kurva), jadi dipakai langsung tanpa filter tambahan. */
     private fun updateMeters() {
         val now = System.nanoTime(); val dt = if (meterT == 0L) 0.033f else ((now - meterT) / 1e9f).coerceIn(0.005f, 0.2f); meterT = now
-        val v = max(tonePeak(outAn[0].spec, 250f, VOC_HI, 0, false), tonePeak(outAn[1].spec, 250f, VOC_HI, 1, false)).coerceAtLeast(-100f)
-        val s = max(tonePeak(outAn[0].spec, 10f, 250f, 0, false), tonePeak(outAn[1].spec, 10f, 250f, 1, false)).coerceAtLeast(-100f)
+        val v = max(tonePeak(outAn[0].spec, 10f, VOC_HI, 0, false), tonePeak(outAn[1].spec, 10f, VOC_HI, 0, false)).coerceAtLeast(-100f)
+        val s = max(tonePeak(outAn[0].spec, 10f, VOC_HI, 1, false), tonePeak(outAn[1].spec, 10f, VOC_HI, 1, false)).coerceAtLeast(-100f)
         vocLvl = v; subLvl = s
         val hd = Model.holdDecay * dt
         vocHold = max(v, vocHold - hd).coerceAtLeast(-100f)
@@ -203,11 +150,9 @@ object Engine {
     @Volatile private var bandGen = 0
     private fun startBands() {
         val g = ++bandGen
-        domVc.reset(); domSc.reset(); domV = -1; domS = -1; lastBand = 0L
         Thread {
-            var n = 0
             while (run && g == bandGen) {
-                try { if (Model.power) { if (n++ % 3 == 0) updateBands(); updateMeters() } else { vocLvl = -100f; subLvl = -100f; vocHold = -100f; subHold = -100f } } catch (_: Throwable) {}
+                try { if (Model.power) { updateMeters() } else { vocLvl = -100f; subLvl = -100f; vocHold = -100f; subHold = -100f } } catch (_: Throwable) {}
                 try { Thread.sleep(33) } catch (_: Throwable) {}
             }
         }.start()
@@ -319,195 +264,59 @@ object Engine {
     }
 }
 
-/** Generator sine / pink noise lewat AudioTrack. mask: bit0=L, bit1=R */
+/** Generator sine / pink noise, masuk ke jalur crossover yang sama. mask: bit0=Mid+High, bit1=Sub+Bass */
 object Gen {
     @Volatile var mode = 0
     @Volatile var mask = 3
     @Volatile var freq = 1000f
     @Volatile var levelDb = -20f
-    private var thr: Thread? = null
+    private var ph = 0.0
+    private var b0 = 0f; private var b1 = 0f; private var b2 = 0f; private var b3 = 0f; private var b4 = 0f; private var b5 = 0f; private var b6 = 0f
+    private val rnd = java.util.Random()
 
-    fun start(m: Int) {
-        mode = m
-        if (thr != null) return
-        thr = Thread {
-            val sr = Engine.SR
-            val bs = AudioTrack.getMinBufferSize(sr, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_FLOAT) * 2
-            val sid = Xover.sessionId()
-            val tb = AudioTrack.Builder()
-                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-                .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
-                    .setSampleRate(sr).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
-                .setBufferSizeInBytes(bs).setTransferMode(AudioTrack.MODE_STREAM)
-            if (sid != 0) tb.setSessionId(sid)                 // sesi sama dengan output crossover -> kena EQ yang sama
-            val tr = tb.build()
-            if (Model.btOnly) Xover.a2dpDevice()?.let { tr.setPreferredDevice(it) }
-            tr.play()
-            val buf = FloatArray(2048)
-            var ph = 0.0
-            var b0 = 0f; var b1 = 0f; var b2 = 0f; var b3 = 0f; var b4 = 0f; var b5 = 0f; var b6 = 0f
-            val rnd = java.util.Random()
-            while (mode != 0) {
-                val amp = 10f.pow(levelDb / 20f)
-                for (i in 0 until 1024) {
-                    val s: Float
-                    if (mode == 1) {
-                        ph += 2.0 * PI * freq / sr; if (ph > 2 * PI) ph -= 2 * PI
-                        s = sin(ph).toFloat()
-                    } else {
-                        val w = rnd.nextFloat() * 2f - 1f
-                        b0 = 0.99886f * b0 + w * 0.0555179f; b1 = 0.99332f * b1 + w * 0.0750759f
-                        b2 = 0.96900f * b2 + w * 0.1538520f; b3 = 0.86650f * b3 + w * 0.3104856f
-                        b4 = 0.55000f * b4 + w * 0.5329522f; b5 = -0.7616f * b5 - w * 0.0168980f
-                        s = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362f) * 0.11f
-                        b6 = w * 0.115926f
-                    }
-                    val v = s * amp
-                    buf[i * 2] = if ((mask and 1) != 0) v else 0f
-                    buf[i * 2 + 1] = if ((mask and 2) != 0) v else 0f
-                }
-                Engine.refAn[0].push(buf, 0, 1024, 2); Engine.refAn[1].push(buf, 1, 1024, 2)
-                tr.write(buf, 0, buf.size, AudioTrack.WRITE_BLOCKING)
-            }
-            try { tr.stop(); tr.release() } catch (_: Throwable) {}
-            thr = null
-        }.also { it.start() }
-    }
+    fun start(m: Int) { mode = m }
     fun stop() { mode = 0 }
+
+    fun fill(buf: FloatArray) {
+        val amp = 10f.pow(levelDb / 20f)
+        for (i in buf.indices) {
+            val s: Float
+            if (mode == 1) {
+                ph += 2.0 * PI * freq / Engine.SR; if (ph > 2 * PI) ph -= 2 * PI
+                s = sin(ph).toFloat()
+            } else {
+                val w = rnd.nextFloat() * 2f - 1f
+                b0 = 0.99886f * b0 + w * 0.0555179f; b1 = 0.99332f * b1 + w * 0.0750759f
+                b2 = 0.96900f * b2 + w * 0.1538520f; b3 = 0.86650f * b3 + w * 0.3104856f
+                b4 = 0.55000f * b4 + w * 0.5329522f; b5 = -0.7616f * b5 - w * 0.0168980f
+                s = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362f) * 0.11f
+                b6 = w * 0.115926f
+            }
+            buf[i] = s * amp
+        }
+        Engine.refAn[0].push(buf, 0, buf.size, 1); Engine.refAn[1].push(buf, 0, buf.size, 1)
+    }
 }
 
-/** EQ global (session 0): DynamicsProcessing per-channel (40 band), fallback Equalizer. */
+/** Pemicu hitung ulang filter (EQ sekarang menyatu dengan crossover di Fir, tanpa efek sistem Android). */
 object Eq {
-    const val NB = 40
-    val edges = FloatArray(NB) { (20.0 * 1000.0.pow((it + 1.0) / NB)).toFloat() }
-    val centers = FloatArray(NB) { sqrt((if (it == 0) 10f else edges[it - 1]) * edges[it]) }
-    private var dp: DynamicsProcessing? = null
-    private var eq: Equalizer? = null
     var status by mutableStateOf("EQ: off")
+    var enhStatus by mutableStateOf("")
     private val ex = Executors.newSingleThreadExecutor()
     @Volatile private var dirty = false
-    @Volatile private var busy = false
-
-    // ---- Enhance: Pre-EQ (kurva user) -> MBC (punch) -> Post-EQ (kontur) -> Limiter (anti-clip)
-    private const val MB = 5
-    private val mbcCut = floatArrayOf(70f, 220f, 900f, 4500f, 20000f)
-    private val mbcMid = floatArrayOf(35f, 120f, 450f, 2000f, 9000f)
-    private val mbAtk = floatArrayOf(25f, 20f, 15f, 8f, 4f)             // ms: attack lambat -> awal pukulan lolos (punch)
-    private val mbRel = floatArrayOf(120f, 100f, 90f, 70f, 60f)
-    private val mbRat = floatArrayOf(2.2f, 2.0f, 0.6f, 1.2f, 0f)         // ratio = 1 + nilai * enhDyn
-    private val mbThr = floatArrayOf(-16f, -16f, -20f, -22f, -30f)
-    private val mbKnee = floatArrayOf(8f, 6f, 6f, 6f, 6f)
-    private val mbPost = floatArrayOf(3.0f, 2.5f, 0f, 2.0f, 0f)          // makeup dB * enhDyn
-    private var full = false
-    private val lastPre = Array(2) { FloatArray(NB) { Float.NaN } }
-    private val lastPost = Array(2) { FloatArray(NB) { Float.NaN } }
-    private val lastMbc = Array(2) { FloatArray(MB) { Float.NaN } }
-    private val lastLim = Array(2) { FloatArray(2) { Float.NaN } }
-    private val lastIn = FloatArray(2) { Float.NaN }
-    private fun chg(old: Float, v: Float) = old.isNaN() || abs(old - v) > 0.005f
-    private fun resetCache() { for (c in 0..1) { lastPre[c].fill(Float.NaN); lastPost[c].fill(Float.NaN); lastMbc[c].fill(Float.NaN); lastLim[c].fill(Float.NaN); lastIn[c] = Float.NaN } }
-    var enhStatus by mutableStateOf("")
-
-    private fun mbcBand(b: Int, a: Float) = DynamicsProcessing.MbcBand(true, mbcCut[b], mbAtk[b], mbRel[b], 1f + mbRat[b] * a, mbThr[b], mbKnee[b], -90f, 1f, 0f, mbPost[b] * a)
-
-    private fun build(withEnh: Boolean, session: Int): DynamicsProcessing {
-        val cfg = if (withEnh) DynamicsProcessing.Config.Builder(
-            DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2, true, NB, true, MB, true, NB, true).build()
-        else DynamicsProcessing.Config.Builder(
-            DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2, true, NB, false, 0, false, 0, false).build()
-        val d = DynamicsProcessing(0, session, cfg)
-        for (c in 0..1) {
-            val e = DynamicsProcessing.Eq(true, true, NB)
-            for (b in 0 until NB) e.setBand(b, DynamicsProcessing.EqBand(true, edges[b], 0f))
-            d.setPreEqByChannelIndex(c, e)
-            if (withEnh) {
-                val m = DynamicsProcessing.Mbc(true, true, MB)
-                for (b in 0 until MB) m.setBand(b, mbcBand(b, 0f))
-                d.setMbcByChannelIndex(c, m)
-                val pe = DynamicsProcessing.Eq(true, true, NB)
-                for (b in 0 until NB) pe.setBand(b, DynamicsProcessing.EqBand(true, edges[b], 0f))
-                d.setPostEqByChannelIndex(c, pe)
-                d.setLimiterByChannelIndex(c, DynamicsProcessing.Limiter(true, Model.antiClip, c, 1f, 90f, 20f, Model.limCeil, 0f))
-            }
-        }
-        return d
-    }
 
     fun init(session: Int) {
-        release()
-        try {
-            val d = try { full = true; build(true, session) } catch (t: Throwable) { full = false; build(false, session) }
-            d.setEnabled(Model.power); dp = d; resetCache()
-            status = "EQ: DynamicsProcessing (sesi output crossover)"
-            enhStatus = if (full) "Enhance aktif: Post-EQ + Multiband + Limiter" else "Perangkat tidak mendukung MBC/Limiter: hanya EQ"
-        } catch (t: Throwable) {
-            full = false; enhStatus = "Enhance tidak tersedia (EQ bawaan saja)"
-            try {
-                val e = Equalizer(0, session); e.setEnabled(Model.power); eq = e
-                status = "EQ: Equalizer fallback (sesi output crossover)"
-            } catch (t2: Throwable) { status = "EQ gagal: ${t2.message}" }
-        }
-        push()
+        status = "EQ: menyatu dengan crossover (FIR)"
+        enhStatus = "Enhance: kontur EQ aktif; kompresor multiband belum tersedia"
+        request()
     }
-
-    fun applyPower() { try { dp?.setEnabled(Model.power) } catch (_: Throwable) {}; try { eq?.setEnabled(Model.power) } catch (_: Throwable) {} }
-
-    fun release() {
-        try { dp?.release() } catch (_: Throwable) {}
-        try { eq?.release() } catch (_: Throwable) {}
-        dp = null; eq = null; resetCache()
-    }
-
+    fun applyPower() = request()
+    fun release() { status = "EQ: off" }
     fun request() {
         dirty = true
-        if (busy) return
-        busy = true
-        ex.execute { while (dirty) { dirty = false; push() }; busy = false }
+        ex.execute { if (dirty) { dirty = false; push() } }
     }
-
-    private fun pushEnh(d: DynamicsProcessing, c: Int) {
-        val par = if (Model.stereo) c else 0
-        val on = Model.enhOn
-        for (b in 0 until MB) {                                   // band yang dimatikan di Tone kanal ini: kompresor netral
-            val act = on && toneAlpha(par, mbcMid[b]) > 0.5f
-            val dv = if (act) Model.enhDyn else 0f
-            if (chg(lastMbc[c][b], dv)) { d.setMbcBandByChannelIndex(c, b, mbcBand(b, dv)); lastMbc[c][b] = dv }
-        }
-        for (b in 0 until NB) {
-            val g = enhDb(c, centers[b]).coerceIn(-80f, 60f)
-            if (chg(lastPost[c][b], g)) { d.setPostEqBandByChannelIndex(c, b, DynamicsProcessing.EqBand(true, edges[b], g)); lastPost[c][b] = g }
-        }
-        val l0 = if (Model.antiClip) 1f else 0f; val l1 = Model.limCeil
-        if (chg(lastLim[c][0], l0) || chg(lastLim[c][1], l1)) {
-            d.setLimiterByChannelIndex(c, DynamicsProcessing.Limiter(true, Model.antiClip, c, 1f, 90f, 20f, l1, 0f))   // tiap kanal terpisah (grup c)
-            lastLim[c][0] = l0; lastLim[c][1] = l1
-        }
-    }
-
-    fun push() {
-        try {
-            dp?.let { d ->
-                for (c in 0..1) {
-                    for (b in 0 until NB) {
-                        val g = curveDb(c, centers[b]).coerceIn(-80f, 60f)
-                        if (chg(lastPre[c][b], g)) { d.setPreEqBandByChannelIndex(c, b, DynamicsProcessing.EqBand(true, edges[b], g)); lastPre[c][b] = g }
-                    }
-                    val gi = outGain(c)
-                    if (chg(lastIn[c], gi)) { d.setInputGainbyChannel(c, gi); lastIn[c] = gi }
-                    if (full) pushEnh(d, c)
-                }
-            }
-            eq?.let { e ->
-                val r = e.bandLevelRange
-                for (b in 0 until e.numberOfBands.toInt()) {
-                    val f = e.getCenterFreq(b.toShort()) / 1000f
-                    val g = (curveDb(0, f) + curveDb(1, f)) / 2f + (outGain(0) + outGain(1)) / 2f
-                    e.setBandLevel(b.toShort(), (g * 100).toInt().coerceIn(r[0].toInt(), r[1].toInt()).toShort())
-                }
-            }
-        } catch (_: Throwable) {}
-    }
+    fun push() { try { Fir.design() } catch (_: Throwable) { dirty = true } }
 }
 
 object Cal {
@@ -550,10 +359,7 @@ object Cal {
                     }
                     Gen.stop(); Thread.sleep(300)
                     val par = if (Model.stereo) c else 0
-                    val allowed = BooleanArray(CAL_N) { b ->
-                        val ti = when { calFreqs[b] < 60 -> 0; calFreqs[b] < 250 -> 1; calFreqs[b] < 2000 -> 2; calFreqs[b] < 6000 -> 3; else -> 4 }
-                        Model.ch[par].tone[ti] > -99.5f
-                    }
+                    val allowed = BooleanArray(CAL_N) { b -> toneAlpha(par, calFreqs[b]) > 0.5f }
                     var mean = 0.0; var cnt = 0
                     for (b in 0 until CAL_N) if (allowed[b]) { mean += sum[b] / n; cnt++ }
                     if (cnt > 0) mean /= cnt

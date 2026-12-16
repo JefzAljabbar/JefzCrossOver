@@ -30,7 +30,7 @@ class ChParams {
 }
 
 object Model {
-    var stereo by mutableStateOf(true)
+    val stereo = true                        // selalu 2 jalur: 0 = Mid+High, 1 = Sub+Bass
     var vocalDb by mutableFloatStateOf(0f)
     var subDb by mutableFloatStateOf(0f)
     var balance by mutableFloatStateOf(0f)
@@ -106,12 +106,21 @@ val X_NAMES = listOf("Normal", "Swap", "Mono", "Senyap")
 private fun smooth(x: Float): Float { val t = x.coerceIn(0f, 1f); return t * t * (3 - 2 * t) }
 fun bandW(lo: Float, hi: Float, f: Float): Float =
     smooth(log2(f / lo) + 0.5f) * (1f - smooth(log2(f / hi) + 0.5f))
-private fun toneW(i: Int, f: Float): Float =
-    smooth(log2(f / toneLo[i]) + 0.5f) * (1f - smooth(log2(f / toneHi[i]) + 0.5f))
+/** frekuensi f jatah channel c? (0 = Mid+High, 1 = Sub+Bass) */
+fun xoPass(c: Int, f: Float) = if (c == 0) f > Model.xFc else f <= Model.xFc
 
-fun ChParams.toneDb(f: Float): Float {
+/** Band Tone mengikuti crossover: Sub+Bass punya knob Sub & Bass, Mid+High punya Mid, Treble, High. */
+private fun toneW(c: Int, i: Int, f: Float): Float {
+    if ((c == 0) != (i >= 2)) return 0f
+    val split = min(60f, Model.xFc * 0.6f)
+    val lo = when (i) { 0 -> 10f; 1 -> split; 2 -> 10f; else -> toneLo[i] }
+    val hi = when (i) { 0 -> split; 1 -> 40000f; else -> toneHi[i] }
+    return smooth(log2(f / lo) + 0.5f) * (1f - smooth(log2(f / hi) + 0.5f))
+}
+
+fun ChParams.toneDb(c: Int, f: Float): Float {
     var s = 0f
-    for (i in 0..4) { val t = tone[i]; s += (if (t <= -99.5f) -60f else t * 0.12f) * toneW(i, f) }
+    for (i in 0..4) { val t = tone[i]; s += (if (t <= -99.5f) -60f else t * 0.12f) * toneW(c, i, f) }
     return s
 }
 
@@ -160,11 +169,12 @@ fun calAt(par: Int, f: Float): Float {
 /** Total respon EQ (dB) kanal c (0=L,1=R) pada frekuensi f. Mono: semua pakai set kanal 0. */
 fun curveDb(c: Int, f: Float, withCal: Boolean = true): Float {
     val par = if (Model.stereo) c else 0
-    var s = Model.ch[par].toneDb(f)
+    if (!xoPass(par, f)) return CLIP_LO
+    var s = Model.ch[par].toneDb(par, f)
     val l = Model.pts[par]
     for (p in l) s += biquadDb(p.type, p.f, p.gain, stdQ(l, p), f)
-    if (!Model.stereo || Engine.domV == -1 || Engine.domV == c) s += Model.vocalDb * bandW(250f, Engine.VOC_HI, f)
-    if (!Model.stereo || Engine.domS == -1 || Engine.domS == c) s += Model.subDb * bandW(20f, 250f, f)
+    if (c == 0) s += Model.vocalDb * bandW(max(250f, Model.xFc), Engine.VOC_HI, f)
+    if (c == 1) s += Model.subDb * bandW(20f, Model.xFc, f)
     if (withCal) s += calAt(par, f)
     return s.coerceIn(-75f, 75f)
 }
@@ -187,7 +197,7 @@ fun enhDb(c: Int, f: Float): Float {
 fun outGain(c: Int): Float {
     var v = Model.pre + Model.gain
     if (Model.stereo) v -= (if (c == 0) max(0f, Model.balance) else max(0f, -Model.balance)) * 0.6f
-    return v.coerceIn(-80f, 20f)
+    return v.coerceIn(-80f, 48f)
 }
 
 /** Aturan kunci: master aktif -> semua bagian terkunci kecuali yang dibuka satu-satu; master mati -> kunci per bagian. */
@@ -201,15 +211,16 @@ fun setMaster(on: Boolean) { Model.lockAll = on; Model.unlocked.clear() }
 
 /** transparansi Out: 1 bila band Tone aktif, 0 bila Tone -100% (off); transisi halus (gradasi) di batas band */
 fun toneAlpha(par: Int, f: Float): Float {
+    if (!xoPass(par, f)) return 0f
     var a = 0f
-    for (i in 0..4) if (Model.ch[par].tone[i] > -99.5f) a += toneW(i, f)
+    for (i in 0..4) if (Model.ch[par].tone[i] > -99.5f) a += toneW(par, i, f)
     return a.coerceIn(0f, 1f)
 }
 
 fun resetMixer() { Model.vocalDb = 0f; Model.subDb = 0f; Eq.request() }
 fun resetToneCh(c: Int) { for (i in 0..4) Model.ch[c].tone[i] = 0f; Model.rev++; Eq.request() }
 fun resetLevel() { Model.pre = 0f; Model.gain = 0f; Model.balance = 0f; Eq.request() }
-fun resetStereo() { Model.stereo = true; Model.rev++; Eq.request() }
+fun resetStereo() { Model.rev++; Eq.request() }
 fun resetEnhance() {
     Model.enhOn = false; Model.enhSub = 7f; Model.enhPunch = 4.5f; Model.enhMud = -3.5f; Model.enhTak = 4f; Model.enhPres = 2.5f
     Model.enhAir = 2f; Model.enhSubsonic = 25f; Model.enhDyn = 0.7f; Model.antiClip = true; Model.limCeil = -1f; Eq.request()

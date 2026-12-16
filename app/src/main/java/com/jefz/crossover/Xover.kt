@@ -15,52 +15,12 @@ import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.sin
-
-class Biquad {
-    private var b0 = 1.0; private var b1 = 0.0; private var b2 = 0.0
-    private var a1 = 0.0; private var a2 = 0.0
-    private var z1 = 0.0; private var z2 = 0.0
-
-    fun lowpass(fc: Double, fs: Double) {
-        val w = 2.0 * PI * fc / fs
-        val c = cos(w)
-        val alpha = sin(w) / (2.0 * 0.70710678)
-        val a0 = 1.0 + alpha
-        b0 = (1.0 - c) / 2.0 / a0
-        b1 = (1.0 - c) / a0
-        b2 = b0
-        a1 = -2.0 * c / a0
-        a2 = (1.0 - alpha) / a0
-    }
-
-    fun highpass(fc: Double, fs: Double) {
-        val w = 2.0 * PI * fc / fs
-        val c = cos(w)
-        val alpha = sin(w) / (2.0 * 0.70710678)
-        val a0 = 1.0 + alpha
-        b0 = (1.0 + c) / 2.0 / a0
-        b1 = -(1.0 + c) / a0
-        b2 = b0
-        a1 = -2.0 * c / a0
-        a2 = (1.0 - alpha) / a0
-    }
-
-    fun process(x: Double): Double {
-        val y = b0 * x + z1
-        z1 = b1 * x - a1 * y + z2
-        z2 = b2 * x - a2 * y
-        return y
-    }
-
-    fun reset() { z1 = 0.0; z2 = 0.0 }
-}
+import kotlin.math.max
+import kotlin.math.pow
 
 /**
- * Jalur audio utama: capture (mono) -> crossover Linkwitz-Riley 4th order -> routing L/R -> volume app (relatif volume alarm HP, + limiter)
+ * Jalur audio utama: capture (mono) -> filter FIR crossover+EQ (Fir) -> routing -> volume app (relatif volume alarm HP, + limiter)
  * -> AudioTrack stream ALARM yang dikunci ke Bluetooth A2DP. EQ/Enhance (DynamicsProcessing) dipasang pada sesi AudioTrack ini.
  * Penjaga rute: output dibisukan selama rute BUKAN Bluetooth (supaya speaker HP tidak pernah bunyi), dengan perbaikan otomatis.
  */
@@ -85,12 +45,13 @@ object Xover {
     private var repairAttempt = 0
 
     // keadaan DSP
-    private val lp1 = Biquad(); private val lp2 = Biquad()
-    private val hp1 = Biquad(); private val hp2 = Biquad()
     private var curFc = -1f
     private var curG = 0.0
     private var ramp = 0.0
-    private var lim = 1.0
+    private val lim = DoubleArray(2) { 1.0 }
+    private val inBlk = FloatArray(Fir.B)
+    private val role = Array(2) { FloatArray(Fir.B) }
+    private var pos = 0
     private val out = FloatArray(8192)
 
     fun sessionId(): Int = track?.audioSessionId ?: 0
@@ -222,8 +183,8 @@ object Xover {
     }
 
     private fun resetDsp() {
-        lp1.reset(); lp2.reset(); hp1.reset(); hp2.reset()
-        curFc = -1f; curG = 0.0; ramp = 0.0; lim = 1.0
+        Fir.reset(); Fir.design(); curFc = Model.xFc; inBlk.fill(0f); role[0].fill(0f); role[1].fill(0f); pos = 0
+        curG = 0.0; ramp = 0.0; lim.fill(1.0)
     }
 
     @Synchronized fun beginStream() { resetDsp(); try { track?.play() } catch (_: Throwable) {} }
@@ -249,36 +210,45 @@ object Xover {
         if (needRebuild) { needRebuild = false; rebuild() }
         val t = track ?: return
         val n = minOf(fr, out.size / 2)
-        val f = Model.xFc
-        if (f != curFc) {
-            curFc = f
-            lp1.lowpass(f.toDouble(), FS.toDouble()); lp2.lowpass(f.toDouble(), FS.toDouble())
-            hp1.highpass(f.toDouble(), FS.toDouble()); hp2.highpass(f.toDouble(), FS.toDouble())
-        }
+        if (Model.xFc != curFc) { curFc = Model.xFc; Eq.request() }
         val m = Model.xMode
-        val tg = volGain(Model.vol)
+        val eqOn = Model.power
+        val tg = volGain(Model.vol) * (if (eqOn) 10.0.pow((Model.pre + Model.gain) / 20.0) else 1.0)
+        val bal = if (eqOn) Model.balance else 0f
+        val balL = 10.0.pow(-max(0f, bal) * 0.6 / 20.0); val balR = 10.0.pow(-max(0f, -bal) * 0.6 / 20.0)
+        val ceil = if (Model.antiClip) 10.0.pow(Model.limCeil / 20.0) else 0.0
         val rampInc = 1.0 / (FS * 2.0)       // soft start 2 detik
         val relCoef = 1.0 / (FS * 0.15)      // release limiter 150 ms
         for (k in 0 until n) {
-            val l = buf[2 * k]; val r = buf[2 * k + 1]
             curG += (tg - curG) * 0.0007
             if (ramp < 1.0) ramp = minOf(1.0, ramp + rampInc)
             val g = curG * ramp
-            val mono = ((l + r) * 0.5f).toDouble()              // mono dulu: tidak ada suara yang hilang
-            val low = lp2.process(lp1.process(mono))
-            val high = hp2.process(hp1.process(mono))
-            val outL: Double; val outR: Double
+            val hiS = role[0][pos].toDouble(); val loS = role[1][pos].toDouble()
+            inBlk[pos] = (buf[2 * k] + buf[2 * k + 1]) * 0.5f
+            var outL: Double; var outR: Double
             when (m) {
-                0 -> { outL = high; outR = low }
-                1 -> { outL = low; outR = high }
-                2 -> { outL = mono; outR = mono }
+                0 -> { outL = hiS; outR = loS }
+                1 -> { outL = loS; outR = hiS }
+                2 -> { outL = hiS + loS; outR = outL }
                 else -> { outL = 0.0; outR = 0.0 }
             }
-            val peak = maxOf(abs(outL), abs(outR)) * g            // limiter terhubung L/R: tidak pecah saat gain > 0 dB
-            val need = if (peak > 0.98) 0.98 / peak else 1.0
-            if (need < lim) lim = need else lim += (1.0 - lim) * relCoef
-            val fg = g * lim
-            out[2 * k] = (outL * fg).toFloat(); out[2 * k + 1] = (outR * fg).toFloat()
+            outL *= g * balL; outR *= g * balR
+            for (c in 0..1) {                                    // satu-satunya limiter (diatur dari aplikasi), per output
+                var v = if (c == 0) outL else outR
+                if (ceil > 0.0) {
+                    val a = abs(v)
+                    val need = if (a > ceil) ceil / a else 1.0
+                    if (need < lim[c]) lim[c] = need else lim[c] += (1.0 - lim[c]) * relCoef
+                    v *= lim[c]
+                }
+                out[2 * k + c] = v.coerceIn(-1.0, 1.0).toFloat()
+            }
+            if (++pos == Fir.B) {
+                pos = 0
+                if (Gen.mode != 0) Gen.fill(inBlk)
+                Fir.block(inBlk, role[0], role[1])
+                if (Gen.mode != 0) for (c in 0..1) if ((Gen.mask and (1 shl c)) == 0) role[c].fill(0f)
+            }
         }
         if (muteOut) java.util.Arrays.fill(out, 0, n * 2, 0f)
         try { t.write(out, 0, n * 2, AudioTrack.WRITE_BLOCKING) } catch (_: Throwable) {}
