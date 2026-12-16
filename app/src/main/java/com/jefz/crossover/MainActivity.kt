@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.AudioManager
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.os.Handler
@@ -37,22 +36,12 @@ class MainActivity : Activity() {
     private var touchingVol = false
 
     private fun volLabel(): String =
-        "Volume app: " + CaptureService.label(CaptureService.step) + "  (0 dB = sama dengan level volume alarm HP)"
+        "Volume app: " + CaptureService.label(CaptureService.step) +
+            "  (0 dB = sama dengan level volume alarm HP)"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CaptureService.load(this)
-
-        // bersihkan sisa cadangan volume alarm dari versi sebelumnya
-        val pr = getSharedPreferences("cfg", MODE_PRIVATE)
-        val backup = pr.getInt("alarmBackup", -1)
-        if (backup >= 0 && !CaptureService.running) {
-            try {
-                val am = getSystemService(AUDIO_SERVICE) as AudioManager
-                am.setStreamVolume(AudioManager.STREAM_ALARM, backup, 0)
-            } catch (_: Exception) {}
-            pr.edit().remove("alarmBackup").apply()
-        }
 
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
@@ -71,6 +60,11 @@ class MainActivity : Activity() {
         tvRoute.textSize = 14f
         root.addView(tvRoute)
 
+        val btnRepair = Button(this)
+        btnRepair.text = "Perbaiki rute"
+        btnRepair.setOnClickListener { CaptureService.instance?.repair() }
+        root.addView(btnRepair)
+
         val tvHint = TextView(this)
         tvHint.text = "Pakai: Opsi Developer > matikan volume absolut, sambung ulang BT, " +
             "volume MEDIA = 0, atur volume ALARM HP sebagai level acuan, lalu START. " +
@@ -86,6 +80,15 @@ class MainActivity : Activity() {
             } catch (e: Exception) {}
         }
         root.addView(btnDev)
+
+        val btnA11y = Button(this)
+        btnA11y.text = "Aktifkan tombol volume fisik (Aksesibilitas)"
+        btnA11y.setOnClickListener {
+            try {
+                startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            } catch (e: Exception) {}
+        }
+        root.addView(btnA11y)
 
         // Satu-satunya slider volume
         tvVol = TextView(this)
@@ -161,6 +164,12 @@ class MainActivity : Activity() {
         cbBt.isChecked = true
         root.addView(cbBt)
 
+        val cbForce = CheckBox(this)
+        cbForce.text = "Paksa bunyi walau rute belum Bluetooth (darurat, bisa bunyi di speaker HP)"
+        cbForce.isChecked = CaptureService.forceUnmute
+        cbForce.setOnCheckedChangeListener { _, c -> CaptureService.forceUnmute = c }
+        root.addView(cbForce)
+
         tvMeter = TextView(this)
         tvMeter.textSize = 18f
         root.addView(tvMeter)
@@ -173,9 +182,12 @@ class MainActivity : Activity() {
         handler.post(object : Runnable {
             override fun run() {
                 tvStatus.text = "Status: " + CaptureService.status
-                tvRoute.text = "Rute output: " + CaptureService.route + "\n" + CaptureService.alarmDiag
-                tvKeys.text = "Tombol fisik terbaca app: adjust=" + CaptureService.cbAdjust +
-                    ", set=" + CaptureService.cbSet + ", terakhir=" + CaptureService.cbLast
+                tvRoute.text = "Rute output: " + CaptureService.route +
+                    "\nPerbaikan rute: " + CaptureService.repairInfo +
+                    "\n" + CaptureService.alarmDiag
+                tvKeys.text = "Tombol volume fisik: " +
+                    (if (VolumeKeyService.connected) "AKTIF" else "NONAKTIF (aktifkan lewat Aksesibilitas)") +
+                    ", ditekan=" + CaptureService.cbAdjust + ", terakhir=" + CaptureService.cbLast
                 tvMeter.text = "Capture masuk: %.1f dB\nOutput: %.1f dB".format(
                     CaptureService.inDb, CaptureService.outDb)
                 btn.text = if (CaptureService.running) "STOP" else "START"

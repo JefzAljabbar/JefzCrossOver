@@ -19,11 +19,8 @@ import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.AudioRouting
 import android.media.AudioTrack
-import android.media.VolumeProvider
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
-import android.media.session.MediaSession
-import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -90,8 +87,9 @@ class CaptureService : Service() {
         @Volatile var status = "Berhenti"
         @Volatile var route = "-"
         @Volatile var alarmDiag = "-"
+        @Volatile var repairInfo = "-"
+        @Volatile var forceUnmute = false
         @Volatile var cbAdjust = 0
-        @Volatile var cbSet = 0
         @Volatile var cbLast = "-"
         @Volatile var instance: CaptureService? = null
 
@@ -130,16 +128,17 @@ class CaptureService : Service() {
     private val ui = Handler(Looper.getMainLooper())
     private var projection: MediaProjection? = null
     private var record: AudioRecord? = null
-    private var track: AudioTrack? = null
+    @Volatile private var track: AudioTrack? = null
     private var worker: Thread? = null
-    private var session: MediaSession? = null
-    private var provider: VolumeProvider? = null
     private var routeListener: AudioRouting.OnRoutingChangedListener? = null
     private var devCb: AudioDeviceCallback? = null
 
     @Volatile private var muteOut = true
+    @Volatile private var needRebuild = false
     private var btOnlyFlag = true
-    private var startedAt = 0L
+    private var badSince = 0L
+    private var lastAttemptAt = 0L
+    private var repairAttempt = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -197,47 +196,26 @@ class CaptureService : Service() {
                 .setBufferSizeInBytes(minIn * 4)
                 .build()
 
-            val outFmt = AudioFormat.Builder()
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setSampleRate(FS)
-                .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
-                .build()
-            val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ALARM)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                .build()
-            val minOut = AudioTrack.getMinBufferSize(
-                FS, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT
-            )
-            track = AudioTrack.Builder()
-                .setAudioAttributes(attrs)
-                .setAudioFormat(outFmt)
-                .setBufferSizeInBytes(minOut * 4)
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .build()
-
             val am = getSystemService(AUDIO_SERVICE) as AudioManager
             btOnlyFlag = btOnly
             muteOut = btOnly
-            startedAt = SystemClock.elapsedRealtime()
+            needRebuild = false
+            badSince = 0L
+            lastAttemptAt = 0L
+            repairAttempt = 0
+            repairInfo = "-"
+
+            val t = buildTrack()
+            track = t
+            attachTrack(t, am)
 
             var btInfo = "output default"
             if (btOnly) {
                 val bt = findA2dp(am)
-                btInfo = if (bt == null) {
-                    "menunggu BT A2DP (output dibisukan)"
-                } else if (track!!.setPreferredDevice(bt)) {
-                    "hanya BT: " + btName(bt)
-                } else {
-                    "gagal set BT (output dibisukan)"
-                }
+                btInfo = if (bt == null) "menunggu BT A2DP" else "BT: " + btName(bt)
                 registerDeviceCallback(am)
             }
-            val rl = AudioRouting.OnRoutingChangedListener { ui.post { onRoute() } }
-            routeListener = rl
-            track!!.addOnRoutingChangedListener(rl, ui)
 
-            startSession()
             instance = this
             running = true
             status = "Jalan (ALARM, " + btInfo + ")"
@@ -250,6 +228,37 @@ class CaptureService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun buildTrack(): AudioTrack {
+        val outFmt = AudioFormat.Builder()
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(FS)
+            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+            .build()
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+        val minOut = AudioTrack.getMinBufferSize(
+            FS, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT
+        )
+        return AudioTrack.Builder()
+            .setAudioAttributes(attrs)
+            .setAudioFormat(outFmt)
+            .setBufferSizeInBytes(minOut * 4)
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+    }
+
+    private fun attachTrack(t: AudioTrack, am: AudioManager) {
+        if (btOnlyFlag) {
+            val bt = findA2dp(am)
+            if (bt != null) t.setPreferredDevice(bt)
+        }
+        val rl = routeListener ?: AudioRouting.OnRoutingChangedListener { ui.post { onRoute() } }
+        routeListener = rl
+        t.addOnRoutingChangedListener(rl, ui)
+    }
+
     private fun findA2dp(am: AudioManager): AudioDeviceInfo? {
         return am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             .firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
@@ -258,24 +267,65 @@ class CaptureService : Service() {
     private fun registerDeviceCallback(am: AudioManager) {
         val cb = object : AudioDeviceCallback() {
             override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
-                ui.post { onRoute() }
+                ui.post { deviceChanged() }
             }
 
             override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
-                ui.post { onRoute() }
+                ui.post { deviceChanged() }
             }
         }
         am.registerAudioDeviceCallback(cb, ui)
         devCb = cb
     }
 
-    private fun refreshPreferred(am: AudioManager) {
-        val bt = findA2dp(am)
-        if (bt != null) {
-            track?.setPreferredDevice(bt)
-        } else {
-            muteOut = true
-            route = "menunggu Bluetooth"
+    private fun deviceChanged() {
+        if (!running) return
+        repairAttempt = 0
+        badSince = 0L
+        lastAttemptAt = 0L
+        try {
+            val am = getSystemService(AUDIO_SERVICE) as AudioManager
+            val bt = findA2dp(am)
+            if (bt != null) track?.setPreferredDevice(bt)
+        } catch (_: Exception) {}
+        onRoute()
+    }
+
+    // dipanggil dari tombol "Perbaiki rute"
+    fun repair() {
+        ui.post {
+            repairAttempt = 0
+            badSince = 0L
+            lastAttemptAt = 0L
+            repairInfo = "perbaikan manual dimulai"
+            onRoute()
+        }
+    }
+
+    private fun doRepair(am: AudioManager) {
+        repairAttempt++
+        lastAttemptAt = SystemClock.elapsedRealtime()
+        when (repairAttempt) {
+            1 -> {
+                repairInfo = "percobaan 1: set ulang perangkat BT"
+                track?.setPreferredDevice(null)
+                findA2dp(am)?.let { track?.setPreferredDevice(it) }
+            }
+            2 -> {
+                repairInfo = "percobaan 2: bangun ulang output"
+                needRebuild = true
+            }
+            3 -> {
+                repairInfo = "percobaan 3: segarkan rute sistem + bangun ulang"
+                try {
+                    am.isSpeakerphoneOn = true
+                    am.isSpeakerphoneOn = false
+                } catch (_: Exception) {}
+                needRebuild = true
+            }
+            else -> {
+                repairInfo = "gagal setelah 3 percobaan: putus-sambung BT diperlukan"
+            }
         }
     }
 
@@ -285,20 +335,28 @@ class CaptureService : Service() {
         try {
             val am = getSystemService(AUDIO_SERVICE) as AudioManager
             val d = t.routedDevice
-            val known = d != null
             val isBt = d != null && d.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
-            val young = SystemClock.elapsedRealtime() - startedAt < 1500
 
             route = when {
-                d == null -> "belum ada rute"
+                d == null -> "belum ada rute (kemungkinan ganda: speaker + BT)"
                 isBt -> "Bluetooth A2DP"
                 d.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "SPEAKER HP"
                 else -> "tipe " + d.type
             }
 
             if (btOnlyFlag) {
-                muteOut = if (known) !isBt else young
-                if (known && !isBt) refreshPreferred(am)
+                if (isBt) {
+                    muteOut = false
+                    badSince = 0L
+                    if (repairAttempt > 0) repairInfo = "rute BT OK setelah $repairAttempt percobaan"
+                } else {
+                    muteOut = !forceUnmute
+                    val now = SystemClock.elapsedRealtime()
+                    if (badSince == 0L) badSince = now
+                    if (now - badSince > 1500 && now - lastAttemptAt > 2500 && repairAttempt < 4) {
+                        doRepair(am)
+                    }
+                }
             } else {
                 muteOut = false
             }
@@ -309,44 +367,32 @@ class CaptureService : Service() {
         } catch (_: Exception) {}
     }
 
-    private fun startSession() {
-        val s = MediaSession(this, "JefzCrossover")
-        val vp = object : VolumeProvider(VOLUME_CONTROL_ABSOLUTE, STEPS, step) {
-            override fun onSetVolumeTo(volume: Int) {
-                cbSet++
-                cbLast = "set $volume"
-                CaptureService.setStep(this@CaptureService, volume)
-            }
-
-            override fun onAdjustVolume(direction: Int) {
-                cbAdjust++
-                cbLast = "adjust $direction"
-                CaptureService.setStep(this@CaptureService, CaptureService.step + direction)
-            }
-        }
-        s.setPlaybackToRemote(vp)
-        s.setPlaybackState(
-            PlaybackState.Builder()
-                .setState(PlaybackState.STATE_PLAYING, 0L, 1f)
-                .setActions(0L)
-                .build()
-        )
-        s.isActive = true
-        session = s
-        provider = vp
-    }
-
     fun syncUi() {
         try {
-            provider?.currentVolume = step
             val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             nm.notify(1, buildNotification())
         } catch (_: Exception) {}
     }
 
+    private fun rebuildTrack() {
+        try {
+            val am = getSystemService(AUDIO_SERVICE) as AudioManager
+            val old = track
+            track = null
+            try { routeListener?.let { old?.removeOnRoutingChangedListener(it) } } catch (_: Exception) {}
+            try { old?.stop() } catch (_: Exception) {}
+            try { old?.release() } catch (_: Exception) {}
+            val t = buildTrack()
+            attachTrack(t, am)
+            t.play()
+            track = t
+        } catch (e: Exception) {
+            repairInfo = "bangun ulang gagal: " + e.message
+        }
+    }
+
     private fun loop() {
         val rec = record ?: return
-        val trk = track ?: return
         val lp1 = Biquad(); val lp2 = Biquad()
         val hp1 = Biquad(); val hp2 = Biquad()
         var curFc = -1
@@ -360,9 +406,14 @@ class CaptureService : Service() {
         val out = ShortArray(1920)
 
         rec.startRecording()
-        trk.play()
+        track?.play()
 
         while (running) {
+            if (needRebuild) {
+                needRebuild = false
+                rebuildTrack()
+            }
+
             val f = fc
             if (f != curFc) {
                 curFc = f
@@ -416,7 +467,8 @@ class CaptureService : Service() {
                 java.util.Arrays.fill(out, 0, n, 0.toShort())
                 pout = 0
             }
-            trk.write(out, 0, n)
+            val trk = track
+            if (trk != null) trk.write(out, 0, n)
 
             inDb = if (pin > 0) 20f * log10(pin / 32768f) else -120f
             outDb = if (pout > 0) 20f * log10(pout / 32768f) else -120f
@@ -450,10 +502,8 @@ class CaptureService : Service() {
         try { track?.stop() } catch (_: Exception) {}
         try { track?.release() } catch (_: Exception) {}
         try { projection?.stop() } catch (_: Exception) {}
-        try { session?.isActive = false } catch (_: Exception) {}
-        try { session?.release() } catch (_: Exception) {}
         record = null; track = null; projection = null; worker = null
-        session = null; provider = null; devCb = null; routeListener = null
+        devCb = null; routeListener = null
     }
 
     override fun onDestroy() {
@@ -465,6 +515,7 @@ class CaptureService : Service() {
         outDb = -120f
         route = "-"
         alarmDiag = "-"
+        repairInfo = "-"
         super.onDestroy()
     }
 
