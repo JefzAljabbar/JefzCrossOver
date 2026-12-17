@@ -119,6 +119,10 @@ object Xover {
     private val limR = LookLimiter()
     private var pkL = 0.0; private var pkR = 0.0; private var diagCnt = 0
     private var invPending = false
+    private val dBufM = DoubleArray(2048)
+    private val dBufS = DoubleArray(2048)
+    private var wp = 0
+    private var aPkM = 0.0; private var aPkS = 0.0; private var aGM = 1.0; private var aGS = 1.0
     private var maxMs = 0.0
     private var rateT0 = 0L
 
@@ -257,6 +261,8 @@ object Xover {
         curG = 0.0; curBL = 1.0; curBR = 1.0; ramp = 0.0; envM = 0.0; envS = 0.0
         limL.configure(0); limR.configure(0)
         pkL = 0.0; pkR = 0.0; diagCnt = 0; invPending = false; maxMs = 0.0; rateT0 = System.nanoTime()
+        java.util.Arrays.fill(dBufM, 0.0); java.util.Arrays.fill(dBufS, 0.0); wp = 0
+        aPkM = 0.0; aPkS = 0.0; aGM = 1.0; aGS = 1.0
         Eq.request()
     }
 
@@ -301,6 +307,8 @@ object Xover {
         qMid.push(midOut, HOP); qSub.push(subOut, HOP)
     }
 
+    private fun monoOf(b: FloatArray, k: Int, src: Int): Float = when (src) { 1 -> b[2 * k]; 2 -> b[2 * k + 1]; else -> (b[2 * k] + b[2 * k + 1]) * 0.5f }
+
     /** buf = stereo float interleaved hasil capture (tidak diubah). Hasil olahan ditulis ke AudioTrack. */
     @Synchronized fun process(buf: FloatArray, fr: Int) {
         if (!active) return
@@ -308,9 +316,10 @@ object Xover {
         val t = track ?: return
         val t0 = System.nanoTime()
         val n = min(fr, out.size / 2)
+        val msrc = Model.monoSrc
         invHop()
         for (k in 0 until n) {                                        // mono dulu: tidak ada suara yang hilang
-            pend[pendN++] = (buf[2 * k] + buf[2 * k + 1]) * 0.5f
+            pend[pendN++] = monoOf(buf, k, msrc)
             if (pendN == HOP) { invHop(); fwdHop(); pendN = 0 }
         }
         val m = Model.xMode
@@ -327,6 +336,14 @@ object Xover {
         val limOn = Model.antiClip                                    // limiter HANYA yang bisa diatur dari aplikasi (ON/OFF + ceiling)
         val lc = 10.0.pow(Model.limCeil / 20.0)
         val relCoef = 1.0 / (FS * 0.12)
+        val dl = Model.dly
+        val dS = if (dl > 0f) (dl * FS / 1000f).toInt().coerceIn(0, 1500) else 0
+        val dM = if (dl < 0f) (-dl * FS / 1000f).toInt().coerceIn(0, 1500) else 0
+        val pM = Model.polMid; val pS = Model.polSub
+        val auto = Model.autoLoud
+        val autoMaxLin = 10.0.pow(Model.autoMax / 20.0)
+        val aAtk2 = 1.0 - exp(-1.0 / (0.02 * FS)); val aRel2 = 1.0 - exp(-1.0 / (1.5 * FS)); val aGrel = 1.0 - exp(-1.0 / (1.0 * FS))
+        val aTarget = 0.7                                             // puncak jalur dinaikkan sampai ~ -3 dBFS, sisanya diatur Volume app
         val upMul = 10.0.pow(24.0 / 20.0 / FS)                        // kenaikan gain maks 24 dB/detik, penurunan langsung
         // limiter per kanal (TIDAK terhubung): bass tidak boleh menurunkan gain Mid+High. Lookahead: Mid+High 2 ms, Sub 6 ms (gelombang bass tidak terpotong).
         when (m) { 0 -> { limL.configure(96); limR.configure(288) } 1 -> { limL.configure(288); limR.configure(96) } else -> { limL.configure(288); limR.configure(288) } }
@@ -334,6 +351,11 @@ object Xover {
             var ym = qMid.pop().toDouble(); var ys = qSub.pop().toDouble()
             if (so == 1) ym = 0.0
             if (so == 0) ys = 0.0
+            dBufM[wp] = ym; dBufS[wp] = ys                            // penyelaras waktu antar jalur (cegah lubang/pembatalan di frekuensi crossover)
+            ym = dBufM[(wp - dM) and 2047]; ys = dBufS[(wp - dS) and 2047]
+            wp = (wp + 1) and 2047
+            if (pM) ym = -ym
+            if (pS) ys = -ys
             if (dyn) {                                                // Punch: kompresor per jalur, serangan lambat
                 val am = abs(ym); envM += (am - envM) * (if (am > envM) aAtk else aRel)
                 val dm = 20.0 * log10(envM + 1e-9) - thr
@@ -342,12 +364,20 @@ object Xover {
                 val ds = 20.0 * log10(envS + 1e-9) - thr
                 ys *= 10.0.pow((mk - (if (ds > 0) ds * (1.0 - 1.0 / ratio) else 0.0)) / 20.0)
             }
+            if (auto) {                                               // Auto loudness: tiap jalur dinaikkan sendiri-sendiri (leveler lambat, bukan kompresor cepat)
+                val apM = abs(ym); aPkM += (apM - aPkM) * (if (apM > aPkM) aAtk2 else aRel2)
+                val tM = min(autoMaxLin, aTarget / (aPkM + 1e-5)); aGM = if (tM < aGM) tM else aGM + (tM - aGM) * aGrel
+                ym *= aGM
+                val apS = abs(ys); aPkS += (apS - aPkS) * (if (apS > aPkS) aAtk2 else aRel2)
+                val tS = min(autoMaxLin, aTarget / (aPkS + 1e-5)); aGS = if (tS < aGS) tS else aGS + (tS - aGS) * aGrel
+                ys *= aGS
+            }
             val oL: Double; val oR: Double
             when (m) {                                                // routing jalur -> output fisik kiri/kanan
                 0 -> { oL = ym; oR = ys }
                 1 -> { oL = ys; oR = ym }
                 2 -> { oL = ym + ys; oR = oL }
-                4 -> { val raw = ((buf[2 * k] + buf[2 * k + 1]) * 0.5f).toDouble(); oL = raw; oR = raw }     // Bypass: mono penuh tanpa FIR/crossover (tes banding)
+                4 -> { val raw = monoOf(buf, k, msrc).toDouble(); oL = raw; oR = raw }     // Bypass: mono penuh tanpa FIR/crossover (tes banding)
                 else -> { oL = 0.0; oR = 0.0 }
             }
             if (tg > curG) curG = min(curG + (tg - curG) * 0.0007, max(curG, 1e-3) * upMul) else curG += (tg - curG) * 0.0007

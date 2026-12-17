@@ -94,6 +94,12 @@ object Model {
     var vol by mutableIntStateOf(VOL_ZERO)      // volume app: 0 = mute, 1..52 = -39..+12 dB relatif volume alarm HP
     var btOnly by mutableStateOf(true)          // output hanya ke Bluetooth (berlaku setelah Stop/Start)
     var forceUnmute by mutableStateOf(false)    // darurat: tetap bunyi walau rute belum Bluetooth
+    var autoLoud by mutableStateOf(false)       // Auto loudness per jalur (leveler lambat, puncak ~ -3 dBFS)
+    var autoMax by mutableFloatStateOf(9f)      // boost maksimum auto loudness (dB)
+    var dly by mutableFloatStateOf(0f)          // ms: + = Sub ditunda, - = Mid+High ditunda (penyelaras waktu)
+    var polMid by mutableStateOf(false)         // balik polaritas jalur Mid+High
+    var polSub by mutableStateOf(false)         // balik polaritas jalur Sub
+    var monoSrc by mutableIntStateOf(0)         // sumber mono: 0 = L+R, 1 = kiri saja, 2 = kanan saja
 }
 
 const val VOL_ZERO = 40
@@ -234,7 +240,7 @@ fun resetEnhance() {
 }
 fun resetTone() { resetLevel(); resetToneCh(0); resetToneCh(1) }
 fun setPower(on: Boolean) { Model.power = on; Eq.applyPower(); if (!on) { Gen.stop(); Model.genMode = 0 } }
-fun resetXover() { Model.xMode = 0; Model.xFc = 100f; Model.btOnly = true; Model.forceUnmute = false; Model.rev++; Eq.request() }
+fun resetXover() { Model.xMode = 0; Model.xFc = 100f; Model.btOnly = true; Model.forceUnmute = false; Model.autoLoud = false; Model.autoMax = 9f; Model.dly = 0f; Model.polMid = false; Model.polSub = false; Model.monoSrc = 0; Model.rev++; Eq.request() }
 fun resetGen() { Gen.stop(); Model.genMode = 0; Model.genCh = 2; Model.genF = 0.5f; Model.genLv = -20f }
 fun resetCalib() { Cal.reset(); resetGen() }
 fun resetRtaStyle() { for (i in 0..2) { Model.cvStyle[i] = RStyle.LINE; Model.cvRes[i] = 0; Model.show[i] = true } }

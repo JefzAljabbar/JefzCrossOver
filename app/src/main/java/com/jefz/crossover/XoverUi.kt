@@ -44,6 +44,18 @@ fun XoverTab() {
             "Bypass: mono penuh tanpa filter (hanya untuk membandingkan kualitas suara).\n" +
             "Sumber di-mono-kan dulu, lalu dipisah KERAS di frekuensi crossover: tiap jalur hanya berisi bandnya sendiri, EQ tidak bisa membukanya lagi.", fontSize = 10.sp, color = Color.Gray)
         LSlider("Frekuensi crossover (Hz)", Model.xFc, 40f..1000f, "%.0f", lk, def = 100f) { Model.xFc = it; Model.rev++; Eq.request() }
+        LSlider("Penyelaras waktu (ms)  + Sub ditunda, - Mid+High ditunda", Model.dly, -20f..20f, "%.1f", lk, def = 0f) { Model.dly = it }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            FilterChip(selected = Model.polMid, onClick = { if (!isLocked("xover")) Model.polMid = !Model.polMid }, label = { Text("Balik polaritas Mid+High", fontSize = 12.sp) })
+            FilterChip(selected = Model.polSub, onClick = { if (!isLocked("xover")) Model.polSub = !Model.polSub }, label = { Text("Balik polaritas Sub", fontSize = 12.sp) })
+        }
+        Text("Kalau suara terasa berlubang/tipis di sekitar frekuensi crossover (kurang berisi): geser penyelaras waktu atau balik polaritas satu jalur, pilih yang paling berisi. Coba juga crossover 150-250 Hz.", fontSize = 10.sp, color = Color.Gray)
+        Text("Sumber mono:", fontSize = 11.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf("L+R", "Kiri saja", "Kanan saja").forEachIndexed { i, n ->
+                FilterChip(selected = Model.monoSrc == i, onClick = { if (!isLocked("xover")) Model.monoSrc = i }, label = { Text(n, fontSize = 12.sp) })
+            }
+        }
 
         SecHdr("Output & volume", "xout") { Model.btOnly = true; Model.forceUnmute = false; VolCtl.set(VOL_ZERO) }
         Text("Volume app: ${volLabel(Model.vol)}   (0 dB = sama dengan level volume alarm HP)", fontSize = 11.sp)
@@ -58,6 +70,10 @@ fun XoverTab() {
         FilterChip(selected = Model.antiClip, onClick = { if (!isLocked("xout")) { Model.antiClip = !Model.antiClip; Eq.request() } },
             label = { Text(if (Model.antiClip) "Limiter ON" else "Limiter OFF", fontSize = 12.sp) })
         LSlider("Limiter ceiling (dBFS)", Model.limCeil, -6f..0f, "%.1f", lo, def = -1f) { Model.limCeil = it; Eq.request() }
+        FilterChip(selected = Model.autoLoud, onClick = { if (!isLocked("xout")) Model.autoLoud = !Model.autoLoud },
+            label = { Text(if (Model.autoLoud) "Auto loudness ON" else "Auto loudness OFF", fontSize = 12.sp) })
+        LSlider("Auto loudness: boost maksimum (dB)", Model.autoMax, 0f..18f, "%.0f", lo, def = 9f) { Model.autoMax = it }
+        Text("Auto loudness menaikkan Mid+High dan Sub sendiri-sendiri sampai puncaknya ~ -3 dBFS (pelan, tanpa memampatkan keras). Volume app lalu mengatur sisanya.", fontSize = 10.sp, color = Color.Gray)
         Text("\"Hanya Bluetooth\" berlaku setelah Stop/Start. Selama rute bukan Bluetooth, output dibisukan agar speaker HP tidak bunyi. " +
             "\"Paksa bunyi\" hanya untuk darurat.", fontSize = 10.sp, color = Color.Gray)
 

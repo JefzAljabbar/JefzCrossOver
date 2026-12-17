@@ -54,6 +54,8 @@ object Store {
         o.put("enhSubsonic", Model.enhSubsonic.toDouble()); o.put("enhDyn", Model.enhDyn.toDouble()); o.put("antiClip", Model.antiClip); o.put("limCeil", Model.limCeil.toDouble())
         // crossover + output
         o.put("xMode", Model.xMode); o.put("xFc", Model.xFc.toDouble()); o.put("vol", Model.vol); o.put("btOnly", Model.btOnly)
+        o.put("autoLoud", Model.autoLoud); o.put("autoMax", Model.autoMax.toDouble()); o.put("dly", Model.dly.toDouble())
+        o.put("polMid", Model.polMid); o.put("polSub", Model.polSub); o.put("monoSrc", Model.monoSrc)
         // kunci
         o.put("lockAll", Model.lockAll)
         val lk = JSONObject(); for (k in Model.locks.keys.toList()) lk.put(k, Model.locks[k] == true); o.put("locks", lk)
@@ -118,6 +120,9 @@ object Store {
             // crossover + output
             Model.xMode = o.optInt("xMode", 0).coerceIn(0, 4); Model.xFc = o.optDouble("xFc", 100.0).toFloat().coerceIn(40f, 1000f)
             Model.vol = o.optInt("vol", VOL_ZERO).coerceIn(0, VOL_STEPS); Model.btOnly = o.optBoolean("btOnly", true)
+            Model.autoLoud = o.optBoolean("autoLoud", false); Model.autoMax = o.optDouble("autoMax", 9.0).toFloat().coerceIn(0f, 18f)
+            Model.dly = o.optDouble("dly", 0.0).toFloat().coerceIn(-20f, 20f)
+            Model.polMid = o.optBoolean("polMid", false); Model.polSub = o.optBoolean("polSub", false); Model.monoSrc = o.optInt("monoSrc", 0).coerceIn(0, 2)
             // kunci
             Model.lockAll = o.optBoolean("lockAll", false)
             o.optJSONObject("locks")?.let { j -> j.keys().forEach { k -> Model.locks[k] = j.optBoolean(k, false) } }
