@@ -1,0 +1,362 @@
+package com.jefz.crossover
+
+import android.bluetooth.BluetoothAdapter
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRouting
+import android.media.AudioTrack
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.log10
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sin
+
+class Biquad {
+    private var b0 = 1.0; private var b1 = 0.0; private var b2 = 0.0
+    private var a1 = 0.0; private var a2 = 0.0
+    private var z1 = 0.0; private var z2 = 0.0
+
+    fun lowpass(fc: Double, fs: Double) {
+        val w = 2.0 * PI * fc / fs
+        val c = cos(w)
+        val alpha = sin(w) / (2.0 * 0.70710678)
+        val a0 = 1.0 + alpha
+        b0 = (1.0 - c) / 2.0 / a0
+        b1 = (1.0 - c) / a0
+        b2 = b0
+        a1 = -2.0 * c / a0
+        a2 = (1.0 - alpha) / a0
+    }
+
+    fun highpass(fc: Double, fs: Double) {
+        val w = 2.0 * PI * fc / fs
+        val c = cos(w)
+        val alpha = sin(w) / (2.0 * 0.70710678)
+        val a0 = 1.0 + alpha
+        b0 = (1.0 + c) / 2.0 / a0
+        b1 = -(1.0 + c) / a0
+        b2 = b0
+        a1 = -2.0 * c / a0
+        a2 = (1.0 - alpha) / a0
+    }
+
+    fun process(x: Double): Double {
+        val y = b0 * x + z1
+        z1 = b1 * x - a1 * y + z2
+        z2 = b2 * x - a2 * y
+        return y
+    }
+
+    fun reset() { z1 = 0.0; z2 = 0.0 }
+}
+
+/**
+ * Jalur audio utama: capture (mono) -> FIR per jalur (crossover keras + EQ + Tone + Enhance, konvolusi FFT) -> punch -> routing -> pre/gain/balance
+ * -> volume app (relatif volume alarm HP) -> limiter (bisa diatur) -> AudioTrack stream ALARM yang dikunci ke Bluetooth A2DP.
+ * Penjaga rute: output dibisukan selama rute BUKAN Bluetooth (supaya speaker HP tidak pernah bunyi), dengan perbaikan otomatis.
+ */
+object Xover {
+    const val FS = 48000
+    @Volatile var ctx: Context? = null
+    var route by mutableStateOf("-")
+    var repairInfo by mutableStateOf("-")
+    var alarmDiag by mutableStateOf("-")
+    var btInfo by mutableStateOf("-")
+
+    private val ui = Handler(Looper.getMainLooper())
+    @Volatile private var track: AudioTrack? = null
+    private var routeListener: AudioRouting.OnRoutingChangedListener? = null
+    private var devCb: AudioDeviceCallback? = null
+    @Volatile private var muteOut = true
+    @Volatile private var needRebuild = false
+    @Volatile private var active = false
+    private var startedAt = 0L
+    private var badSince = 0L
+    private var lastAttemptAt = 0L
+    private var repairAttempt = 0
+
+    // keadaan DSP
+    private const val N = Eq.N
+    private const val HOP = 4096                 // latensi total ~ HOP + TAPS/2 = ~170 ms (tidak masalah untuk musik)
+    private val cosT = FloatArray(N / 2) { cos(2.0 * PI * it / N).toFloat() }
+    private val sinT = FloatArray(N / 2) { sin(2.0 * PI * it / N).toFloat() }
+    private val inHist = FloatArray(N)
+    private val pend = FloatArray(HOP)
+    private var pendN = 0
+    private val fre = FloatArray(N)
+    private val fim = FloatArray(N)
+    private val midOut = FloatArray(HOP)
+    private val subOut = FloatArray(HOP)
+    private class FQ(val cap: Int) {
+        val a = FloatArray(cap); var r = 0; var w = 0; var n = 0
+        fun push(src: FloatArray, len: Int) { for (i in 0 until len) if (n < cap) { a[w] = src[i]; w = (w + 1) % cap; n++ } }
+        fun pop(): Float { if (n == 0) return 0f; val v = a[r]; r = (r + 1) % cap; n--; return v }
+        fun clear() { r = 0; w = 0; n = 0 }
+    }
+    private val qMid = FQ(HOP * 8)
+    private val qSub = FQ(HOP * 8)
+    @Volatile var solo = -1                       // kalibrasi: -1 = dua jalur, 0 = hanya Mid+High, 1 = hanya SubBass
+    private var curG = 0.0; private var curBL = 1.0; private var curBR = 1.0
+    private var ramp = 0.0; private var lim = 1.0
+    private var envM = 0.0; private var envS = 0.0
+    private val out = FloatArray(8192)
+
+    fun sessionId(): Int = track?.audioSessionId ?: 0
+
+    private fun am(): AudioManager? = ctx?.getSystemService(AudioManager::class.java)
+
+    fun a2dpDevice(): AudioDeviceInfo? = try {
+        am()?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
+    } catch (_: Throwable) { null }
+
+    private fun btName(d: AudioDeviceInfo): String = try {
+        val addr = d.address
+        val n = BluetoothAdapter.getDefaultAdapter()?.bondedDevices?.firstOrNull { it.address == addr }?.name
+        (n ?: d.productName.toString()) + " (" + addr + ")"
+    } catch (_: Throwable) { d.productName.toString() }
+
+    private fun buildTrack(): AudioTrack {
+        val fmt = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+            .setSampleRate(FS).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build()
+        val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
+        val min = AudioTrack.getMinBufferSize(FS, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_FLOAT)
+        return AudioTrack.Builder().setAudioAttributes(attrs).setAudioFormat(fmt)
+            .setBufferSizeInBytes(maxOf(min * 4, 16384)).setTransferMode(AudioTrack.MODE_STREAM).build()
+    }
+
+    private fun attach(t: AudioTrack) {
+        if (Model.btOnly) a2dpDevice()?.let { t.setPreferredDevice(it) }
+        val rl = routeListener ?: AudioRouting.OnRoutingChangedListener { ui.post { onRoute() } }
+        routeListener = rl
+        t.addOnRoutingChangedListener(rl, ui)
+    }
+
+    fun start() {
+        val a = am() ?: return
+        active = true
+        muteOut = Model.btOnly && !Model.forceUnmute
+        needRebuild = false; badSince = 0L; lastAttemptAt = 0L; repairAttempt = 0
+        repairInfo = "-"; route = "-"
+        startedAt = SystemClock.elapsedRealtime()
+        val t = buildTrack(); track = t
+        attach(t)
+        val bt = if (Model.btOnly) a2dpDevice() else null
+        btInfo = if (!Model.btOnly) "output default (tanpa kunci BT)" else if (bt == null) "menunggu Bluetooth A2DP" else "BT: " + btName(bt)
+        if (Model.btOnly) registerDeviceCallback(a)
+        resetDsp()
+        try { t.play() } catch (_: Throwable) {}
+        ui.post { onRoute() }
+    }
+
+    fun stop() {
+        active = false
+        ui.removeCallbacksAndMessages(null)
+        try { devCb?.let { am()?.unregisterAudioDeviceCallback(it) } } catch (_: Throwable) {}
+        val t = track; track = null
+        try { routeListener?.let { t?.removeOnRoutingChangedListener(it) } } catch (_: Throwable) {}
+        try { t?.stop() } catch (_: Throwable) {}
+        try { t?.release() } catch (_: Throwable) {}
+        devCb = null; routeListener = null
+        route = "-"; alarmDiag = "-"; repairInfo = "-"; btInfo = "-"
+    }
+
+    private fun registerDeviceCallback(a: AudioManager) {
+        val cb = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) { ui.post { deviceChanged() } }
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) { ui.post { deviceChanged() } }
+        }
+        a.registerAudioDeviceCallback(cb, ui)
+        devCb = cb
+    }
+
+    private fun deviceChanged() {
+        if (!active) return
+        repairAttempt = 0; badSince = 0L; lastAttemptAt = 0L
+        try { a2dpDevice()?.let { track?.setPreferredDevice(it) } } catch (_: Throwable) {}
+        onRoute()
+    }
+
+    /** tombol "Perbaiki rute" */
+    fun repair() {
+        ui.post { repairAttempt = 0; badSince = 0L; lastAttemptAt = 0L; repairInfo = "perbaikan manual dimulai"; onRoute() }
+    }
+
+    private fun doRepair() {
+        repairAttempt++
+        lastAttemptAt = SystemClock.elapsedRealtime()
+        when (repairAttempt) {
+            1 -> {
+                repairInfo = "percobaan 1: set ulang perangkat BT"
+                track?.setPreferredDevice(null)
+                a2dpDevice()?.let { track?.setPreferredDevice(it) }
+            }
+            2 -> { repairInfo = "percobaan 2: bangun ulang output"; needRebuild = true }
+            3 -> {
+                repairInfo = "percobaan 3: segarkan rute sistem + bangun ulang"
+                try { val a = am(); a?.isSpeakerphoneOn = true; a?.isSpeakerphoneOn = false } catch (_: Throwable) {}
+                needRebuild = true
+            }
+            else -> repairInfo = "gagal setelah 3 percobaan: putus-sambung Bluetooth diperlukan"
+        }
+    }
+
+    private fun onRoute() {
+        val t = track ?: return
+        if (!active) return
+        try {
+            val a = am() ?: return
+            val d = t.routedDevice
+            val isBt = d != null && d.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+            route = when {
+                d == null -> "belum ada rute (kemungkinan ganda: speaker + BT)"
+                isBt -> "Bluetooth A2DP"
+                d.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "SPEAKER HP"
+                else -> "tipe " + d.type
+            }
+            if (Model.btOnly) {
+                if (isBt) {
+                    muteOut = false; badSince = 0L
+                    if (repairAttempt > 0) repairInfo = "rute BT OK setelah $repairAttempt percobaan"
+                } else {
+                    muteOut = !Model.forceUnmute
+                    val now = SystemClock.elapsedRealtime()
+                    if (badSince == 0L) badSince = now
+                    if (now - badSince > 1500 && now - lastAttemptAt > 2500 && repairAttempt < 4) doRepair()
+                }
+            } else muteOut = false
+            alarmDiag = "Volume alarm HP saat ini: " + a.getStreamVolume(AudioManager.STREAM_ALARM) + " / " + a.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+        } catch (_: Throwable) {}
+    }
+
+    private fun resetDsp() {
+        java.util.Arrays.fill(inHist, 0f); pendN = 0
+        qMid.clear(); qSub.clear()
+        val z = FloatArray(HOP); qMid.push(z, HOP); qSub.push(z, HOP)       // isi awal senyap = latensi tetap
+        curG = 0.0; curBL = 1.0; curBR = 1.0; ramp = 0.0; lim = 1.0; envM = 0.0; envS = 0.0
+        Eq.request()
+    }
+
+    @Synchronized fun beginStream() { resetDsp(); try { track?.play() } catch (_: Throwable) {} }
+
+    private fun rebuild() {
+        try {
+            val old = track; track = null
+            try { routeListener?.let { old?.removeOnRoutingChangedListener(it) } } catch (_: Throwable) {}
+            try { old?.stop() } catch (_: Throwable) {}
+            try { old?.release() } catch (_: Throwable) {}
+            val t = buildTrack()
+            attach(t)
+            t.play()
+            track = t
+        } catch (e: Throwable) { repairInfo = "bangun ulang gagal: " + e.message }
+    }
+
+    /** satu langkah overlap-save: jendela N sampel mono -> FFT -> kali spektrum filter (Mid + j*Sub) -> IFFT -> HOP sampel baru tiap jalur */
+    private fun convolveHop() {
+        System.arraycopy(inHist, HOP, inHist, 0, N - HOP)
+        System.arraycopy(pend, 0, inHist, N - HOP, HOP)
+        System.arraycopy(inHist, 0, fre, 0, N)
+        java.util.Arrays.fill(fim, 0f)
+        Fft.run(fre, fim, cosT, sinT)
+        val sp = Eq.spec; val hr = sp.re; val hi = sp.im
+        for (k in 0 until N) {
+            val xr = fre[k]; val xi = fim[k]
+            fre[k] = xr * hr[k] - xi * hi[k]
+            fim[k] = -(xr * hi[k] + xi * hr[k])          // konjugat untuk IFFT lewat FFT
+        }
+        Fft.run(fre, fim, cosT, sinT)
+        val sc = 1f / N
+        for (i in 0 until HOP) { midOut[i] = fre[N - HOP + i] * sc; subOut[i] = -fim[N - HOP + i] * sc }
+        qMid.push(midOut, HOP); qSub.push(subOut, HOP)
+    }
+
+    /** buf = stereo float interleaved hasil capture (tidak diubah). Hasil olahan ditulis ke AudioTrack. */
+    @Synchronized fun process(buf: FloatArray, fr: Int) {
+        if (!active) return
+        if (needRebuild) { needRebuild = false; rebuild() }
+        val t = track ?: return
+        val n = min(fr, out.size / 2)
+        for (k in 0 until n) {                                        // mono dulu: tidak ada suara yang hilang
+            pend[pendN++] = (buf[2 * k] + buf[2 * k + 1]) * 0.5f
+            if (pendN == HOP) { convolveHop(); pendN = 0 }
+        }
+        val m = Model.xMode
+        val pw = Model.power
+        val so = solo
+        val pg = if (pw) 10.0.pow((Model.pre + Model.gain) / 20.0) else 1.0
+        val bal = if (pw) Model.balance else 0f
+        val bL = 10.0.pow(-(max(0f, bal) * 0.6f) / 20.0); val bR = 10.0.pow(-(max(0f, -bal) * 0.6f) / 20.0)
+        val tg = volGain(Model.vol) * pg
+        val rampInc = 1.0 / (FS * 2.0)                                // soft start 2 detik
+        val dyn = pw && Model.enhOn && Model.enhDyn > 0.01f
+        val ratio = 1.0 + 2.5 * Model.enhDyn; val thr = -18.0; val mk = 2.5 * Model.enhDyn
+        val aAtk = 1.0 - exp(-1.0 / (0.025 * FS)); val aRel = 1.0 - exp(-1.0 / (0.16 * FS))
+        val limOn = Model.antiClip                                    // limiter HANYA yang bisa diatur dari aplikasi (Enhance / tab Xover)
+        val lc = 10.0.pow(Model.limCeil / 20.0)
+        val relCoef = 1.0 / (FS * 0.15)
+        for (k in 0 until n) {
+            var ym = qMid.pop().toDouble(); var ys = qSub.pop().toDouble()
+            if (so == 1) ym = 0.0
+            if (so == 0) ys = 0.0
+            if (dyn) {                                                // Punch: kompresor per jalur, serangan lambat
+                val am = abs(ym); envM += (am - envM) * (if (am > envM) aAtk else aRel)
+                val dm = 20.0 * log10(envM + 1e-9) - thr
+                ym *= 10.0.pow((mk - (if (dm > 0) dm * (1.0 - 1.0 / ratio) else 0.0)) / 20.0)
+                val asb = abs(ys); envS += (asb - envS) * (if (asb > envS) aAtk else aRel)
+                val ds = 20.0 * log10(envS + 1e-9) - thr
+                ys *= 10.0.pow((mk - (if (ds > 0) ds * (1.0 - 1.0 / ratio) else 0.0)) / 20.0)
+            }
+            val oL: Double; val oR: Double
+            when (m) {                                                // routing jalur -> output fisik kiri/kanan
+                0 -> { oL = ym; oR = ys }
+                1 -> { oL = ys; oR = ym }
+                2 -> { oL = ym + ys; oR = oL }
+                else -> { oL = 0.0; oR = 0.0 }
+            }
+            curG += (tg - curG) * 0.0007; curBL += (bL - curBL) * 0.0007; curBR += (bR - curBR) * 0.0007
+            if (ramp < 1.0) ramp = min(1.0, ramp + rampInc)
+            val g = curG * ramp
+            var l = oL * g * curBL; var r = oR * g * curBR
+            if (limOn) {
+                val pk = max(abs(l), abs(r))
+                val need = if (pk > lc) lc / pk else 1.0
+                if (need < lim) lim = need else lim += (1.0 - lim) * relCoef
+                l *= lim; r *= lim
+            } else lim = 1.0
+            out[2 * k] = l.toFloat(); out[2 * k + 1] = r.toFloat()
+        }
+        if (muteOut) java.util.Arrays.fill(out, 0, n * 2, 0f)
+        try { t.write(out, 0, n * 2, AudioTrack.WRITE_BLOCKING) } catch (_: Throwable) {}
+    }
+}
+
+/** Kontrol volume app (dari slider, tombol fisik, notifikasi, panel kaca). */
+object VolCtl {
+    @Volatile var keys = 0
+    @Volatile var last = "-"
+    private val ui = Handler(Looper.getMainLooper())
+    private val saveRun = Runnable { try { Store.saveStyle(Store.styleJson()) } catch (_: Throwable) {} }
+
+    fun set(v: Int) {
+        Model.vol = v.coerceIn(0, VOL_STEPS)
+        ui.removeCallbacks(saveRun); ui.postDelayed(saveRun, 800)
+        CaptureService.instance?.refreshNow()
+        VolumeKeyService.onVolChanged()
+    }
+    fun step(d: Int) = set(Model.vol + d)
+}
