@@ -19,6 +19,13 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
+/** Peran kanal pada judul Tone, mengikuti mode crossover. */
+fun chRole(c: Int): String = when (Model.xMode) {
+    0 -> if (c == 0) " (Mid+)" else " (Sub)"
+    1 -> if (c == 0) " (Sub)" else " (Mid+)"
+    else -> ""
+}
+
 @Composable
 fun XoverTab() {
     val ctx = LocalContext.current
@@ -33,9 +40,9 @@ fun XoverTab() {
                 FilterChip(selected = Model.xMode == i, onClick = { if (!isLocked("xover")) Model.xMode = i }, label = { Text(n, fontSize = 12.sp) })
             }
         }
-        Text("Normal: kiri = Mid+High, kanan = Sub+Bass.  Swap: kebalikannya.  Mono: keduanya digabung (penuh).  Senyap: tes bocor.\n" +
-            "Di luar frekuensi crossover, tiap jalur dimatikan total (EQ tidak bisa membukanya).", fontSize = 10.sp, color = Color.Gray)
-        LSlider("Frekuensi crossover (Hz)", Model.xFc, 50f..1000f, "%.0f", lk, def = 100f) { Model.xFc = it }
+        Text("Normal: L = Mid+High, R = Sub.  Swap: kebalikannya.  Mono: L = R = suara penuh.  Senyap: tes bocor.\n" +
+            "Sumber di-mono-kan dulu, lalu dipisah KERAS di frekuensi crossover: tiap jalur hanya berisi bandnya sendiri, EQ tidak bisa membukanya lagi.", fontSize = 10.sp, color = Color.Gray)
+        LSlider("Frekuensi crossover (Hz)", Model.xFc, 40f..1000f, "%.0f", lk, def = 100f) { Model.xFc = it; Model.rev++; Eq.request() }
 
         SecHdr("Output & volume", "xout") { Model.btOnly = true; Model.forceUnmute = false; VolCtl.set(VOL_ZERO) }
         Text("Volume app: ${volLabel(Model.vol)}   (0 dB = sama dengan level volume alarm HP)", fontSize = 11.sp)
@@ -47,6 +54,9 @@ fun XoverTab() {
             FilterChip(selected = Model.forceUnmute, onClick = { if (!isLocked("xout")) Model.forceUnmute = !Model.forceUnmute },
                 label = { Text("Paksa bunyi", fontSize = 12.sp) })
         }
+        FilterChip(selected = Model.antiClip, onClick = { if (!isLocked("xout")) { Model.antiClip = !Model.antiClip; Eq.request() } },
+            label = { Text(if (Model.antiClip) "Limiter ON" else "Limiter OFF", fontSize = 12.sp) })
+        LSlider("Limiter ceiling (dBFS)", Model.limCeil, -6f..0f, "%.1f", lo, def = -1f) { Model.limCeil = it; Eq.request() }
         Text("\"Hanya Bluetooth\" berlaku setelah Stop/Start. Selama rute bukan Bluetooth, output dibisukan agar speaker HP tidak bunyi. " +
             "\"Paksa bunyi\" hanya untuk darurat.", fontSize = 10.sp, color = Color.Gray)
 

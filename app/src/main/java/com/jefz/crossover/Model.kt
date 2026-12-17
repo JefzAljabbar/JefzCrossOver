@@ -11,8 +11,8 @@ val BAND_EDGES = floatArrayOf(10f, 60f, 250f, 2000f, 6000f, 40000f)
 const val CLIP_HI = 60f                      // batas atas dilonggarkan (anti-clip ditangani Limiter, bukan pembatas kurva)
 const val CLIP_LO = -60f
 fun toneBand(f: Float) = when { f < 60f -> 0; f < 250f -> 1; f < 2000f -> 2; f < 6000f -> 3; else -> 4 }
-private val toneLo = floatArrayOf(10f, 60f, 250f, 2000f, 6000f)
-private val toneHi = floatArrayOf(60f, 250f, 2000f, 6000f, 40000f)
+val toneLo = floatArrayOf(10f, 60f, 250f, 2000f, 6000f)
+val toneHi = floatArrayOf(60f, 250f, 2000f, 6000f, 40000f)
 
 enum class FType(val label: String) {
     PEAK("Peak band"), BANDPASS("Band pass"), HIGHPASS("High pass"),
@@ -30,7 +30,7 @@ class ChParams {
 }
 
 object Model {
-    val stereo = true                        // selalu 2 jalur: 0 = Mid+High, 1 = Sub+Bass
+    var stereo by mutableStateOf(true)
     var vocalDb by mutableFloatStateOf(0f)
     var subDb by mutableFloatStateOf(0f)
     var balance by mutableFloatStateOf(0f)
@@ -76,7 +76,7 @@ object Model {
     var genCh by mutableIntStateOf(2)
     var genF by mutableFloatStateOf(0.5f)
     var genLv by mutableFloatStateOf(-20f)
-    // Enhance (Post-EQ kontur + Multiband punch + Limiter anti-clip; semua di DynamicsProcessing sistem)
+    // Enhance (kontur + punch + Limiter anti-clip; dihitung di mesin sendiri)
     var enhOn by mutableStateOf(false)
     var enhSub by mutableFloatStateOf(7f)       // dB, puncak ~42 Hz (dasar bass)
     var enhPunch by mutableFloatStateOf(4.5f)   // dB, ~85 Hz (pukulan kick / nonjok)
@@ -106,21 +106,12 @@ val X_NAMES = listOf("Normal", "Swap", "Mono", "Senyap")
 private fun smooth(x: Float): Float { val t = x.coerceIn(0f, 1f); return t * t * (3 - 2 * t) }
 fun bandW(lo: Float, hi: Float, f: Float): Float =
     smooth(log2(f / lo) + 0.5f) * (1f - smooth(log2(f / hi) + 0.5f))
-/** frekuensi f jatah channel c? (0 = Mid+High, 1 = Sub+Bass) */
-fun xoPass(c: Int, f: Float) = if (c == 0) f > Model.xFc else f <= Model.xFc
+private fun toneW(i: Int, f: Float): Float =
+    smooth(log2(f / toneLo[i]) + 0.5f) * (1f - smooth(log2(f / toneHi[i]) + 0.5f))
 
-/** Band Tone mengikuti crossover: Sub+Bass punya knob Sub & Bass, Mid+High punya Mid, Treble, High. */
-private fun toneW(c: Int, i: Int, f: Float): Float {
-    if ((c == 0) != (i >= 2)) return 0f
-    val split = min(60f, Model.xFc * 0.6f)
-    val lo = when (i) { 0 -> 10f; 1 -> split; 2 -> 10f; else -> toneLo[i] }
-    val hi = when (i) { 0 -> split; 1 -> 40000f; else -> toneHi[i] }
-    return smooth(log2(f / lo) + 0.5f) * (1f - smooth(log2(f / hi) + 0.5f))
-}
-
-fun ChParams.toneDb(c: Int, f: Float): Float {
+fun ChParams.toneDb(f: Float): Float {
     var s = 0f
-    for (i in 0..4) { val t = tone[i]; s += (if (t <= -99.5f) -60f else t * 0.12f) * toneW(c, i, f) }
+    for (i in 0..4) { val t = tone[i]; s += (if (t <= -99.5f) -60f else t * 0.12f) * toneW(i, f) }
     return s
 }
 
@@ -166,17 +157,38 @@ fun calAt(par: Int, f: Float): Float {
     return Model.cal[par][i] * (1 - fr) + Model.cal[par][i + 1] * fr
 }
 
-/** Total respon EQ (dB) kanal c (0=L,1=R) pada frekuensi f. Mono: semua pakai set kanal 0. */
-fun curveDb(c: Int, f: Float, withCal: Boolean = true): Float {
+/** Lebar transisi crossover (oktaf). Di luar transisi: jalur MATI TOTAL (gain 0), tidak bisa dibuka oleh EQ. */
+const val XW = 0.5f
+
+/** Gain amplitudo jalur c (0 = Mid+High, 1 = SubBass) pada f Hz: 1 di passband, 0 total di luar, transisi cos^2 (Mid + Sub = 1, rata). */
+fun xMask(c: Int, f: Float): Float {
+    val t = (log2(f / Model.xFc) / XW + 0.5f).coerceIn(0f, 1f)
+    val h = (PI / 2 * t).toFloat()
+    return if (c == 0) sin(h) * sin(h) else cos(h) * cos(h)
+}
+
+/** Band Tone i relevan untuk jalur c? (jalur Sub: band di bawah crossover, jalur Mid+High: band di atas crossover) */
+fun toneRelevant(c: Int, i: Int): Boolean {
+    val fc = Model.xFc
+    return if (c == 0) toneHi[i] > fc / 1.19f else toneLo[i] < fc * 1.19f
+}
+
+/** Respon EQ jalur c (0 = Mid+High, 1 = SubBass) TANPA crossover: Tone + titik EQ + gain jalur + kalibrasi. */
+fun eqDb(c: Int, f: Float, withCal: Boolean = true): Float {
     val par = if (Model.stereo) c else 0
-    if (!xoPass(par, f)) return CLIP_LO
-    var s = Model.ch[par].toneDb(par, f)
+    var s = Model.ch[par].toneDb(f)
     val l = Model.pts[par]
     for (p in l) s += biquadDb(p.type, p.f, p.gain, stdQ(l, p), f)
-    if (c == 0) s += Model.vocalDb * bandW(max(250f, Model.xFc), Engine.VOC_HI, f)
-    if (c == 1) s += Model.subDb * bandW(20f, Model.xFc, f)
+    s += if (c == 0) Model.vocalDb else Model.subDb
     if (withCal) s += calAt(par, f)
-    return s.coerceIn(-75f, 75f)
+    return s
+}
+
+/** Total respon jalur c (dB) = EQ x crossover. Di luar passband = -75 (mati total) berapa pun EQ-nya. */
+fun curveDb(c: Int, f: Float, withCal: Boolean = true): Float {
+    val m = xMask(c, f)
+    if (m < 1e-4f) return -75f
+    return (eqDb(c, f, withCal) + 20f * log10(m)).coerceIn(-75f, 75f)
 }
 
 /** Kontur Enhance (dB) untuk kanal c pada f Hz. Band Tone yang dimatikan (-100%) kanal itu tidak ikut di-enhance. */
@@ -194,11 +206,7 @@ fun enhDb(c: Int, f: Float): Float {
     return s
 }
 
-fun outGain(c: Int): Float {
-    var v = Model.pre + Model.gain
-    if (Model.stereo) v -= (if (c == 0) max(0f, Model.balance) else max(0f, -Model.balance)) * 0.6f
-    return v.coerceIn(-80f, 48f)
-}
+fun outGain(c: Int): Float = (Model.pre + Model.gain).coerceIn(-80f, 20f)
 
 /** Aturan kunci: master aktif -> semua bagian terkunci kecuali yang dibuka satu-satu; master mati -> kunci per bagian. */
 fun isLocked(key: String) = if (Model.lockAll) Model.unlocked[key] != true else Model.locks[key] == true
@@ -211,23 +219,22 @@ fun setMaster(on: Boolean) { Model.lockAll = on; Model.unlocked.clear() }
 
 /** transparansi Out: 1 bila band Tone aktif, 0 bila Tone -100% (off); transisi halus (gradasi) di batas band */
 fun toneAlpha(par: Int, f: Float): Float {
-    if (!xoPass(par, f)) return 0f
     var a = 0f
-    for (i in 0..4) if (Model.ch[par].tone[i] > -99.5f) a += toneW(par, i, f)
+    for (i in 0..4) if (Model.ch[par].tone[i] > -99.5f) a += toneW(i, f)
     return a.coerceIn(0f, 1f)
 }
 
 fun resetMixer() { Model.vocalDb = 0f; Model.subDb = 0f; Eq.request() }
 fun resetToneCh(c: Int) { for (i in 0..4) Model.ch[c].tone[i] = 0f; Model.rev++; Eq.request() }
 fun resetLevel() { Model.pre = 0f; Model.gain = 0f; Model.balance = 0f; Eq.request() }
-fun resetStereo() { Model.rev++; Eq.request() }
+fun resetStereo() { Model.stereo = true; Model.rev++; Eq.request() }
 fun resetEnhance() {
     Model.enhOn = false; Model.enhSub = 7f; Model.enhPunch = 4.5f; Model.enhMud = -3.5f; Model.enhTak = 4f; Model.enhPres = 2.5f
     Model.enhAir = 2f; Model.enhSubsonic = 25f; Model.enhDyn = 0.7f; Model.antiClip = true; Model.limCeil = -1f; Eq.request()
 }
 fun resetTone() { resetLevel(); resetToneCh(0); resetToneCh(1) }
 fun setPower(on: Boolean) { Model.power = on; Eq.applyPower(); if (!on) { Gen.stop(); Model.genMode = 0 } }
-fun resetXover() { Model.xMode = 0; Model.xFc = 100f; Model.btOnly = true; Model.forceUnmute = false }
+fun resetXover() { Model.xMode = 0; Model.xFc = 100f; Model.btOnly = true; Model.forceUnmute = false; Model.rev++; Eq.request() }
 fun resetGen() { Gen.stop(); Model.genMode = 0; Model.genCh = 2; Model.genF = 0.5f; Model.genLv = -20f }
 fun resetCalib() { Cal.reset(); resetGen() }
 fun resetRtaStyle() { for (i in 0..2) { Model.cvStyle[i] = RStyle.LINE; Model.cvRes[i] = 0; Model.show[i] = true } }

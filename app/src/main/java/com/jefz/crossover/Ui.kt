@@ -483,7 +483,7 @@ private fun DrawScope.drawAll(vs: VS, tm: TextMeasurer, tick: Int) {
     var selInfo: Pair<EqPoint, Offset>? = null
     // kurva garis EQ di-cache: dihitung ulang hanya bila ada yang berubah (hemat CPU)
     val nx = (W / 4f).toInt() + 1
-    val key = java.util.Objects.hash(Model.rev, Model.xFc, Model.vocalDb, Model.subDb, Model.stereo, W)
+    val key = java.util.Objects.hash(Model.rev, Model.xFc, Model.vocalDb, Model.subDb, Model.power, W)
     if (key != vs.eqKey || vs.eqV[0].size != nx) {
         for (c in 0..1) { val arr = FloatArray(nx); for (i in 0 until nx) arr[i] = curveDb(c, vs.fAt(i * 4f, W)); vs.eqV[c] = arr }
         vs.eqKey = key
@@ -497,7 +497,7 @@ private fun DrawScope.drawAll(vs: VS, tm: TextMeasurer, tick: Int) {
         for (i in 0 until nx) {
             val x = i * 4f; val v = ev[i]; val y = vs.py(baseDb(c) + v, H)
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            if (v > CLIP_HI || v < CLIP_LO) { if (!inRun) { cp.moveTo(x, y); inRun = true } else cp.lineTo(x, y) } else inRun = false
+            if (v > CLIP_HI || (v < CLIP_LO && v > -74.5f)) { if (!inRun) { cp.moveTo(x, y); inRun = true } else cp.lineTo(x, y) } else inRun = false
         }
         drawPath(path, col, style = Stroke(ewp, cap = if (edash == 2) StrokeCap.Round else StrokeCap.Butt, pathEffect = dashEffect(edash, ewp)))
         drawPath(cp, CLIPCOL, style = Stroke(ewp + 1.dp.toPx(), cap = StrokeCap.Round))                 // melewati batas clipping -> merah
@@ -787,6 +787,7 @@ fun Strip(name: String, caption: String, value: Float, min: Float, max: Float, v
     }
 }
 
+
 @Composable
 fun MixTab(tickState: IntState, live: Boolean) {
     val tick = if (live) tickState.intValue else 0          // hanya halaman Mixer yang ikut diperbarui, dan hanya saat panel terbuka
@@ -796,8 +797,8 @@ fun MixTab(tickState: IntState, live: Boolean) {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         SecHdr("Mixer", "mix") { resetMixer() }
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            Strip("Vocal", "gain · Mid+High", Model.vocalDb, -24f, 24f, "%.1f dB".format(Model.vocalDb), Engine.vocLvl, Engine.vocHold, tick, lock, mlo = -90f, mhi = -30f, def = 0f) { Model.vocalDb = it; Eq.request() }
-            Strip("SubBass", "gain · Sub+Bass", Model.subDb, -24f, 24f, "%.1f dB".format(Model.subDb), Engine.subLvl, Engine.subHold, tick, lock, mlo = -90f, mhi = -30f, def = 0f) { Model.subDb = it; Eq.request() }
+            Strip("Mid+High", "gain · > " + Model.xFc.roundToInt() + " Hz", Model.vocalDb, -24f, 24f, "%.1f dB".format(Model.vocalDb), Engine.vocLvl, Engine.vocHold, tick, lock, mlo = -90f, mhi = -30f, def = 0f) { Model.vocalDb = it; Eq.request() }
+            Strip("SubBass", "gain · < " + Model.xFc.roundToInt() + " Hz", Model.subDb, -24f, 24f, "%.1f dB".format(Model.subDb), Engine.subLvl, Engine.subHold, tick, lock, mlo = -90f, mhi = -30f, def = 0f) { Model.subDb = it; Eq.request() }
             Strip("Master", "volume app", Model.vol.toFloat(), 0f, VOL_STEPS.toFloat(), volLabel(Model.vol), masterLvl, masterHold, tick, lock, mlo = -70f, mhi = -5f, def = VOL_ZERO.toFloat()) {
                 VolCtl.set(it.roundToInt()) }
         }
@@ -860,21 +861,22 @@ fun ToneTab() {
             SecHdr("PreAmp · Balance · Gain", "level") { resetLevel() }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
                 KnobCell("PreAmp", Model.pre, -24f, 24f, "dB", ll, ls, Modifier.weight(1f)) { Model.pre = it; Eq.request() }
-                KnobCell(if (Model.stereo) "Balance" else "Balance (mono)", Model.balance, -100f, 100f, "%", ll || !Model.stereo, ls, Modifier.weight(1f)) { Model.balance = it; Eq.request() }
+                KnobCell("Balance", Model.balance, -100f, 100f, "%", ll, ls, Modifier.weight(1f)) { Model.balance = it; Eq.request() }
                 KnobCell("Gain", Model.gain, -24f, 24f, "dB", ll, ls, Modifier.weight(1f)) { Model.gain = it; Eq.request() }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 chans().forEach { c ->
                     val p = Model.ch[c]; val key = "tone$c"; val lc = isLocked(key)
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        SecHdr(if (c == 0) "Mid+High" else "Sub+Bass", key) { resetToneCh(c) }
-                        (if (c == 0) listOf(4 to "High", 3 to "Treble", 2 to "Mid") else listOf(1 to "Bass", 0 to "Sub")).forEach { (i, n) ->     // High di atas
-                            KnobRow(n, p.tone[i], -100f, 100f, "%", lc, ks) { p.tone[i] = it; touched() }
+                        SecHdr(if (c == 0) "Mid+High" else "SubBass", key) { resetToneCh(c) }
+                        Text(if (c == 0) "hanya di atas ${Model.xFc.roundToInt()} Hz" else "hanya di bawah ${Model.xFc.roundToInt()} Hz", fontSize = 10.sp, color = Color.Gray)
+                        listOf(4 to "High", 3 to "Treble", 2 to "Mid", 1 to "Bass", 0 to "Sub").forEach { (i, n) ->     // High di atas
+                            if (toneRelevant(c, i)) KnobRow(n, p.tone[i], -100f, 100f, "%", lc, ks) { p.tone[i] = it; touched() }
                         }
                     }
                 }
             }
-            Text("Double-tap knob = nol. -100% = band dilarang (Out jadi transparan & meter mengabaikan band itu).", fontSize = 10.sp, color = Color.Gray)
+            Text("Double-tap knob = nol. -100% = band dilarang. Di luar frekuensi crossover, jalur itu mati total dan tidak bisa dibuka oleh EQ/Tone/Enhance.", fontSize = 10.sp, color = Color.Gray)
         }
     }
 }
@@ -905,7 +907,7 @@ fun CalTab() {
         Text("Mode", fontSize = 11.sp, color = Color.Gray)
         Seg(listOf("Off", "Sine", "Pink noise"), Model.genMode) { Model.genMode = it }
         Text("Output channel", fontSize = 11.sp, color = Color.Gray)
-        Seg(listOf("Mid+", "Sub", "Dua"), Model.genCh) { Model.genCh = it }
+        Seg(listOf("Mid+High", "SubBass", "Keduanya"), Model.genCh) { Model.genCh = it }
         Text("Frequency: ${"%.0f".format(20f * 1000f.pow(Model.genF))} Hz", fontSize = 11.sp)
         Slider(Model.genF, { if (!lg) { Model.genF = it; refresh() } }, modifier = Modifier.height(28.dp).doubleTap { if (!lg) { Model.genF = 0.5f; refresh() } }, enabled = !lg)
         LSlider("Level (dB)", Model.genLv, -60f..0f, "%.0f", lg, def = -20f) { Model.genLv = it; refresh() }
@@ -949,7 +951,7 @@ fun RtaTab() {
     val cc = if (ci == 3) 1 else ci
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
         Text("Kurva yang diatur", fontSize = 11.sp, color = Color.Gray)
-        Chips(listOf("In (mono)" to 0, "Out Mid+" to 1, "Out Sub" to 2, "Semua" to 3), ci, false) { ci = it }
+        Chips(listOf("In (mono)" to 0, "Out L" to 1, "Out R" to 2, "Semua" to 3), ci, false) { ci = it }
 
         val l1 = isLocked("rstyle")
         SecHdr("Curve style", "rstyle") { resetRtaStyle() }
@@ -985,7 +987,7 @@ fun RtaTab() {
 
         val l3 = isLocked("eqline")
         SecHdr("EQ line", "eqline") { resetEqLine() }
-        Chips(if (Model.stereo) listOf("Line Mid+" to 0, "Line Sub" to 1) else listOf("Line L+R" to 0), li.coerceAtMost(if (Model.stereo) 1 else 0), false) { li = it }
+        Chips(if (Model.stereo) listOf("Line Mid+High" to 0, "Line SubBass" to 1) else listOf("Line L+R" to 0), li.coerceAtMost(if (Model.stereo) 1 else 0), false) { li = it }
         val lx = li.coerceAtMost(if (Model.stereo) 1 else 0)
         Text("Color", fontSize = 11.sp, color = Color.Gray)
         Swatches(Model.eqColor[lx], l3) { Model.eqColor[lx] = it }
@@ -1019,7 +1021,7 @@ fun EnhanceTab() {
     val lk = isLocked("enh")
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
         Text("Kontur frekuensi + kompresor multiband (attack lambat = awal pukulan lolos, bass nonjok) + limiter anti-clipping dari sisi HP. " +
-            "Band Tone yang dimatikan di sebuah kanal tidak di-enhance di kanal itu, jadi cocok untuk pembagian L/R apa pun. ${Eq.enhStatus}", fontSize = 10.sp, color = Color.Gray)
+            "Enhance bekerja per jalur (Mid+High / SubBass) dan dibatasi frekuensi crossover: di luar passband jalur itu mati total. Band Tone yang dimatikan tidak di-enhance. ${Eq.enhStatus}", fontSize = 10.sp, color = Color.Gray)
         SecHdr("Enhance", "enh") { resetEnhance() }
         FilterChip(selected = Model.enhOn, onClick = { if (!isLocked("enh")) { Model.enhOn = !Model.enhOn; Eq.request() } },
             label = { Text(if (Model.enhOn) "Enhance ON" else "Enhance OFF") })
@@ -1049,7 +1051,7 @@ fun EnhanceTab() {
         LSlider("Punch dynamics (kompresor multiband)", Model.enhDyn, 0f..1f, "%.2f", lk, def = 0.7f) { Model.enhDyn = it; Eq.request() }
         FilterChip(selected = Model.antiClip, onClick = { if (!isLocked("enh")) { Model.antiClip = !Model.antiClip; Eq.request() } },
             label = { Text(if (Model.antiClip) "Limiter anti-clip ON" else "Limiter anti-clip OFF") })
-        LSlider("Limiter ceiling (dBFS)", Model.limCeil, -12f..0f, "%.1f", lk, def = -1f) { Model.limCeil = it; Eq.request() }
+        LSlider("Limiter ceiling (dBFS)", Model.limCeil, -6f..0f, "%.1f", lk, def = -1f) { Model.limCeil = it; Eq.request() }
     }
 }
 

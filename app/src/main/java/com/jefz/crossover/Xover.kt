@@ -15,13 +15,58 @@ import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.log10
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.sin
+
+class Biquad {
+    private var b0 = 1.0; private var b1 = 0.0; private var b2 = 0.0
+    private var a1 = 0.0; private var a2 = 0.0
+    private var z1 = 0.0; private var z2 = 0.0
+
+    fun lowpass(fc: Double, fs: Double) {
+        val w = 2.0 * PI * fc / fs
+        val c = cos(w)
+        val alpha = sin(w) / (2.0 * 0.70710678)
+        val a0 = 1.0 + alpha
+        b0 = (1.0 - c) / 2.0 / a0
+        b1 = (1.0 - c) / a0
+        b2 = b0
+        a1 = -2.0 * c / a0
+        a2 = (1.0 - alpha) / a0
+    }
+
+    fun highpass(fc: Double, fs: Double) {
+        val w = 2.0 * PI * fc / fs
+        val c = cos(w)
+        val alpha = sin(w) / (2.0 * 0.70710678)
+        val a0 = 1.0 + alpha
+        b0 = (1.0 + c) / 2.0 / a0
+        b1 = -(1.0 + c) / a0
+        b2 = b0
+        a1 = -2.0 * c / a0
+        a2 = (1.0 - alpha) / a0
+    }
+
+    fun process(x: Double): Double {
+        val y = b0 * x + z1
+        z1 = b1 * x - a1 * y + z2
+        z2 = b2 * x - a2 * y
+        return y
+    }
+
+    fun reset() { z1 = 0.0; z2 = 0.0 }
+}
 
 /**
- * Jalur audio utama: capture (mono) -> filter FIR crossover+EQ (Fir) -> routing -> volume app (relatif volume alarm HP, + limiter)
- * -> AudioTrack stream ALARM yang dikunci ke Bluetooth A2DP. EQ/Enhance (DynamicsProcessing) dipasang pada sesi AudioTrack ini.
+ * Jalur audio utama: capture (mono) -> FIR per jalur (crossover keras + EQ + Tone + Enhance, konvolusi FFT) -> punch -> routing -> pre/gain/balance
+ * -> volume app (relatif volume alarm HP) -> limiter (bisa diatur) -> AudioTrack stream ALARM yang dikunci ke Bluetooth A2DP.
  * Penjaga rute: output dibisukan selama rute BUKAN Bluetooth (supaya speaker HP tidak pernah bunyi), dengan perbaikan otomatis.
  */
 object Xover {
@@ -45,13 +90,29 @@ object Xover {
     private var repairAttempt = 0
 
     // keadaan DSP
-    private var curFc = -1f
-    private var curG = 0.0
-    private var ramp = 0.0
-    private val lim = DoubleArray(2) { 1.0 }
-    private val inBlk = FloatArray(Fir.B)
-    private val role = Array(2) { FloatArray(Fir.B) }
-    private var pos = 0
+    private const val N = Eq.N
+    private const val HOP = 4096                 // latensi total ~ HOP + TAPS/2 = ~170 ms (tidak masalah untuk musik)
+    private val cosT = FloatArray(N / 2) { cos(2.0 * PI * it / N).toFloat() }
+    private val sinT = FloatArray(N / 2) { sin(2.0 * PI * it / N).toFloat() }
+    private val inHist = FloatArray(N)
+    private val pend = FloatArray(HOP)
+    private var pendN = 0
+    private val fre = FloatArray(N)
+    private val fim = FloatArray(N)
+    private val midOut = FloatArray(HOP)
+    private val subOut = FloatArray(HOP)
+    private class FQ(val cap: Int) {
+        val a = FloatArray(cap); var r = 0; var w = 0; var n = 0
+        fun push(src: FloatArray, len: Int) { for (i in 0 until len) if (n < cap) { a[w] = src[i]; w = (w + 1) % cap; n++ } }
+        fun pop(): Float { if (n == 0) return 0f; val v = a[r]; r = (r + 1) % cap; n--; return v }
+        fun clear() { r = 0; w = 0; n = 0 }
+    }
+    private val qMid = FQ(HOP * 8)
+    private val qSub = FQ(HOP * 8)
+    @Volatile var solo = -1                       // kalibrasi: -1 = dua jalur, 0 = hanya Mid+High, 1 = hanya SubBass
+    private var curG = 0.0; private var curBL = 1.0; private var curBR = 1.0
+    private var ramp = 0.0; private var lim = 1.0
+    private var envM = 0.0; private var envS = 0.0
     private val out = FloatArray(8192)
 
     fun sessionId(): Int = track?.audioSessionId ?: 0
@@ -183,8 +244,11 @@ object Xover {
     }
 
     private fun resetDsp() {
-        Fir.reset(); Fir.design(); curFc = Model.xFc; inBlk.fill(0f); role[0].fill(0f); role[1].fill(0f); pos = 0
-        curG = 0.0; ramp = 0.0; lim.fill(1.0)
+        java.util.Arrays.fill(inHist, 0f); pendN = 0
+        qMid.clear(); qSub.clear()
+        val z = FloatArray(HOP); qMid.push(z, HOP); qSub.push(z, HOP)       // isi awal senyap = latensi tetap
+        curG = 0.0; curBL = 1.0; curBR = 1.0; ramp = 0.0; lim = 1.0; envM = 0.0; envS = 0.0
+        Eq.request()
     }
 
     @Synchronized fun beginStream() { resetDsp(); try { track?.play() } catch (_: Throwable) {} }
@@ -195,13 +259,30 @@ object Xover {
             try { routeListener?.let { old?.removeOnRoutingChangedListener(it) } } catch (_: Throwable) {}
             try { old?.stop() } catch (_: Throwable) {}
             try { old?.release() } catch (_: Throwable) {}
-            Eq.release()
             val t = buildTrack()
             attach(t)
             t.play()
             track = t
-            Eq.init(t.audioSessionId); Eq.request()
         } catch (e: Throwable) { repairInfo = "bangun ulang gagal: " + e.message }
+    }
+
+    /** satu langkah overlap-save: jendela N sampel mono -> FFT -> kali spektrum filter (Mid + j*Sub) -> IFFT -> HOP sampel baru tiap jalur */
+    private fun convolveHop() {
+        System.arraycopy(inHist, HOP, inHist, 0, N - HOP)
+        System.arraycopy(pend, 0, inHist, N - HOP, HOP)
+        System.arraycopy(inHist, 0, fre, 0, N)
+        java.util.Arrays.fill(fim, 0f)
+        Fft.run(fre, fim, cosT, sinT)
+        val sp = Eq.spec; val hr = sp.re; val hi = sp.im
+        for (k in 0 until N) {
+            val xr = fre[k]; val xi = fim[k]
+            fre[k] = xr * hr[k] - xi * hi[k]
+            fim[k] = -(xr * hi[k] + xi * hr[k])          // konjugat untuk IFFT lewat FFT
+        }
+        Fft.run(fre, fim, cosT, sinT)
+        val sc = 1f / N
+        for (i in 0 until HOP) { midOut[i] = fre[N - HOP + i] * sc; subOut[i] = -fim[N - HOP + i] * sc }
+        qMid.push(midOut, HOP); qSub.push(subOut, HOP)
     }
 
     /** buf = stereo float interleaved hasil capture (tidak diubah). Hasil olahan ditulis ke AudioTrack. */
@@ -209,46 +290,55 @@ object Xover {
         if (!active) return
         if (needRebuild) { needRebuild = false; rebuild() }
         val t = track ?: return
-        val n = minOf(fr, out.size / 2)
-        if (Model.xFc != curFc) { curFc = Model.xFc; Eq.request() }
+        val n = min(fr, out.size / 2)
+        for (k in 0 until n) {                                        // mono dulu: tidak ada suara yang hilang
+            pend[pendN++] = (buf[2 * k] + buf[2 * k + 1]) * 0.5f
+            if (pendN == HOP) { convolveHop(); pendN = 0 }
+        }
         val m = Model.xMode
-        val eqOn = Model.power
-        val tg = volGain(Model.vol) * (if (eqOn) 10.0.pow((Model.pre + Model.gain) / 20.0) else 1.0)
-        val bal = if (eqOn) Model.balance else 0f
-        val balL = 10.0.pow(-max(0f, bal) * 0.6 / 20.0); val balR = 10.0.pow(-max(0f, -bal) * 0.6 / 20.0)
-        val ceil = if (Model.antiClip) 10.0.pow(Model.limCeil / 20.0) else 0.0
-        val rampInc = 1.0 / (FS * 2.0)       // soft start 2 detik
-        val relCoef = 1.0 / (FS * 0.15)      // release limiter 150 ms
+        val pw = Model.power
+        val so = solo
+        val pg = if (pw) 10.0.pow((Model.pre + Model.gain) / 20.0) else 1.0
+        val bal = if (pw) Model.balance else 0f
+        val bL = 10.0.pow(-(max(0f, bal) * 0.6f) / 20.0); val bR = 10.0.pow(-(max(0f, -bal) * 0.6f) / 20.0)
+        val tg = volGain(Model.vol) * pg
+        val rampInc = 1.0 / (FS * 2.0)                                // soft start 2 detik
+        val dyn = pw && Model.enhOn && Model.enhDyn > 0.01f
+        val ratio = 1.0 + 2.5 * Model.enhDyn; val thr = -18.0; val mk = 2.5 * Model.enhDyn
+        val aAtk = 1.0 - exp(-1.0 / (0.025 * FS)); val aRel = 1.0 - exp(-1.0 / (0.16 * FS))
+        val limOn = Model.antiClip                                    // limiter HANYA yang bisa diatur dari aplikasi (Enhance / tab Xover)
+        val lc = 10.0.pow(Model.limCeil / 20.0)
+        val relCoef = 1.0 / (FS * 0.15)
         for (k in 0 until n) {
-            curG += (tg - curG) * 0.0007
-            if (ramp < 1.0) ramp = minOf(1.0, ramp + rampInc)
+            var ym = qMid.pop().toDouble(); var ys = qSub.pop().toDouble()
+            if (so == 1) ym = 0.0
+            if (so == 0) ys = 0.0
+            if (dyn) {                                                // Punch: kompresor per jalur, serangan lambat
+                val am = abs(ym); envM += (am - envM) * (if (am > envM) aAtk else aRel)
+                val dm = 20.0 * log10(envM + 1e-9) - thr
+                ym *= 10.0.pow((mk - (if (dm > 0) dm * (1.0 - 1.0 / ratio) else 0.0)) / 20.0)
+                val asb = abs(ys); envS += (asb - envS) * (if (asb > envS) aAtk else aRel)
+                val ds = 20.0 * log10(envS + 1e-9) - thr
+                ys *= 10.0.pow((mk - (if (ds > 0) ds * (1.0 - 1.0 / ratio) else 0.0)) / 20.0)
+            }
+            val oL: Double; val oR: Double
+            when (m) {                                                // routing jalur -> output fisik kiri/kanan
+                0 -> { oL = ym; oR = ys }
+                1 -> { oL = ys; oR = ym }
+                2 -> { oL = ym + ys; oR = oL }
+                else -> { oL = 0.0; oR = 0.0 }
+            }
+            curG += (tg - curG) * 0.0007; curBL += (bL - curBL) * 0.0007; curBR += (bR - curBR) * 0.0007
+            if (ramp < 1.0) ramp = min(1.0, ramp + rampInc)
             val g = curG * ramp
-            val hiS = role[0][pos].toDouble(); val loS = role[1][pos].toDouble()
-            inBlk[pos] = (buf[2 * k] + buf[2 * k + 1]) * 0.5f
-            var outL: Double; var outR: Double
-            when (m) {
-                0 -> { outL = hiS; outR = loS }
-                1 -> { outL = loS; outR = hiS }
-                2 -> { outL = hiS + loS; outR = outL }
-                else -> { outL = 0.0; outR = 0.0 }
-            }
-            outL *= g * balL; outR *= g * balR
-            for (c in 0..1) {                                    // satu-satunya limiter (diatur dari aplikasi), per output
-                var v = if (c == 0) outL else outR
-                if (ceil > 0.0) {
-                    val a = abs(v)
-                    val need = if (a > ceil) ceil / a else 1.0
-                    if (need < lim[c]) lim[c] = need else lim[c] += (1.0 - lim[c]) * relCoef
-                    v *= lim[c]
-                }
-                out[2 * k + c] = v.coerceIn(-1.0, 1.0).toFloat()
-            }
-            if (++pos == Fir.B) {
-                pos = 0
-                if (Gen.mode != 0) Gen.fill(inBlk)
-                Fir.block(inBlk, role[0], role[1])
-                if (Gen.mode != 0) for (c in 0..1) if ((Gen.mask and (1 shl c)) == 0) role[c].fill(0f)
-            }
+            var l = oL * g * curBL; var r = oR * g * curBR
+            if (limOn) {
+                val pk = max(abs(l), abs(r))
+                val need = if (pk > lc) lc / pk else 1.0
+                if (need < lim) lim = need else lim += (1.0 - lim) * relCoef
+                l *= lim; r *= lim
+            } else lim = 1.0
+            out[2 * k] = l.toFloat(); out[2 * k + 1] = r.toFloat()
         }
         if (muteOut) java.util.Arrays.fill(out, 0, n * 2, 0f)
         try { t.write(out, 0, n * 2, AudioTrack.WRITE_BLOCKING) } catch (_: Throwable) {}

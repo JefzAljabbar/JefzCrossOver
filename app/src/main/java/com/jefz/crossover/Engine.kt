@@ -2,6 +2,8 @@ package com.jefz.crossover
 
 import android.annotation.SuppressLint
 import android.media.*
+import android.media.audiofx.DynamicsProcessing
+import android.media.audiofx.Equalizer
 import android.media.projection.MediaProjection
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -140,8 +142,9 @@ object Engine {
     /** meter Vocal/SubBass dari OUT: spektrum sudah dihaluskan Analyzer (attack/release sama dengan kurva), jadi dipakai langsung tanpa filter tambahan. */
     private fun updateMeters() {
         val now = System.nanoTime(); val dt = if (meterT == 0L) 0.033f else ((now - meterT) / 1e9f).coerceIn(0.005f, 0.2f); meterT = now
-        val v = max(tonePeak(outAn[0].spec, 10f, VOC_HI, 0, false), tonePeak(outAn[1].spec, 10f, VOC_HI, 0, false)).coerceAtLeast(-100f)
-        val s = max(tonePeak(outAn[0].spec, 10f, VOC_HI, 1, false), tonePeak(outAn[1].spec, 10f, VOC_HI, 1, false)).coerceAtLeast(-100f)
+        val fc = Model.xFc
+        val v = max(tonePeak(outAn[0].spec, fc, VOC_HI, 0, false), tonePeak(outAn[1].spec, fc, VOC_HI, 0, false)).coerceAtLeast(-100f)
+        val s = max(tonePeak(outAn[0].spec, 10f, fc, 1, false), tonePeak(outAn[1].spec, 10f, fc, 1, false)).coerceAtLeast(-100f)
         vocLvl = v; subLvl = s
         val hd = Model.holdDecay * dt
         vocHold = max(v, vocHold - hd).coerceAtLeast(-100f)
@@ -151,6 +154,7 @@ object Engine {
     private fun startBands() {
         val g = ++bandGen
         Thread {
+            var n = 0
             while (run && g == bandGen) {
                 try { if (Model.power) { updateMeters() } else { vocLvl = -100f; subLvl = -100f; vocHold = -100f; subHold = -100f } } catch (_: Throwable) {}
                 try { Thread.sleep(33) } catch (_: Throwable) {}
@@ -162,7 +166,7 @@ object Engine {
         stop(); run = true; proj = p
         Model.running = true
         Xover.start()
-        Eq.init(Xover.sessionId())
+        Eq.init()
         restartIn(); startOut(); startBands()
     }
 
@@ -171,7 +175,7 @@ object Engine {
         Gen.stop()
         try { proj?.stop() } catch (_: Throwable) {}
         proj = null
-        Eq.release(); Xover.stop()
+        Eq.release(); Xover.stop(); Xover.solo = -1
         Model.running = false
     }
 
@@ -203,6 +207,7 @@ object Engine {
                     val n = rec.read(buf, 0, buf.size, AudioRecord.READ_BLOCKING)
                     if (n <= 0) continue
                     val fr = n / 2
+                    if (Gen.mode != 0) Gen.fill(buf, fr)         // generator menggantikan sumber (untuk kalibrasi)
                     Xover.process(buf, fr)                      // mono -> crossover -> routing -> volume -> output (selalu jalan; Power OFF hanya mem-bypass EQ/analisis)
                     if (!Model.power) { peak[0] = -100f; peak[1] = -100f; continue }
                     for (k in 0 until fr) mono[k] = (buf[2 * k] + buf[2 * k + 1]) * 0.5f     // kurva In = mono
@@ -264,25 +269,30 @@ object Engine {
     }
 }
 
-/** Generator sine / pink noise, masuk ke jalur crossover yang sama. mask: bit0=Mid+High, bit1=Sub+Bass */
+/** Generator sine / pink noise lewat AudioTrack. mask: bit0=L, bit1=R */
 object Gen {
-    @Volatile var mode = 0
-    @Volatile var mask = 3
+    @Volatile var mode = 0          // 0 mati, 1 sinus, 2 pink noise
+    @Volatile var mask = 3          // bit 1 = jalur Mid+High, bit 2 = jalur SubBass
     @Volatile var freq = 1000f
     @Volatile var levelDb = -20f
     private var ph = 0.0
     private var b0 = 0f; private var b1 = 0f; private var b2 = 0f; private var b3 = 0f; private var b4 = 0f; private var b5 = 0f; private var b6 = 0f
     private val rnd = java.util.Random()
+    private val mono = FloatArray(1024)
 
-    fun start(m: Int) { mode = m }
-    fun stop() { mode = 0 }
+    private fun applySolo() { Xover.solo = when (mask) { 1 -> 0; 2 -> 1; else -> -1 } }
+    fun start(m: Int) { applySolo(); mode = m }
+    fun stop() { mode = 0; Xover.solo = -1 }
 
-    fun fill(buf: FloatArray) {
+    /** Menggantikan isi buffer capture dengan sinyal generator (mono, masuk ke crossover + EQ + output). Dipanggil dari thread capture. */
+    fun fill(buf: FloatArray, fr: Int) {
+        val n = minOf(fr, mono.size)
+        val sr = Engine.SR
         val amp = 10f.pow(levelDb / 20f)
-        for (i in buf.indices) {
+        for (i in 0 until n) {
             val s: Float
             if (mode == 1) {
-                ph += 2.0 * PI * freq / Engine.SR; if (ph > 2 * PI) ph -= 2 * PI
+                ph += 2.0 * PI * freq / sr; if (ph > 2 * PI) ph -= 2 * PI
                 s = sin(ph).toFloat()
             } else {
                 val w = rnd.nextFloat() * 2f - 1f
@@ -292,31 +302,82 @@ object Gen {
                 s = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362f) * 0.11f
                 b6 = w * 0.115926f
             }
-            buf[i] = s * amp
+            val v = s * amp
+            buf[2 * i] = v; buf[2 * i + 1] = v; mono[i] = v
         }
-        Engine.refAn[0].push(buf, 0, buf.size, 1); Engine.refAn[1].push(buf, 0, buf.size, 1)
+        Engine.refAn[0].push(mono, 0, n, 1); Engine.refAn[1].push(mono, 0, n, 1)
     }
 }
 
-/** Pemicu hitung ulang filter (EQ sekarang menyatu dengan crossover di Fir, tanpa efek sistem Android). */
+/**
+ * Mesin EQ per JALUR (bukan per kanal): jalur 0 = Mid+High, jalur 1 = SubBass. Respon tiap jalur (Tone + titik EQ + Enhance + crossover)
+ * dirancang menjadi FIR fase-linear 8191 tap di thread latar, lalu dikonvolusikan dengan FFT di Xover.process.
+ * Crossover bersifat KERAS: di luar passband gain = 0 persis, EQ tidak bisa membukanya lagi.
+ */
 object Eq {
-    var status by mutableStateOf("EQ: off")
-    var enhStatus by mutableStateOf("")
-    private val ex = Executors.newSingleThreadExecutor()
-    @Volatile private var dirty = false
+    const val N = 16384
+    const val TAPS = 8191
+    class Spec(val re: FloatArray, val im: FloatArray)
+    @Volatile var spec = Spec(FloatArray(N), FloatArray(N))
+    var status by mutableStateOf("EQ: belum dirancang")
+    var enhStatus by mutableStateOf("Enhance memakai mesin sendiri (kontur, subsonic, punch, limiter).")
+    private val cosT = FloatArray(N / 2) { cos(2.0 * PI * it / N).toFloat() }
+    private val sinT = FloatArray(N / 2) { sin(2.0 * PI * it / N).toFloat() }
+    private val pending = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val ex = Executors.newSingleThreadExecutor { r -> Thread(r, "eq-design").also { it.isDaemon = true } }
 
-    fun init(session: Int) {
-        status = "EQ: menyatu dengan crossover (FIR)"
-        enhStatus = "Enhance: kontur EQ aktif; kompresor multiband belum tersedia"
-        request()
-    }
-    fun applyPower() = request()
-    fun release() { status = "EQ: off" }
+    fun init() { request() }
+    fun release() {}
+    fun applyPower() { request() }
+    fun push() { request() }
     fun request() {
-        dirty = true
-        ex.execute { if (dirty) { dirty = false; push() } }
+        if (pending.compareAndSet(false, true)) ex.execute {
+            try { Thread.sleep(40) } catch (_: Throwable) {}
+            pending.set(false)
+            try { design() } catch (t: Throwable) { status = "EQ gagal: " + t.message }
+        }
     }
-    fun push() { try { Fir.design() } catch (_: Throwable) { dirty = true } }
+
+    private fun totalDb(c: Int, f: Float): Float =
+        (if (Model.power) eqDb(c, f) + enhDb(c, f) else 0f).coerceIn(-75f, 75f)
+
+    private fun design() {
+        val g = 720
+        val lnR = ln(2400f)
+        val gf = FloatArray(g) { 10f * exp(lnR * it / (g - 1f)) }          // grid log 10 Hz .. 24 kHz
+        val binHz = Engine.SR.toFloat() / N
+        val hr = arrayOfNulls<FloatArray>(2); val hi = arrayOfNulls<FloatArray>(2)
+        for (c in 0..1) {
+            val gd = FloatArray(g) { totalDb(c, gf[it]) }
+            val a = FloatArray(N); val ai = FloatArray(N)
+            for (k in 1..N / 2) {
+                val f = k * binHz
+                val m = xMask(c, f)
+                var mag = 0f
+                if (m > 1e-4f) {                                          // di luar passband: 0 persis
+                    val x = (ln(f / 10f) / lnR * (g - 1)).coerceIn(0f, g - 1f)
+                    val i = x.toInt().coerceAtMost(g - 2); val fr = x - i
+                    mag = 10f.pow((gd[i] * (1 - fr) + gd[i + 1] * fr) / 20f) * m
+                }
+                a[k] = mag; if (k < N / 2) a[N - k] = mag
+            }
+            Fft.run(a, ai, cosT, sinT)                                   // spektrum genap-nyata -> respon impuls fase-nol (x N)
+            val tap = FloatArray(N); val inv = 1f / N; val half = TAPS / 2
+            val tp = 2f * PI.toFloat()
+            for (i in 0 until TAPS) {
+                val w = 0.42f - 0.5f * cos(tp * i / (TAPS - 1)) + 0.08f * cos(2f * tp * i / (TAPS - 1))
+                tap[i] = a[(i - half + N) % N] * inv * w
+            }
+            val ti = FloatArray(N)
+            Fft.run(tap, ti, cosT, sinT)
+            hr[c] = tap; hi[c] = ti
+        }
+        val re = FloatArray(N); val im = FloatArray(N)
+        val h0r = hr[0]!!; val h0i = hi[0]!!; val h1r = hr[1]!!; val h1i = hi[1]!!
+        for (k in 0 until N) { re[k] = h0r[k] - h1i[k]; im[k] = h0i[k] + h1r[k] }   // Hc = H_mid + j*H_sub (satu IFFT untuk dua jalur)
+        spec = Spec(re, im)
+        status = "EQ: FIR 2 jalur aktif · crossover ${Model.xFc.roundToInt()} Hz"
+    }
 }
 
 object Cal {
@@ -343,12 +404,11 @@ object Cal {
             try {
                 for (c in 0..1) Model.cal[c].fill(0f)
                 Eq.push(); Thread.sleep(300)
-                val chs = if (Model.stereo) listOf(0, 1) else listOf(0)
-                for (c in chs) {
-                    status = "Mengukur ${if (Model.stereo) (if (c == 0) "L" else "R") else "L+R"} ..."
-                    Gen.mask = if (Model.stereo) (1 shl c) else 3
+                for (c in 0..1) {
+                    status = "Mengukur jalur ${if (c == 0) "Mid+High" else "SubBass"} ..."
+                    Gen.mask = 1 shl c
                     Gen.levelDb = -20f; Gen.start(2)
-                    Thread.sleep(2000)
+                    Thread.sleep(2500)
                     val sum = DoubleArray(CAL_N); val n = 30
                     for (k in 0 until n) {
                         Thread.sleep(100)
@@ -358,13 +418,15 @@ object Cal {
                         }
                     }
                     Gen.stop(); Thread.sleep(300)
-                    val par = if (Model.stereo) c else 0
-                    val allowed = BooleanArray(CAL_N) { b -> toneAlpha(par, calFreqs[b]) > 0.5f }
+                    val allowed = BooleanArray(CAL_N) { b ->
+                        val ti = when { calFreqs[b] < 60 -> 0; calFreqs[b] < 250 -> 1; calFreqs[b] < 2000 -> 2; calFreqs[b] < 6000 -> 3; else -> 4 }
+                        Model.ch[c].tone[ti] > -99.5f && xMask(c, calFreqs[b]) > 0.98f
+                    }
                     var mean = 0.0; var cnt = 0
                     for (b in 0 until CAL_N) if (allowed[b]) { mean += sum[b] / n; cnt++ }
                     if (cnt > 0) mean /= cnt
                     for (b in 0 until CAL_N)
-                        Model.cal[par][b] = if (allowed[b]) (((sum[b] / n - mean) * 0.8).toFloat()).coerceIn(-12f, 12f) else 0f
+                        Model.cal[c][b] = if (allowed[b]) (((sum[b] / n - mean) * 0.8).toFloat()).coerceIn(-12f, 12f) else 0f
                 }
                 Model.rev++; Eq.push()
                 status = "Selesai: koreksi diterapkan"
