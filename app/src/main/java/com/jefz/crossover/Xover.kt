@@ -72,6 +72,7 @@ class Biquad {
 object Xover {
     const val FS = 48000
     @Volatile var ctx: Context? = null
+    var diag by mutableStateOf("-")
     var route by mutableStateOf("-")
     var repairInfo by mutableStateOf("-")
     var alarmDiag by mutableStateOf("-")
@@ -111,9 +112,12 @@ object Xover {
     private val qSub = FQ(HOP * 8)
     @Volatile var solo = -1                       // kalibrasi: -1 = dua jalur, 0 = hanya Mid+High, 1 = hanya SubBass
     private var curG = 0.0; private var curBL = 1.0; private var curBR = 1.0
-    private var ramp = 0.0; private var lim = 1.0
+    private var ramp = 0.0
     private var envM = 0.0; private var envS = 0.0
     private val out = FloatArray(8192)
+    private val limL = LookLimiter()
+    private val limR = LookLimiter()
+    private var pkL = 0.0; private var pkR = 0.0; private var diagCnt = 0
 
     fun sessionId(): Int = track?.audioSessionId ?: 0
 
@@ -136,7 +140,7 @@ object Xover {
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
         val min = AudioTrack.getMinBufferSize(FS, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_FLOAT)
         return AudioTrack.Builder().setAudioAttributes(attrs).setAudioFormat(fmt)
-            .setBufferSizeInBytes(maxOf(min * 4, 16384)).setTransferMode(AudioTrack.MODE_STREAM).build()
+            .setBufferSizeInBytes(maxOf(min * 4, 49152)).setTransferMode(AudioTrack.MODE_STREAM).build()
     }
 
     private fun attach(t: AudioTrack) {
@@ -247,7 +251,9 @@ object Xover {
         java.util.Arrays.fill(inHist, 0f); pendN = 0
         qMid.clear(); qSub.clear()
         val z = FloatArray(HOP); qMid.push(z, HOP); qSub.push(z, HOP)       // isi awal senyap = latensi tetap
-        curG = 0.0; curBL = 1.0; curBR = 1.0; ramp = 0.0; lim = 1.0; envM = 0.0; envS = 0.0
+        curG = 0.0; curBL = 1.0; curBR = 1.0; ramp = 0.0; envM = 0.0; envS = 0.0
+        limL.configure(0); limR.configure(0)
+        pkL = 0.0; pkR = 0.0; diagCnt = 0
         Eq.request()
     }
 
@@ -298,7 +304,7 @@ object Xover {
         val m = Model.xMode
         val pw = Model.power
         val so = solo
-        val pg = if (pw) 10.0.pow((Model.pre + Model.gain) / 20.0) else 1.0
+        val pg = if (pw) 10.0.pow(outGain(0) / 20.0) else 1.0
         val bal = if (pw) Model.balance else 0f
         val bL = 10.0.pow(-(max(0f, bal) * 0.6f) / 20.0); val bR = 10.0.pow(-(max(0f, -bal) * 0.6f) / 20.0)
         val tg = volGain(Model.vol) * pg
@@ -306,9 +312,11 @@ object Xover {
         val dyn = pw && Model.enhOn && Model.enhDyn > 0.01f
         val ratio = 1.0 + 2.5 * Model.enhDyn; val thr = -18.0; val mk = 2.5 * Model.enhDyn
         val aAtk = 1.0 - exp(-1.0 / (0.025 * FS)); val aRel = 1.0 - exp(-1.0 / (0.16 * FS))
-        val limOn = Model.antiClip                                    // limiter HANYA yang bisa diatur dari aplikasi (Enhance / tab Xover)
+        val limOn = Model.antiClip                                    // limiter HANYA yang bisa diatur dari aplikasi (ON/OFF + ceiling)
         val lc = 10.0.pow(Model.limCeil / 20.0)
-        val relCoef = 1.0 / (FS * 0.15)
+        val relCoef = 1.0 / (FS * 0.12)
+        // limiter per kanal (TIDAK terhubung): bass tidak boleh menurunkan gain Mid+High. Lookahead: Mid+High 2 ms, Sub 6 ms (gelombang bass tidak terpotong).
+        when (m) { 0 -> { limL.configure(96); limR.configure(288) } 1 -> { limL.configure(288); limR.configure(96) } else -> { limL.configure(288); limR.configure(288) } }
         for (k in 0 until n) {
             var ym = qMid.pop().toDouble(); var ys = qSub.pop().toDouble()
             if (so == 1) ym = 0.0
@@ -326,22 +334,67 @@ object Xover {
                 0 -> { oL = ym; oR = ys }
                 1 -> { oL = ys; oR = ym }
                 2 -> { oL = ym + ys; oR = oL }
+                4 -> { val raw = ((buf[2 * k] + buf[2 * k + 1]) * 0.5f).toDouble(); oL = raw; oR = raw }     // Bypass: mono penuh tanpa FIR/crossover (tes banding)
                 else -> { oL = 0.0; oR = 0.0 }
             }
             curG += (tg - curG) * 0.0007; curBL += (bL - curBL) * 0.0007; curBR += (bR - curBR) * 0.0007
             if (ramp < 1.0) ramp = min(1.0, ramp + rampInc)
             val g = curG * ramp
             var l = oL * g * curBL; var r = oR * g * curBR
-            if (limOn) {
-                val pk = max(abs(l), abs(r))
-                val need = if (pk > lc) lc / pk else 1.0
-                if (need < lim) lim = need else lim += (1.0 - lim) * relCoef
-                l *= lim; r *= lim
-            } else lim = 1.0
+            val al = abs(l); val ar = abs(r)
+            if (al > pkL) pkL = al
+            if (ar > pkR) pkR = ar
+            if (limOn) { l = limL.process(l, lc, relCoef); r = limR.process(r, lc, relCoef) }
             out[2 * k] = l.toFloat(); out[2 * k + 1] = r.toFloat()
         }
         if (muteOut) java.util.Arrays.fill(out, 0, n * 2, 0f)
         try { t.write(out, 0, n * 2, AudioTrack.WRITE_BLOCKING) } catch (_: Throwable) {}
+        diagCnt += n
+        if (diagCnt >= FS) {
+            val under = try { t.underrunCount } catch (_: Throwable) { 0 }
+            diag = "Puncak sebelum limiter L/R: %.1f / %.1f dBFS · reduksi limiter maks L/R: %.1f / %.1f dB · underrun output: %d".format(
+                20.0 * log10(pkL + 1e-9), 20.0 * log10(pkR + 1e-9), limL.minReductionDb(), limR.minReductionDb(), under)
+            pkL = 0.0; pkR = 0.0; limL.resetMin(); limR.resetMin(); diagCnt = 0
+        }
+    }
+}
+
+/** Limiter lookahead (anti distorsi): gain dihitung dari jendela masa depan lalu dihaluskan, jadi puncak tidak pernah dipotong mendadak. */
+private class LookLimiter {
+    private var a = 0
+    private var xr = DoubleArray(1)
+    private var g0 = DoubleArray(1)
+    private var mr = DoubleArray(1)
+    private var pos = 0
+    private var sum = 0.0
+    private var env = 1.0
+    private var minEnv = 1.0
+
+    fun configure(newA: Int) {
+        if (newA == a) return
+        a = newA
+        val n = a + 1
+        xr = DoubleArray(n); g0 = DoubleArray(n) { 1.0 }; mr = DoubleArray(n) { 1.0 }
+        pos = 0; sum = n.toDouble(); env = 1.0
+    }
+    fun resetMin() { minEnv = 1.0 }
+    fun minReductionDb(): Double = -20.0 * log10(minEnv)
+
+    fun process(x: Double, ceil: Double, relCoef: Double): Double {
+        if (a == 0) return x
+        val n = a + 1
+        xr[pos] = x
+        val ax = abs(x)
+        g0[pos] = if (ax > ceil) ceil / ax else 1.0
+        var mn = 1.0
+        for (i in 0 until n) { val v = g0[i]; if (v < mn) mn = v }        // minimum jendela a+1 sampel terakhir
+        sum += mn - mr[pos]; mr[pos] = mn
+        val avg = sum / n                                                // rata-rata bergerak: transisi gain halus
+        env = if (avg < env) avg else env + (avg - env) * relCoef        // serang langsung (sudah terhaluskan), lepas pelan
+        if (env < minEnv) minEnv = env
+        val delayed = xr[(pos + 1) % n]
+        pos = (pos + 1) % n
+        return delayed * env
     }
 }
 

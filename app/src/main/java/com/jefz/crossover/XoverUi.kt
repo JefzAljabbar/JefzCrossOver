@@ -40,7 +40,8 @@ fun XoverTab() {
                 FilterChip(selected = Model.xMode == i, onClick = { if (!isLocked("xover")) Model.xMode = i }, label = { Text(n, fontSize = 12.sp) })
             }
         }
-        Text("Normal: L = Mid+High, R = Sub.  Swap: kebalikannya.  Mono: L = R = suara penuh.  Senyap: tes bocor.\n" +
+        Text("Normal: L = Mid+High, R = Sub.  Swap: kebalikannya.  Mono: kedua jalur dijumlah ke L dan R.  Senyap: tes bocor.  " +
+            "Bypass: mono penuh tanpa filter (hanya untuk membandingkan kualitas suara).\n" +
             "Sumber di-mono-kan dulu, lalu dipisah KERAS di frekuensi crossover: tiap jalur hanya berisi bandnya sendiri, EQ tidak bisa membukanya lagi.", fontSize = 10.sp, color = Color.Gray)
         LSlider("Frekuensi crossover (Hz)", Model.xFc, 40f..1000f, "%.0f", lk, def = 100f) { Model.xFc = it; Model.rev++; Eq.request() }
 
@@ -61,7 +62,7 @@ fun XoverTab() {
             "\"Paksa bunyi\" hanya untuk darurat.", fontSize = 10.sp, color = Color.Gray)
 
         SecHdr("Diagnosa", "xdiag") { }
-        Text("Rute output: ${Xover.route}\nPerbaikan rute: ${Xover.repairInfo}\n${Xover.btInfo}\n${Xover.alarmDiag}", fontSize = 11.sp)
+        Text("Rute output: ${Xover.route}\nPerbaikan rute: ${Xover.repairInfo}\n${Xover.btInfo}\n${Xover.alarmDiag}\n${Xover.diag}", fontSize = 11.sp)
         Text("Tombol volume fisik: " + (if (VolumeKeyService.connected) "AKTIF" else "NONAKTIF (aktifkan lewat Aksesibilitas)") +
             ", ditekan=${VolCtl.keys}, terakhir=${VolCtl.last}", fontSize = 11.sp, color = if (VolumeKeyService.connected) Color(0xFF69F0AE) else Color(0xFFFFB74D))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

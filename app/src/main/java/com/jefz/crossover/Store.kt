@@ -116,7 +116,7 @@ object Store {
             Model.enhAir = o.optDouble("enhAir", 2.0).toFloat(); Model.enhSubsonic = o.optDouble("enhSubsonic", 25.0).toFloat(); Model.enhDyn = o.optDouble("enhDyn", 0.7).toFloat()
             Model.antiClip = o.optBoolean("antiClip", true); Model.limCeil = o.optDouble("limCeil", -1.0).toFloat()
             // crossover + output
-            Model.xMode = o.optInt("xMode", 0).coerceIn(0, 3); Model.xFc = o.optDouble("xFc", 100.0).toFloat().coerceIn(40f, 1000f)
+            Model.xMode = o.optInt("xMode", 0).coerceIn(0, 4); Model.xFc = o.optDouble("xFc", 100.0).toFloat().coerceIn(40f, 1000f)
             Model.vol = o.optInt("vol", VOL_ZERO).coerceIn(0, VOL_STEPS); Model.btOnly = o.optBoolean("btOnly", true)
             // kunci
             Model.lockAll = o.optBoolean("lockAll", false)

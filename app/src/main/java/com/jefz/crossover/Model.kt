@@ -101,7 +101,7 @@ const val VOL_STEPS = 52
 fun volDb(s: Int): Float = if (s <= 0) -99f else (s - VOL_ZERO).toFloat()
 fun volGain(s: Int): Double = if (s <= 0) 0.0 else 10.0.pow(volDb(s) / 20.0)
 fun volLabel(s: Int): String = if (s <= 0) "mute" else { val d = s - VOL_ZERO; (if (d > 0) "+" else "") + d + " dB" }
-val X_NAMES = listOf("Normal", "Swap", "Mono", "Senyap")
+val X_NAMES = listOf("Normal", "Swap", "Mono", "Senyap", "Bypass")
 
 private fun smooth(x: Float): Float { val t = x.coerceIn(0f, 1f); return t * t * (3 - 2 * t) }
 fun bandW(lo: Float, hi: Float, f: Float): Float =

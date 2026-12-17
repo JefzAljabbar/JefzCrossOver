@@ -188,6 +188,7 @@ object Engine {
         val p = proj ?: return
         val gen = inGen
         Thread {
+            try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO) } catch (_: Throwable) {}
             var rec: AudioRecord? = null
             try {
                 val b = AudioPlaybackCaptureConfiguration.Builder(p)
@@ -338,8 +339,11 @@ object Eq {
         }
     }
 
-    private fun totalDb(c: Int, f: Float): Float =
-        (if (Model.power) eqDb(c, f) + enhDb(c, f) else 0f).coerceIn(-75f, 75f)
+    private fun totalDb(c: Int, f: Float): Float {
+        var s = if (Model.power) eqDb(c, f) + enhDb(c, f) else 0f
+        if (c == 1) s += 2f * biquadDb(FType.HIGHPASS, 22f, 0f, 0.7071f, f)      // pelindung infrasonik bawaan jalur Sub (4th order), selalu aktif
+        return s.coerceIn(-75f, 75f)
+    }
 
     private fun design() {
         val g = 720

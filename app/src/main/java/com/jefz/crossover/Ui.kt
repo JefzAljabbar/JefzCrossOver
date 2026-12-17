@@ -539,7 +539,7 @@ fun RtaView(tick: IntState, act: MainActivity, nav: NavState) {
             horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             PBtn(if (Model.running) "■ Stop" else "▶ Start", active = Model.running) { if (Model.running) act.stopAll() else act.startAll() }
             PBtn(if (Model.power) "⏻ ON" else "⏻ OFF", active = Model.power) { setPower(!Model.power) }               // OFF = bypass total (EQ, limiter, FX, analisis)
-            PBtn("X: " + X_NAMES[Model.xMode.coerceIn(0, 3)], active = Model.xMode != 3) { if (!isLocked("xover")) Model.xMode = (Model.xMode + 1) % 4 }
+            PBtn("X: " + X_NAMES[Model.xMode.coerceIn(0, 4)], active = Model.xMode != 3) { if (!isLocked("xover")) Model.xMode = (Model.xMode + 1) % X_NAMES.size }
             PBtn(if (ptsLocked) "🔒" else "🔓", dim = ptsOv) { toggleLock("pts") }
             PBtn("↶", dim = ptsLocked || !History.can("pts", -1)) { if (!isLocked("pts")) History.move("pts", -1) }
             PBtn("↷", dim = ptsLocked || !History.can("pts", 1)) { if (!isLocked("pts")) History.move("pts", 1) }

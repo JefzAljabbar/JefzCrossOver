@@ -24,7 +24,7 @@ class CaptureService : Service() {
 
     private fun infoText(): String {
         if (!Model.running) return "OFF: semua proses berhenti (rekam layar, crossover, EQ). Ketuk Nyalakan untuk memulai lagi."
-        return "EQ ${if (Model.power) "ON" else "OFF (bypass)"} · X: ${X_NAMES[Model.xMode.coerceIn(0, 3)]} · Volume app ${volLabel(Model.vol)} · Rute: ${Xover.route} · Preset: ${Store.activeName ?: "-"}"
+        return "EQ ${if (Model.power) "ON" else "OFF (bypass)"} · X: ${X_NAMES[Model.xMode.coerceIn(0, 4)]} · Volume app ${volLabel(Model.vol)} · Rute: ${Xover.route} · Preset: ${Store.activeName ?: "-"}"
     }
 
     private fun build(text: String): Notification {
