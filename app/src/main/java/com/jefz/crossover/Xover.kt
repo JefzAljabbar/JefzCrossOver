@@ -118,6 +118,9 @@ object Xover {
     private val limL = LookLimiter()
     private val limR = LookLimiter()
     private var pkL = 0.0; private var pkR = 0.0; private var diagCnt = 0
+    private var invPending = false
+    private var maxMs = 0.0
+    private var rateT0 = 0L
 
     fun sessionId(): Int = track?.audioSessionId ?: 0
 
@@ -253,7 +256,7 @@ object Xover {
         val z = FloatArray(HOP); qMid.push(z, HOP); qSub.push(z, HOP)       // isi awal senyap = latensi tetap
         curG = 0.0; curBL = 1.0; curBR = 1.0; ramp = 0.0; envM = 0.0; envS = 0.0
         limL.configure(0); limR.configure(0)
-        pkL = 0.0; pkR = 0.0; diagCnt = 0
+        pkL = 0.0; pkR = 0.0; diagCnt = 0; invPending = false; maxMs = 0.0; rateT0 = System.nanoTime()
         Eq.request()
     }
 
@@ -272,8 +275,8 @@ object Xover {
         } catch (e: Throwable) { repairInfo = "bangun ulang gagal: " + e.message }
     }
 
-    /** satu langkah overlap-save: jendela N sampel mono -> FFT -> kali spektrum filter (Mid + j*Sub) -> IFFT -> HOP sampel baru tiap jalur */
-    private fun convolveHop() {
+    /** tahap 1 overlap-save: jendela N sampel mono -> FFT -> kali spektrum filter (Mid + j*Sub) -> disimpan untuk IFFT */
+    private fun fwdHop() {
         System.arraycopy(inHist, HOP, inHist, 0, N - HOP)
         System.arraycopy(pend, 0, inHist, N - HOP, HOP)
         System.arraycopy(inHist, 0, fre, 0, N)
@@ -285,6 +288,13 @@ object Xover {
             fre[k] = xr * hr[k] - xi * hi[k]
             fim[k] = -(xr * hi[k] + xi * hr[k])          // konjugat untuk IFFT lewat FFT
         }
+        invPending = true
+    }
+
+    /** tahap 2: IFFT -> HOP sampel baru tiap jalur (dijalankan di panggilan berikutnya agar beban CPU tidak menumpuk) */
+    private fun invHop() {
+        if (!invPending) return
+        invPending = false
         Fft.run(fre, fim, cosT, sinT)
         val sc = 1f / N
         for (i in 0 until HOP) { midOut[i] = fre[N - HOP + i] * sc; subOut[i] = -fim[N - HOP + i] * sc }
@@ -296,10 +306,12 @@ object Xover {
         if (!active) return
         if (needRebuild) { needRebuild = false; rebuild() }
         val t = track ?: return
+        val t0 = System.nanoTime()
         val n = min(fr, out.size / 2)
+        invHop()
         for (k in 0 until n) {                                        // mono dulu: tidak ada suara yang hilang
             pend[pendN++] = (buf[2 * k] + buf[2 * k + 1]) * 0.5f
-            if (pendN == HOP) { convolveHop(); pendN = 0 }
+            if (pendN == HOP) { invHop(); fwdHop(); pendN = 0 }
         }
         val m = Model.xMode
         val pw = Model.power
@@ -315,6 +327,7 @@ object Xover {
         val limOn = Model.antiClip                                    // limiter HANYA yang bisa diatur dari aplikasi (ON/OFF + ceiling)
         val lc = 10.0.pow(Model.limCeil / 20.0)
         val relCoef = 1.0 / (FS * 0.12)
+        val upMul = 10.0.pow(24.0 / 20.0 / FS)                        // kenaikan gain maks 24 dB/detik, penurunan langsung
         // limiter per kanal (TIDAK terhubung): bass tidak boleh menurunkan gain Mid+High. Lookahead: Mid+High 2 ms, Sub 6 ms (gelombang bass tidak terpotong).
         when (m) { 0 -> { limL.configure(96); limR.configure(288) } 1 -> { limL.configure(288); limR.configure(96) } else -> { limL.configure(288); limR.configure(288) } }
         for (k in 0 until n) {
@@ -337,7 +350,8 @@ object Xover {
                 4 -> { val raw = ((buf[2 * k] + buf[2 * k + 1]) * 0.5f).toDouble(); oL = raw; oR = raw }     // Bypass: mono penuh tanpa FIR/crossover (tes banding)
                 else -> { oL = 0.0; oR = 0.0 }
             }
-            curG += (tg - curG) * 0.0007; curBL += (bL - curBL) * 0.0007; curBR += (bR - curBR) * 0.0007
+            if (tg > curG) curG = min(curG + (tg - curG) * 0.0007, max(curG, 1e-3) * upMul) else curG += (tg - curG) * 0.0007
+            curBL += (bL - curBL) * 0.0007; curBR += (bR - curBR) * 0.0007
             if (ramp < 1.0) ramp = min(1.0, ramp + rampInc)
             val g = curG * ramp
             var l = oL * g * curBL; var r = oR * g * curBR
@@ -348,13 +362,17 @@ object Xover {
             out[2 * k] = l.toFloat(); out[2 * k + 1] = r.toFloat()
         }
         if (muteOut) java.util.Arrays.fill(out, 0, n * 2, 0f)
+        val ms = (System.nanoTime() - t0) / 1e6
+        if (ms > maxMs) maxMs = ms
         try { t.write(out, 0, n * 2, AudioTrack.WRITE_BLOCKING) } catch (_: Throwable) {}
         diagCnt += n
         if (diagCnt >= FS) {
             val under = try { t.underrunCount } catch (_: Throwable) { 0 }
-            diag = "Puncak sebelum limiter L/R: %.1f / %.1f dBFS · reduksi limiter maks L/R: %.1f / %.1f dB · underrun output: %d".format(
-                20.0 * log10(pkL + 1e-9), 20.0 * log10(pkR + 1e-9), limL.minReductionDb(), limR.minReductionDb(), under)
-            pkL = 0.0; pkR = 0.0; limL.resetMin(); limR.resetMin(); diagCnt = 0
+            val el = (System.nanoTime() - rateT0) / 1e9
+            diag = "Puncak sebelum limiter L/R: %.1f / %.1f dBFS · reduksi limiter maks L/R: %.1f / %.1f dB · gain total: %+.1f dB\nLaju capture: %.0f fps (normal 48000) · waktu proses maks: %.1f ms (batas ~21) · underrun output: %d".format(
+                20.0 * log10(pkL + 1e-9), 20.0 * log10(pkR + 1e-9), limL.minReductionDb(), limR.minReductionDb(),
+                20.0 * log10(curG * ramp + 1e-9), diagCnt / max(el, 1e-3), maxMs, under)
+            pkL = 0.0; pkR = 0.0; limL.resetMin(); limR.resetMin(); diagCnt = 0; maxMs = 0.0; rateT0 = System.nanoTime()
         }
     }
 }

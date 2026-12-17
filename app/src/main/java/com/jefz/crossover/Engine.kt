@@ -198,7 +198,7 @@ object Engine {
                 if (Model.selUid >= 0) b.addMatchingUid(Model.selUid) else b.excludeUid(android.os.Process.myUid())   // jangan tangkap suara efek sendiri
                 val fmt = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
                     .setSampleRate(SR).setChannelMask(AudioFormat.CHANNEL_IN_STEREO).build()
-                val bs = AudioRecord.getMinBufferSize(SR, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_FLOAT) * 4
+                val bs = maxOf(AudioRecord.getMinBufferSize(SR, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_FLOAT) * 4, 262144)   // ~0,5 dtk: tahan lonjakan CPU tanpa menjatuhkan sampel
                 rec = AudioRecord.Builder().setAudioFormat(fmt).setBufferSizeInBytes(bs)
                     .setAudioPlaybackCaptureConfig(b.build()).build()
                 rec.startRecording()
