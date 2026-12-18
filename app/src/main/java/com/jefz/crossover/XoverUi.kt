@@ -74,6 +74,14 @@ fun XoverTab() {
             label = { Text(if (Model.autoLoud) "Auto loudness ON" else "Auto loudness OFF", fontSize = 12.sp) })
         LSlider("Auto loudness: boost maksimum (dB)", Model.autoMax, 0f..18f, "%.0f", lo, def = 9f) { Model.autoMax = it }
         Text("Auto loudness menaikkan Mid+High dan Sub sendiri-sendiri sampai puncaknya ~ -3 dBFS (pelan, tanpa memampatkan keras). Volume app lalu mengatur sisanya.", fontSize = 10.sp, color = Color.Gray)
+        FilterChip(selected = Model.alarmMax, onClick = { if (!isLocked("xout")) { Model.alarmMax = !Model.alarmMax; if (Model.running) Xover.setAlarmMax(Model.alarmMax) } },
+            label = { Text(if (Model.alarmMax) "Volume alarm HP otomatis MAKS saat app jalan" else "Volume alarm HP dibiarkan", fontSize = 12.sp) })
+        Text("Alarm HP dinaikkan ke maksimum selama app jalan agar output sekeras stream Media, lalu dikembalikan saat Stop. Panggilan telepon tidak terpengaruh. Alarm jam yang berbunyi saat app jalan ikut keras.", fontSize = 10.sp, color = Color.Gray)
+        Button({
+            Model.alarmMax = true; Model.autoLoud = true; Model.autoMax = 12f; Model.antiClip = true; Model.limCeil = -0.5f
+            if (Model.running) Xover.setAlarmMax(true)
+            VolCtl.set(VOL_ZERO + 3); Eq.request()
+        }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Mode Lantang (satu ketuk)", fontSize = 12.sp) }
         Text("\"Hanya Bluetooth\" berlaku setelah Stop/Start. Selama rute bukan Bluetooth, output dibisukan agar speaker HP tidak bunyi. " +
             "\"Paksa bunyi\" hanya untuk darurat.", fontSize = 10.sp, color = Color.Gray)
 

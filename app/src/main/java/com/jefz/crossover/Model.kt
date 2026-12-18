@@ -94,6 +94,7 @@ object Model {
     var vol by mutableIntStateOf(VOL_ZERO)      // volume app: 0 = mute, 1..52 = -39..+12 dB relatif volume alarm HP
     var btOnly by mutableStateOf(true)          // output hanya ke Bluetooth (berlaku setelah Stop/Start)
     var forceUnmute by mutableStateOf(false)    // darurat: tetap bunyi walau rute belum Bluetooth
+    var alarmMax by mutableStateOf(true)        // volume alarm HP dinaikkan ke maksimum selama app jalan (dikembalikan saat Stop)
     var autoLoud by mutableStateOf(false)       // Auto loudness per jalur (leveler lambat, puncak ~ -3 dBFS)
     var autoMax by mutableFloatStateOf(9f)      // boost maksimum auto loudness (dB)
     var dly by mutableFloatStateOf(0f)          // ms: + = Sub ditunda, - = Mid+High ditunda (penyelaras waktu)

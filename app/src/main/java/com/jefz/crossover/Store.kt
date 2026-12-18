@@ -54,7 +54,7 @@ object Store {
         o.put("enhSubsonic", Model.enhSubsonic.toDouble()); o.put("enhDyn", Model.enhDyn.toDouble()); o.put("antiClip", Model.antiClip); o.put("limCeil", Model.limCeil.toDouble())
         // crossover + output
         o.put("xMode", Model.xMode); o.put("xFc", Model.xFc.toDouble()); o.put("vol", Model.vol); o.put("btOnly", Model.btOnly)
-        o.put("autoLoud", Model.autoLoud); o.put("autoMax", Model.autoMax.toDouble()); o.put("dly", Model.dly.toDouble())
+        o.put("alarmMax", Model.alarmMax); o.put("autoLoud", Model.autoLoud); o.put("autoMax", Model.autoMax.toDouble()); o.put("dly", Model.dly.toDouble())
         o.put("polMid", Model.polMid); o.put("polSub", Model.polSub); o.put("monoSrc", Model.monoSrc)
         // kunci
         o.put("lockAll", Model.lockAll)
@@ -120,7 +120,7 @@ object Store {
             // crossover + output
             Model.xMode = o.optInt("xMode", 0).coerceIn(0, 4); Model.xFc = o.optDouble("xFc", 100.0).toFloat().coerceIn(40f, 1000f)
             Model.vol = o.optInt("vol", VOL_ZERO).coerceIn(0, VOL_STEPS); Model.btOnly = o.optBoolean("btOnly", true)
-            Model.autoLoud = o.optBoolean("autoLoud", false); Model.autoMax = o.optDouble("autoMax", 9.0).toFloat().coerceIn(0f, 18f)
+            Model.alarmMax = o.optBoolean("alarmMax", true); Model.autoLoud = o.optBoolean("autoLoud", false); Model.autoMax = o.optDouble("autoMax", 9.0).toFloat().coerceIn(0f, 18f)
             Model.dly = o.optDouble("dly", 0.0).toFloat().coerceIn(-20f, 20f)
             Model.polMid = o.optBoolean("polMid", false); Model.polSub = o.optBoolean("polSub", false); Model.monoSrc = o.optInt("monoSrc", 0).coerceIn(0, 2)
             // kunci
@@ -145,7 +145,7 @@ object Store {
         o.getDouble("f").toFloat(), o.optDouble("g", 0.0).toFloat(), o.optDouble("q", 0.0).toFloat(),
         try { FType.valueOf(o.optString("t", "PEAK")) } catch (_: Throwable) { FType.PEAK })
     // yang TIDAK ikut preset: kunci, sumber audio In, dan nama preset aktif (bukan pengaturan suara)
-    private val PRESET_EXCL = listOf("lockAll", "locks", "unlocked", "selPkg", "selName", "active", "vol", "btOnly")
+    private val PRESET_EXCL = listOf("lockAll", "locks", "unlocked", "selPkg", "selName", "active", "vol", "btOnly", "alarmMax")
     private fun fullSnapshot(): JSONObject = JSONObject(styleJson()).also { o -> PRESET_EXCL.forEach { o.remove(it) } }
     private fun presetJson(p: Preset) = JSONObject().put("app", "JefzRTAStereo").put("version", 2).put("name", p.name)
         .put("L", JSONArray(p.l.map { ptJson(it) })).put("R", JSONArray(p.r.map { ptJson(it) }))

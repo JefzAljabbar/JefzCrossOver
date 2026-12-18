@@ -114,6 +114,7 @@ class MainActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         Xover.ctx = applicationContext
+        Xover.cleanupStale()
         Gate.init(this); Store.init(this); Engine.applyFft()
         ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { v, insets ->
             val r = ViewCompat.onApplyWindowInsets(v, insets)

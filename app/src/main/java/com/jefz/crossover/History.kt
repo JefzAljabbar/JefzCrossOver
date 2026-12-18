@@ -34,7 +34,7 @@ object History {
         }
     }
 
-    private val EXCL = listOf("lockAll", "locks", "unlocked", "selPkg", "selName", "active", "vol", "btOnly")
+    private val EXCL = listOf("lockAll", "locks", "unlocked", "selPkg", "selName", "active", "vol", "btOnly", "alarmMax")
     // bagian -> daftar (kunci JSON, indeks array atau -1)
     private val SEC: Map<String, List<Pair<String, Int>>> = mapOf(
         "mix" to listOf("vocalDb" to -1, "subDb" to -1),

@@ -126,6 +126,33 @@ object Xover {
     private var maxMs = 0.0
     private var rateT0 = 0L
 
+    /** Volume alarm HP -> maksimum selama app jalan (stream Alarm dipakai untuk output). Nilai semula disimpan dan dikembalikan saat Stop. */
+    fun setAlarmMax(on: Boolean) {
+        try {
+            val c = ctx ?: return
+            val a = am() ?: return
+            val p = c.getSharedPreferences("cfg", Context.MODE_PRIVATE)
+            if (on) {
+                val max = a.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+                val cur = a.getStreamVolume(AudioManager.STREAM_ALARM)
+                if (!p.contains("alarmBackup")) p.edit().putInt("alarmBackup", cur).apply()
+                if (cur < max) a.setStreamVolume(AudioManager.STREAM_ALARM, max, 0)
+            } else restoreAlarm()
+        } catch (_: Throwable) {}
+    }
+
+    private fun restoreAlarm() {
+        try {
+            val c = ctx ?: return
+            val p = c.getSharedPreferences("cfg", Context.MODE_PRIVATE)
+            val b = p.getInt("alarmBackup", -1)
+            if (b >= 0) { am()?.setStreamVolume(AudioManager.STREAM_ALARM, b, 0); p.edit().remove("alarmBackup").apply() }
+        } catch (_: Throwable) {}
+    }
+
+    /** dipanggil saat app dibuka: kalau sesi sebelumnya berhenti tak wajar, kembalikan volume alarm semula */
+    fun cleanupStale() { if (!Model.running) restoreAlarm() }
+
     fun sessionId(): Int = track?.audioSessionId ?: 0
 
     private fun am(): AudioManager? = ctx?.getSystemService(AudioManager::class.java)
@@ -160,6 +187,7 @@ object Xover {
     fun start() {
         val a = am() ?: return
         active = true
+        if (Model.alarmMax) setAlarmMax(true)
         muteOut = Model.btOnly && !Model.forceUnmute
         needRebuild = false; badSince = 0L; lastAttemptAt = 0L; repairAttempt = 0
         repairInfo = "-"; route = "-"
@@ -176,6 +204,7 @@ object Xover {
 
     fun stop() {
         active = false
+        restoreAlarm()
         ui.removeCallbacksAndMessages(null)
         try { devCb?.let { am()?.unregisterAudioDeviceCallback(it) } } catch (_: Throwable) {}
         val t = track; track = null
