@@ -78,7 +78,12 @@ fun XoverTab() {
             "\"Paksa bunyi\" hanya untuk darurat.", fontSize = 10.sp, color = Color.Gray)
 
         SecHdr("Diagnosa", "xdiag") { }
+        Text(Eq.boostTxt, fontSize = 11.sp, color = Color(0xFFFFB74D))
         Text("Rute output: ${Xover.route}\nPerbaikan rute: ${Xover.repairInfo}\n${Xover.btInfo}\n${Xover.alarmDiag}\n${Xover.diag}", fontSize = 11.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Button({ LevelTest.run() }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Uji level stream (mic)", fontSize = 12.sp) }
+        }
+        Text(LevelTest.result, fontSize = 11.sp)
         Text("Tombol volume fisik: " + (if (VolumeKeyService.connected) "AKTIF" else "NONAKTIF (aktifkan lewat Aksesibilitas)") +
             ", ditekan=${VolCtl.keys}, terakhir=${VolCtl.last}", fontSize = 11.sp, color = if (VolumeKeyService.connected) Color(0xFF69F0AE) else Color(0xFFFFB74D))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

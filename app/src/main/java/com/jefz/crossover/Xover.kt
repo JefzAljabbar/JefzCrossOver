@@ -250,15 +250,7 @@ object Xover {
                     if (now - badSince > 1500 && now - lastAttemptAt > 2500 && repairAttempt < 4) doRepair()
                 }
             } else muteOut = false
-            val dev = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
-            fun dbAt(st: Int, idx: Int): String = try { "%.1f".format(a.getStreamVolumeDb(st, idx, dev)) } catch (_: Throwable) { "?" }
-            val ai = a.getStreamVolume(AudioManager.STREAM_ALARM)
-            alarmDiag = "Volume alarm HP: " + ai + " / " + a.getStreamMaxVolume(AudioManager.STREAM_ALARM) +
-                "\nRedaman sistem Android ke Bluetooth (dB): alarm sekarang " + dbAt(AudioManager.STREAM_ALARM, ai) +
-                " · alarm maks " + dbAt(AudioManager.STREAM_ALARM, a.getStreamMaxVolume(AudioManager.STREAM_ALARM)) +
-                " · media maks " + dbAt(AudioManager.STREAM_MUSIC, a.getStreamMaxVolume(AudioManager.STREAM_MUSIC)) +
-                " · sistem maks " + dbAt(AudioManager.STREAM_SYSTEM, a.getStreamMaxVolume(AudioManager.STREAM_SYSTEM)) +
-                " · dering maks " + dbAt(AudioManager.STREAM_RING, a.getStreamMaxVolume(AudioManager.STREAM_RING))
+            alarmDiag = "Volume alarm HP: " + a.getStreamVolume(AudioManager.STREAM_ALARM) + " / " + a.getStreamMaxVolume(AudioManager.STREAM_ALARM)
         } catch (_: Throwable) {}
     }
 

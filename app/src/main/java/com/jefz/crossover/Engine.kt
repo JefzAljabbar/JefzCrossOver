@@ -322,6 +322,7 @@ object Eq {
     @Volatile var spec = Spec(FloatArray(N), FloatArray(N))
     var status by mutableStateOf("EQ: belum dirancang")
     var enhStatus by mutableStateOf("Enhance memakai mesin sendiri (kontur, subsonic, punch, limiter).")
+    var boostTxt by mutableStateOf("")
     private val cosT = FloatArray(N / 2) { cos(2.0 * PI * it / N).toFloat() }
     private val sinT = FloatArray(N / 2) { sin(2.0 * PI * it / N).toFloat() }
     private val pending = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -351,8 +352,12 @@ object Eq {
         val gf = FloatArray(g) { 10f * exp(lnR * it / (g - 1f)) }          // grid log 10 Hz .. 24 kHz
         val binHz = Engine.SR.toFloat() / N
         val hr = arrayOfNulls<FloatArray>(2); val hi = arrayOfNulls<FloatArray>(2)
+        val boost = FloatArray(2)
         for (c in 0..1) {
             val gd = FloatArray(g) { totalDb(c, gf[it]) }
+            var mx = -99f
+            for (i in 0 until g) if (xMask(c, gf[i]) > 0.5f) mx = max(mx, gd[i])
+            boost[c] = mx
             val a = FloatArray(N); val ai = FloatArray(N)
             for (k in 1..N / 2) {
                 val f = k * binHz
@@ -380,6 +385,7 @@ object Eq {
         val h0r = hr[0]!!; val h0i = hi[0]!!; val h1r = hr[1]!!; val h1i = hi[1]!!
         for (k in 0 until N) { re[k] = h0r[k] - h1i[k]; im[k] = h0i[k] + h1r[k] }   // Hc = H_mid + j*H_sub (satu IFFT untuk dua jalur)
         spec = Spec(re, im)
+        boostTxt = "Boost EQ + gain jalur (maks, di passband): Mid+High %+.0f dB · Sub %+.0f dB.  Di atas 0 dB = melewati batas digital (clipping bila limiter OFF, atau limiter memotong keras bila ON).".format(boost[0], boost[1])
         status = "EQ: FIR 2 jalur aktif · crossover ${Model.xFc.roundToInt()} Hz"
     }
 }
