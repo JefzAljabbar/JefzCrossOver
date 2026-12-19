@@ -316,8 +316,6 @@
     'ytm-chip-cloud-chip-renderer .chip-container,.ytChipShapeInactive,.ytChipShapeChip{background:rgba(0,0,0,.33)!important;border:1px solid rgba(255,255,255,.33)!important;border-radius:30px!important;color:#fff!important}',
     'ytm-chip-cloud-chip-renderer.selected .chip-container,.ytChipShapeActive{background:#fff!important;color:#000!important}',
     // kartu video: kaca
-    'ytm-media-item{background:linear-gradient(135deg,rgba(255,255,255,.17),rgba(255,255,255,.04))!important;border:1px solid rgba(255,255,255,.16)!important;border-radius:18px!important;margin:0 8px 10px!important;padding:8px!important;overflow:hidden}',
-    'ytm-compact-video-renderer,ytm-video-with-context-renderer,ytm-playlist-video-renderer,ytm-playlist-panel-video-renderer,ytm-compact-playlist-renderer,ytm-compact-radio-renderer{background:rgba(255,255,255,.08)!important;border-radius:14px!important}',
     'ytm-media-item .media-item-thumbnail-container,ytm-media-item ytm-thumbnail-cover,ytm-media-item ytm-thumbnail{border-radius:12px!important;overflow:hidden}',
     'ytm-media-item .subhead,ytm-media-item ytm-badge-and-byline-renderer{color:#D6D6D6!important}',
     // menu / panel komentar / bottom sheet: kaca gelap + blur
@@ -627,9 +625,9 @@
     if (gearEl) gearEl.classList.toggle('on', lib && myTab() === 2);
     if (scrimEl) {
       var st = document.documentElement.style;
-      scrimEl.classList.toggle('on', hdrOn || jeqOpen);
+      scrimEl.classList.toggle('on', hdrOn || jeqOpen || kindOf() === 'watch');
       scrimEl.classList.toggle('sm', hdrOn && home && scrollHidden);
-      var shv = hdrOn ? (home ? '100px' : '54px') : '44px';
+      var shv = hdrOn ? (home ? '100px' : '54px') : (kindOf() === 'watch' ? '6px' : '44px');
       st.setProperty('--jc-sh', shv);
       scrimEl.style.setProperty('--sh', shv);
       scrimEl.style.setProperty('--ssc', String((54 + insT) / (100 + insT)));
@@ -1150,8 +1148,6 @@
     'html,body{overscroll-behavior:none!important;-webkit-tap-highlight-color:transparent}',
     'html,body,ytm-app{background:transparent!important}',
     // semua kartu = bubble kaca seperti navigasi (tanpa backdrop-filter supaya scroll tetap ringan; latar sudah hitam)
-    'ytm-media-item{background:rgba(255,255,255,.07)!important;border:1px solid rgba(255,255,255,.3)!important;border-radius:22px!important;margin:0 10px 12px!important;padding:8px!important;overflow:hidden!important;contain:content}',
-    CARDS, '{background:rgba(255,255,255,.07)!important;border:1px solid rgba(255,255,255,.3)!important;border-radius:22px!important;margin:6px 10px!important;padding:8px!important;overflow:hidden}',
     'ytm-media-item .media-item-thumbnail-container,ytm-media-item ytm-thumbnail-cover{border-radius:16px!important;overflow:hidden}',
     // tombol titik tiga di kartu: bubble kecil (bukan kotak hitam)
     'ytm-media-item ytm-menu button,ytm-media-item .media-item-menu button,ytm-compact-video-renderer ytm-menu button,ytm-video-with-context-renderer ytm-menu button{' + BUB + 'border-radius:50%!important;color:#fff!important}',
@@ -1161,7 +1157,11 @@
     // halaman video: tanpa logo YouTube / search / tab bawah di atas pemutar
     'html.jc-watch ytm-mobile-topbar-renderer,html.jc-watch header.mobile-topbar-header,html.jc-watch ytm-pivot-bar-renderer,html.jc-watch .pivot-bar-renderer{display:none!important}',
     'html.jc-lib body::before{content:"";display:block;height:44px}',
-    '.jc-card{background:rgba(255,255,255,.07)!important;border:1px solid rgba(255,255,255,.3)!important;border-radius:22px!important;margin:6px 10px 12px!important;padding:8px!important;overflow:hidden!important;box-sizing:border-box!important;width:auto!important;max-width:none!important}.jc-card img{border-radius:16px}',
+    '.jc-card{display:block!important;width:calc(100% - 20px)!important;background:rgba(255,255,255,.07)!important;border:1px solid rgba(255,255,255,.3)!important;border-radius:22px!important;margin:6px 10px 12px!important;padding:8px!important;overflow:hidden!important;box-sizing:border-box!important;width:auto!important;max-width:none!important}.jc-card img{border-radius:16px}',
+    '.jc-mix{margin-top:18px!important;box-shadow:0 -7px 0 -2px rgba(255,255,255,.16),0 -13px 0 -4px rgba(255,255,255,.08)!important;border-color:rgba(255,255,255,.45)!important}',
+    '.jc-grid>* img,.jc-grid>* ytm-thumbnail-cover,.jc-grid>* div,.jc-grid>* a{max-width:100%!important}.jc-grid>* img{width:100%!important;height:auto!important}',
+    'html.jc-srch body,html.jc-srch ytm-app,html.jc-srch ytm-search,html.jc-srch ytm-search *,html.jc-srch ytm-search-box,html.jc-srch ytm-search-suggestions{background-color:transparent!important}',
+    'html.jc-srch .jc-sbub,html.jc-srch .jc-sbub *{color:#fff!important}html.jc-srch .jc-sbub{background-color:rgba(255,255,255,.08)!important;border-bottom:0!important}',
     '.jc-gone{display:none!important}',
     'html.jc-watch ytm-slim-video-metadata-section-renderer ytm-menu,html.jc-watch .slim-video-metadata-header ytm-menu{display:none!important}',
     'html.jc-ghost ytm-bottom-sheet-renderer,html.jc-ghost .bottom-sheet-renderer{opacity:0!important;pointer-events:none!important}',
@@ -1415,12 +1415,16 @@
       var a = as[i]; if (a.__jcC) continue;
       if (!a.querySelector('img,ytm-thumbnail-cover')) continue;
       a.__jcC = 1;
+      var mix = /[?&]list=/.test(a.getAttribute('href') || '');
       var el = a, par, d, k, sib;
       for (d = 0; d < 7 && el.parentElement; d++) {
         par = el.parentElement;
         if (par.tagName === 'YTM-APP' || par.tagName === 'BODY') break;
         sib = 0; for (k = 0; k < par.children.length; k++) if (par.children[k].tagName === el.tagName) sib++;
-        if (sib >= 3) { el.classList.add('jc-card'); break; }
+        if (sib >= 3) {
+          if (!el.querySelector('.jc-card') && !(el.parentElement && el.parentElement.closest('.jc-card'))) { el.classList.add('jc-card'); if (mix) el.classList.add('jc-mix'); }
+          break;
+        }
         el = par;
       }
     }
@@ -1472,7 +1476,16 @@
     for (d = 0; d < 6 && box.parentElement; d++) { box = box.parentElement; r = box.getBoundingClientRect(); if (r.width >= innerWidth * 0.95 && r.height >= 40 && r.height <= 130) { okBox = true; break; } }
     if (okBox) box.classList.add('jc-sbox'); else box = inp;
     if (inp !== sInp) { sInp = inp; try { inp.focus(); } catch (e) {} }
-    var rb = inp.getBoundingClientRect(), W = innerWidth, cand = document.querySelectorAll('ytm-app li,ytm-app [role="option"]'), m = Math.min(cand.length, 160);
+    var rb = inp.getBoundingClientRect(), W = innerWidth;
+    for (var yy = Math.max(rb.bottom + 8, 60); yy < innerHeight - 4; yy += 22) {
+      var e0 = document.elementFromPoint(W / 2, yy), dd = 0;
+      while (e0 && dd < 6 && e0 !== document.body) {
+        var r0 = e0.getBoundingClientRect(), pc = e0.parentElement ? e0.parentElement.children.length : 0;
+        if (r0.width >= W * 0.9 && r0.height >= 36 && r0.height <= 90 && pc >= 4 && !e0.contains(inp)) { e0.classList.add('jc-sbub'); break; }
+        e0 = e0.parentElement; dd++;
+      }
+    }
+    var cand = [], m = 0;
     for (var i = 0; i < m; i++) {
       var el = cand[i]; if (el.classList.contains('jc-sbub') || box.contains(el) || el.contains(inp) || el.querySelector('li,[role="option"]')) continue;
       var rr = el.getBoundingClientRect();
@@ -1488,8 +1501,7 @@
   window.addEventListener('scroll', function () { var t = Date.now(); if (t - lastAmb > 400) { lastAmb = t; try { pushBg(); } catch (e) {} } }, { passive: true, capture: true });
   setInterval(function () {
     var k = kindOf();
-    if (k === 'feed' || k === 'search') { try { cardify(); } catch (e) {} }
-    if (k === 'watch') { try { cardify(); } catch (e) {} }
+    if ((k === 'feed' && !onLibPage()) || k === 'search' || k === 'watch') { try { cardify(); } catch (e) {} }
     if (isSearching() || document.documentElement.classList.contains('jc-srch')) styleSearch();
     if (k === 'watch') { killDots(); mountActions(); fixGap(); }
     else if (k === 'feed' && onLibPage()) { hidePremium(); gridify(); gridify2(); }

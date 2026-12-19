@@ -477,8 +477,9 @@ class MainActivity : AppCompatActivity() {
     // ---- geser antar tab mengikuti jari ----
     private fun nextTab(from: Int, dx: Float): Int {
         if (from == 3 || from !in 0..4) return -1
-        val np = if (dx < 0) from + 1 else from - 1
-        return if (np < 0 || np > 4 || np == 3) -1 else np
+        val ord = intArrayOf(0, 1, 2, 4)
+        val i = ord.indexOf(from) + (if (dx < 0) 1 else -1)
+        return if (i < 0 || i >= ord.size) -1 else ord[i]
     }
 
     private fun followSwipe(from: Int, dx: Float) {
@@ -997,7 +998,7 @@ class MainActivity : AppCompatActivity() {
                 // Tab lain dimuat berurutan di latar supaya saat dibuka sudah siap (tidak loading lagi)
                 if ((v as? BgWebView)?.tabId == 0) {
                     ui.postDelayed({ hideSplash() }, 150)
-                    ui.postDelayed({ if (!isDestroyed) { ensureTab(2); ui.postDelayed({ if (!isDestroyed) ensureTab(4) }, 2500) } }, 2500)
+                    ui.postDelayed({ if (!isDestroyed) { ensureTab(2); ui.postDelayed({ if (!isDestroyed) { ensureTab(4) }, 1200) } }, 1000)
                 }
             }
 
