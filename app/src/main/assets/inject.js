@@ -1140,8 +1140,6 @@
   css([
     'html,body{overscroll-behavior:none!important;-webkit-tap-highlight-color:transparent}',
     'html,body,ytm-app{background:transparent!important}',
-    // tanpa spinner "loading" saat scroll: sentinel dimuat jauh lebih awal (sudah disiapkan sebelum sampai bawah)
-    'ytm-continuation-item-renderer{transform:translateY(-1800px)!important;opacity:0!important;pointer-events:none!important}',
     // semua kartu = bubble kaca seperti navigasi (tanpa backdrop-filter supaya scroll tetap ringan; latar sudah hitam)
     'ytm-media-item{background:rgba(255,255,255,.07)!important;border:1px solid rgba(255,255,255,.3)!important;border-radius:22px!important;margin:0 10px 12px!important;padding:8px!important;overflow:hidden!important;contain:content}',
     CARDS, '{background:rgba(255,255,255,.07)!important;border:1px solid rgba(255,255,255,.3)!important;border-radius:22px!important;margin:6px 10px!important;padding:8px!important;overflow:hidden}',
@@ -1153,6 +1151,7 @@
     'html.jc-lib .jc-hdr::before{display:none!important}',
     // halaman video: tanpa logo YouTube / search / tab bawah di atas pemutar
     'html.jc-watch ytm-mobile-topbar-renderer,html.jc-watch header.mobile-topbar-header,html.jc-watch ytm-pivot-bar-renderer,html.jc-watch .pivot-bar-renderer{display:none!important}',
+    'html.jc-lib ytm-app{padding-top:44px!important}',
     '.jc-gone{display:none!important}',
     'html.jc-watch ytm-slim-video-metadata-section-renderer ytm-menu,html.jc-watch .slim-video-metadata-header ytm-menu{display:none!important}',
     'html.jc-ghost ytm-bottom-sheet-renderer,html.jc-ghost .bottom-sheet-renderer{opacity:0!important;pointer-events:none!important}',
@@ -1169,11 +1168,10 @@
     // grid koleksi (playlist) = dua kolom
     '.jc-grid{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;overflow:visible!important;padding:0 10px!important;width:auto!important;max-width:none!important;white-space:normal!important}',
     '.jc-grid>*{width:auto!important;max-width:none!important;min-width:0!important;margin:0!important}',
+    '.jc-grid>*,.jc-grid>* a,.jc-grid>* div{flex-direction:column!important}.jc-grid>* img,.jc-grid>* ytm-thumbnail-cover{width:100%!important;max-width:100%!important}',
     // halaman pencarian: kolom teks tetap di atas, riwayat/saran = bubble per baris
-    'html.jc-srch .jc-sbox{position:fixed!important;top:0!important;left:0!important;right:0!important;z-index:2147483000!important;box-sizing:border-box!important;padding-top:var(--jc-top,0px)!important;background:rgba(0,0,0,.55)!important;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);-webkit-mask-image:' + FADE + ';mask-image:' + FADE + '}',
-    'html.jc-srch .jc-sbox input{background:rgba(0,0,0,.33)!important;border:1px solid rgba(255,255,255,.33)!important;border-radius:24px!important;color:#fff!important;padding:0 16px!important;caret-color:#fff}',
-    'html.jc-srch ytm-app{padding-top:calc(var(--jc-top,0px) + 64px)!important}',
-    '.jc-sbub{' + BUB + 'border-radius:22px!important;margin:6px 10px!important;padding:0 14px!important;min-height:44px!important;box-sizing:border-box!important;color:#fff!important;display:flex!important;align-items:center!important}'
+    'html.jc-srch .jc-sbox input{background:rgba(0,0,0,.33)!important;border:1px solid rgba(255,255,255,.33)!important;border-radius:24px!important;color:#fff!important;caret-color:#fff}',
+    '.jc-sbub{' + BUB + 'border-radius:22px!important;margin:4px 10px!important;box-sizing:border-box!important;color:#fff!important}'
   ].join(''), document);
 
   function isLib() {
@@ -1408,11 +1406,9 @@
       for (var i = 0; i < n; i++) {
         var c = cs[i]; if (c.classList.contains('jc-grid') || c.__jcNg) continue;
         if (c.children.length < 2) continue;
-        var ox = ''; try { ox = getComputedStyle(c).overflowX; } catch (e) {}
-        if (ox !== 'auto' && ox !== 'scroll') continue;
         var pl = 0, k;
         for (k = 0; k < c.children.length; k++) if (c.children[k].querySelector('a[href*="list="]') || /PLAYLIST/i.test(c.children[k].tagName)) pl++;
-        if (pl >= c.children.length * 0.6) c.classList.add('jc-grid'); else c.__jcNg = 1;
+        if (c.children.length >= 3 && pl >= c.children.length * 0.8) c.classList.add('jc-grid'); else c.__jcNg = 1;
       }
     }
   }
@@ -1430,12 +1426,13 @@
     var inp = document.querySelector('ytm-app input[type="search"],ytm-app input[name="search_query"],ytm-app input[type="text"],ytm-app input:not([type])');
     if (!inp) return;
     var box = inp, r, d;
-    for (d = 0; d < 8 && box.parentElement; d++) { box = box.parentElement; r = box.getBoundingClientRect(); if (r.width >= innerWidth * 0.95 && r.height >= 40 && r.height <= 130) break; }
-    box.classList.add('jc-sbox');
+    var okBox = false;
+    for (d = 0; d < 6 && box.parentElement; d++) { box = box.parentElement; r = box.getBoundingClientRect(); if (r.width >= innerWidth * 0.95 && r.height >= 40 && r.height <= 130) { okBox = true; break; } }
+    if (okBox) box.classList.add('jc-sbox'); else box = inp;
     if (inp !== sInp) { sInp = inp; try { inp.focus(); } catch (e) {} }
-    var rb = inp.getBoundingClientRect(), W = innerWidth, cand = document.querySelectorAll('ytm-app li,ytm-app [role="option"],ytm-app [role="listitem"],ytm-app a'), m = Math.min(cand.length, 160);
+    var rb = inp.getBoundingClientRect(), W = innerWidth, cand = document.querySelectorAll('ytm-app li,ytm-app [role="option"]'), m = Math.min(cand.length, 160);
     for (var i = 0; i < m; i++) {
-      var el = cand[i]; if (el.classList.contains('jc-sbub') || box.contains(el)) continue;
+      var el = cand[i]; if (el.classList.contains('jc-sbub') || box.contains(el) || el.contains(inp) || el.querySelector('li,[role="option"]')) continue;
       var rr = el.getBoundingClientRect();
       if (rr.top < rb.bottom - 2 || rr.height < 30 || rr.height > 96 || rr.width < W * 0.7) continue;
       if (!(el.textContent || '').trim()) continue;

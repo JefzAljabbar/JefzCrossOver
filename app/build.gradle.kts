@@ -11,8 +11,8 @@ android {
         applicationId = "com.jefz.crossover"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.5.0"
+        versionCode = 9
+        versionName = "1.5.1"
     }
 
     // Keystore tetap (ada di repo) supaya setiap build punya tanda tangan sama

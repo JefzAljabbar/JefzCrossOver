@@ -4,17 +4,16 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import android.view.animation.LinearInterpolator
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
 import android.view.View
 
-/**
- * Latar aplikasi v1.5: HITAM PEKAT & statis (tanpa animasi air / tanpa ambient yang berganti-ganti,
- * jadi tidak lagi berkedip dan tidak membebani scroll).
- * Satu-satunya gambar: snapshot halaman di belakang pemutar yang di-blur (set/aA), dipakai di halaman video.
- */
+/** Latar aplikasi: air kaca beranimasi pelan (tema Glasses Blur Water seperti JefzYT). Snapshot blur dipakai di halaman video. */
 class BgView(c: Context) : View(c) {
     private var cur: Bitmap? = null
     private var old: Bitmap? = null
@@ -29,8 +28,35 @@ class BgView(c: Context) : View(c) {
     var aA = 1f
         set(v) { if (field != v) { field = v; invalidate() } }
 
-    /** Dipertahankan agar kode lama tetap kompatibel (animasi air sudah dihapus). */
+    /** true = air beranimasi (halaman biasa). false = diam (halaman video, hemat daya). */
     var waterOn = true
+        set(v) { field = v; syncAnim() }
+
+    // x, y, radius, fase, kecepatan, warna (tema Glasses Blur Water JefzYT)
+    private val bl = arrayOf(
+        floatArrayOf(.15f, .12f, .75f, 0f, 1f), floatArrayOf(.85f, .35f, .70f, .3f, 2f),
+        floatArrayOf(.40f, .90f, .80f, .6f, 1f), floatArrayOf(.90f, .85f, .60f, .15f, 2f),
+        floatArrayOf(.10f, .60f, .55f, .8f, 1f))
+    private val cols = intArrayOf(0x6639B7FF, 0x5500E5FF, 0x553D5AFE.toInt(), 0x4480DEEA, 0x5526C6DA)
+    private val wp = Array(5) { Paint(Paint.ANTI_ALIAS_FLAG) }
+    private var wt = 0f
+    private var wan: ValueAnimator? = null
+
+    private fun syncAnim() {
+        if (waterOn && isAttachedToWindow) {
+            if (wan == null) wan = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 60000; interpolator = LinearInterpolator(); repeatCount = ValueAnimator.INFINITE
+                addUpdateListener { wt = it.animatedValue as Float; invalidate() }
+            }
+            if (wan?.isStarted != true) wan?.start()
+        } else { wan?.cancel(); wan = null }
+    }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); syncAnim() }
+    override fun onDetachedFromWindow() { wan?.cancel(); wan = null; super.onDetachedFromWindow() }
+    override fun onSizeChanged(nw: Int, nh: Int, ow: Int, oh: Int) {
+        val m = Math.max(nw, nh).toFloat()
+        for (i in 0 until 5) wp[i].shader = RadialGradient(0f, 0f, bl[i][2] * m, cols[i], cols[i] and 0x00FFFFFF, Shader.TileMode.CLAMP)
+    }
 
     /** Gambar blur untuk halaman video. null = hitam. */
     fun set(b: Bitmap?) {
@@ -57,7 +83,13 @@ class BgView(c: Context) : View(c) {
     }
 
     override fun onDraw(c: Canvas) {
-        c.drawColor(0xFF000000.toInt())
+        c.drawColor(0xFF04141F.toInt())
+        val w = width.toFloat(); val h = height.toFloat()
+        for (i in 0 until 5) {
+            val a = 2 * Math.PI * (wt * bl[i][4] + bl[i][3])
+            c.save(); c.translate(bl[i][0] * w + (Math.sin(a) * 0.22 * w).toFloat(), bl[i][1] * h + (Math.cos(a) * 0.14 * h).toFloat())
+            c.drawCircle(0f, 0f, bl[i][2] * Math.max(w, h), wp[i]); c.restore()
+        }
         old?.let { drawBmp(c, it, (1f - fade) * aA) }
         cur?.let { drawBmp(c, it, fade * aA) }
     }

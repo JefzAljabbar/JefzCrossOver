@@ -100,6 +100,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var miniTitle: TextView
     private lateinit var miniPlayIv: ImageView
     private lateinit var peek: FrameLayout
+    private lateinit var peekIc: ImageView
+    private lateinit var peekTx: TextView
     private val miniClip = Rect()
     private var miniOff = 0f
     private var navShown = true
@@ -470,17 +472,14 @@ class MainActivity : AppCompatActivity() {
         val np = nextTab(from, dx)
         if (np < 0) return
         val w = root.width.toFloat()
-        if (np == 1) {                                   // menuju Shorts: panel hitam berikon Shorts meluncur masuk
-            if (swNb != 1) { swNb = 1; peek.translationX = if (dx < 0) w else -w; peek.visibility = View.VISIBLE }
-            peek.translationX = if (dx < 0) w + dx else -w + dx
-            return
+        if (swNb != np) {
+            swNb = np
+            peekIc.setImageResource(if (np == 1) R.drawable.ic_shorts else R.drawable.ic_logo)
+            peekTx.text = when (np) { 0 -> "Home"; 1 -> "Shorts"; 2 -> "You"; else -> "Subscriptions" }
+            peek.translationX = if (dx < 0) w else -w; peek.visibility = View.VISIBLE
+            ensureTab(np)
         }
-        if (swNb == 1) { peek.visibility = View.GONE; swNb = -1 }
-        val c = tabs[from] ?: return
-        val nb = ensureTab(np)
-        if (swNb != np) { swNb = np; nb.visibility = View.VISIBLE; applyInsets() }
-        c.translationX = dx
-        nb.translationX = if (dx < 0) w + dx else -w + dx
+        peek.translationX = if (dx < 0) w + dx else -w + dx
     }
 
     private fun endSwipe(from: Int, dx: Float) {
@@ -490,31 +489,13 @@ class MainActivity : AppCompatActivity() {
         if (np < 0) return
         val w = root.width.toFloat()
         val ip = DecelerateInterpolator()
-        val commit = Math.abs(dx) > w * 0.25f
-        if (np == 1) {
-            if (commit) {
-                peek.animate().translationX(0f).setDuration(160).setInterpolator(ip).withEndAction {
-                    selectTab(1, false)
-                    ui.postDelayed({ peek.visibility = View.GONE }, if (shortsLoaded) 250L else 1600L)
-                }.start()
-            } else {
-                peek.animate().translationX(if (dx < 0) w else -w).setDuration(170).setInterpolator(ip).withEndAction { peek.visibility = View.GONE }.start()
-            }
-            return
-        }
-        val c = tabs[from] ?: return
-        val nb = tabs[np] ?: return
-        if (commit) {
-            c.animate().translationX(if (dx < 0) -w else w).setDuration(180).setInterpolator(ip).start()
-            nb.animate().translationX(0f).setDuration(180).setInterpolator(ip).withEndAction {
-                c.translationX = 0f; selectTab(np, false)
+        if (Math.abs(dx) > w * 0.25f) {
+            peek.animate().translationX(0f).setDuration(160).setInterpolator(ip).withEndAction {
+                selectTab(np, false)
+                ui.postDelayed({ peek.visibility = View.GONE }, if (np == 1 && !shortsLoaded) 1600L else 250L)
             }.start()
         } else {
-            c.animate().translationX(0f).setDuration(170).setInterpolator(ip).start()
-            nb.animate().translationX(if (dx < 0) w else -w).setDuration(170).setInterpolator(ip).withEndAction {
-                if (cur != np) nb.visibility = View.INVISIBLE
-                nb.translationX = 0f
-            }.start()
+            peek.animate().translationX(if (dx < 0) w else -w).setDuration(170).setInterpolator(ip).withEndAction { peek.visibility = View.GONE }.start()
         }
     }
 
@@ -793,13 +774,22 @@ class MainActivity : AppCompatActivity() {
     private val miniTick = object : Runnable {
         override fun run() {
             if (player != null && playerMini && miniBar.visibility == View.VISIBLE) {
-                renderMiniBlur(); pollMini()
+                pollMini()
                 ui.postDelayed(this, 900)
             }
         }
     }
 
-    private fun startMiniTick() { ui.removeCallbacks(miniTick); ui.post(miniTick) }
+    private val blurTick = object : Runnable {
+        override fun run() {
+            if (player != null && playerMini && miniBar.visibility == View.VISIBLE) {
+                renderMiniBlur()
+                ui.postDelayed(this, 120)
+            }
+        }
+    }
+
+    private fun startMiniTick() { ui.removeCallbacks(miniTick); ui.post(miniTick); ui.removeCallbacks(blurTick); ui.post(blurTick) }
 
     /** Judul & status putar/jeda dibaca dari halaman pemutar. */
     private fun pollMini() {
@@ -1039,19 +1029,22 @@ class MainActivity : AppCompatActivity() {
         dim = View(this).apply { setBackgroundColor(0xFF000000.toInt()); visibility = View.GONE }
         root.addView(dim, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         buildMiniBar()
-        // panel hitam berikon Shorts yang meluncur mengikuti jari saat menggeser menuju Shorts
+        // panel kaca-air berikon tujuan: meluncur mengikuti jari untuk SEMUA perpindahan tab (sistem sama dengan Beranda -> Shorts)
         peek = FrameLayout(this).apply {
-            setBackgroundColor(Color.BLACK); visibility = View.GONE
-            addView(ImageView(this@MainActivity).apply { setImageResource(R.drawable.ic_shorts); setColorFilter(Color.WHITE) },
-                FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER))
+            visibility = View.GONE
+            addView(BgView(this@MainActivity), ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            peekIc = ImageView(this@MainActivity).apply { setImageResource(R.drawable.ic_shorts); setColorFilter(Color.WHITE) }
+            addView(peekIc, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER).apply { bottomMargin = dp(18) })
+            peekTx = TextView(this@MainActivity).apply { setTextColor(Color.WHITE); textSize = 14f; gravity = Gravity.CENTER }
+            addView(peekTx, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply { topMargin = dp(48) })
         }
         root.addView(peek, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         buildSkeleton()
         // splash: logo ikon + outline persegi bersudut (mengisi layar saat aplikasi baru dibuka, seperti YouTube)
         splash = FrameLayout(this).apply {
-            setBackgroundColor(Color.BLACK); isClickable = true
+            setBackgroundColor(0xFF04141F.toInt()); isClickable = true
             addView(ImageView(this@MainActivity).apply { setImageResource(R.drawable.ic_splash) },
-                FrameLayout.LayoutParams(dp(132), dp(132), Gravity.CENTER))
+                FrameLayout.LayoutParams(resources.displayMetrics.widthPixels / 2, resources.displayMetrics.widthPixels / 2, Gravity.CENTER))
         }
         root.addView(splash, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         ui.postDelayed({ hideSplash() }, 7000)
