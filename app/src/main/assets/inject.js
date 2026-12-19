@@ -228,12 +228,22 @@
     set: function (key, val) {
       if (!(key in DEF) || typeof val !== typeof DEF[key]) return false;
       S[key] = val; save();
+      try { var nn = nat(); if (nn) nn.sync(JSON.stringify(S)); } catch (e) {}
       if (key === 'enabled') { if (S.enabled) tryHook(); if (A.ctx) routeAll(); }
       else if (key === 'swap' || key === 'limiter') { if (A.ctx) wire(); }
       else if (key !== 'adblock') params();
       return true;
     },
     beep: beep
+  };
+  window.__jcApply = function (str) {
+    try {
+      var o = nativeParse(str);
+      for (k in DEF) if (o && typeof o[k] === typeof DEF[k]) S[k] = o[k];
+      if (A.ctx) { wire(); params(); routeAll(); }
+      if (S.enabled) tryHook();
+      try { if (window.__jcRedraw) window.__jcRedraw(); } catch (e) {}
+    } catch (e) {}
   };
 
   /* ===== 5. Tema "Glasses Blur Water": tembus total, latar HITAM / gambar halaman yang di-blur ===== */
@@ -263,15 +273,18 @@
     '--yt-spec-badge-chip-background:rgba(255,255,255,.16)!important;--yt-spec-touch-response:rgba(255,255,255,.2)!important;',
     '--yt-spec-text-primary:#fff!important;--yt-spec-text-secondary:#D6D6D6!important;--yt-spec-icon-active-other:#fff!important;--yt-spec-icon-inactive:#D6D6D6!important}',
     PAGE_SEL, '{background:transparent!important;background-color:transparent!important}',
-    // tab bawah bawaan YouTube disembunyikan (diganti navigasi kaca); mini player YouTube di dekatnya TIDAK ikut disembunyikan
+    // tab bawah bawaan YouTube disembunyikan (diganti navigasi kaca)
     'ytm-pivot-bar-renderer{background:transparent!important;border:0!important;pointer-events:none!important}',
     'ytm-pivot-bar-item-renderer,ytm-pivot-bar-renderer .pivot-bar-item-tab{visibility:hidden!important}',
-    // geser seluruh halaman turun sebesar tinggi status bar (halaman penuh layar, status bar = kaca blur)
-    'html{box-sizing:border-box;padding-top:var(--jc-top,0px)!important}',
-    'header.mobile-topbar-header,ytm-mobile-topbar-renderer{top:var(--jc-top,0px)!important}',
+    // bilah atas: satu pita kaca blur yang ikut menutupi status bar, tepi bawah digradasi (tanpa garis/tepi solid, seperti JefzYT)
+    'ytm-mobile-topbar-renderer,header.mobile-topbar-header{background:transparent!important;border:0!important;box-shadow:none!important}',
+    '.jc-hdr{box-sizing:border-box!important;padding-top:var(--jc-top,0px)!important;height:calc(var(--jc-h0,48px) + var(--jc-top,0px))!important;isolation:isolate}',
+    '.jc-hdr::before{content:"";position:absolute;left:0;right:0;top:0;bottom:-22px;z-index:-1;pointer-events:none;background:rgba(0,0,0,.33);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);-webkit-mask-image:linear-gradient(#000 calc(100% - 22px),transparent);mask-image:linear-gradient(#000 calc(100% - 22px),transparent)}',
+    'html.jc-hfix{padding-top:var(--jc-top,0px)!important}',
+    'html.jc-hfix ytm-feed-filter-chip-bar-renderer,html.jc-hfix ytm-chip-cloud-renderer{top:calc(var(--jc-h0,48px) + var(--jc-top,0px))!important}',
+    // halaman video: pemutar turun sebesar status bar (area di belakang status bar = latar blur)
+    'html.jc-watch{padding-top:var(--jc-top,0px)!important}',
     'html.jc-watch #player-container-id,html.jc-watch .player-container{top:var(--jc-top,0px)!important}',
-    // bilah atas: kaca blur, tepi bawah digradasi (tanpa garis solid)
-    'ytm-mobile-topbar-renderer,header.mobile-topbar-header{background:rgba(0,0,0,.33)!important;border:0!important;-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);-webkit-mask-image:linear-gradient(#000 72%,transparent);mask-image:linear-gradient(#000 72%,transparent)}',
     'ytm-chip-cloud-chip-renderer .chip-container,.ytChipShapeInactive,.ytChipShapeChip{background:rgba(0,0,0,.33)!important;border:1px solid rgba(255,255,255,.33)!important;border-radius:30px!important;color:#fff!important}',
     'ytm-chip-cloud-chip-renderer.selected .chip-container,.ytChipShapeActive{background:#fff!important;color:#000!important}',
     // kartu video: kaca
@@ -360,6 +373,7 @@
     try { var n = nat(); if (n) n.bg(u); } catch (e) {}
   }
   setInterval(pushBg, 700);
+  window.__jcShow = function () { curBg = null; pushBg(); pullInset(); try { sync(); } catch (e) {} };
 
   /* ===== 7. UI: navigasi kaca + halaman J'EQ + HUD (tanpa innerHTML, aman Trusted Types) ===== */
   function h(tag, p, kids) {
@@ -397,10 +411,6 @@
 
   var PANEL_CSS =
     ':host{all:initial}*{box-sizing:border-box;font-family:system-ui,-apple-system,Roboto,sans-serif;-webkit-tap-highlight-color:transparent}' +
-    '.sTop,.sBot{position:fixed;left:0;right:0;z-index:2147483644;pointer-events:none;background:rgba(0,0,0,.33);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}' +
-    '.sTop{top:0;height:calc(var(--jc-top,0px) + var(--jc-fade,0px));-webkit-mask-image:linear-gradient(#000 calc(100% - var(--jc-fade,0px)),transparent);mask-image:linear-gradient(#000 calc(100% - var(--jc-fade,0px)),transparent)}' +
-    '.sBot{bottom:0;height:calc(var(--jc-bot,0px) + 14px);-webkit-mask-image:linear-gradient(transparent,#000 14px);mask-image:linear-gradient(transparent,#000 14px)}' +
-    '.sTop.off,.sBot.off{display:none}' +
     '.nav{position:fixed;left:8px;right:8px;bottom:calc(6px + var(--jc-bot,0px));height:58px;display:flex;gap:6px;z-index:2147483646;transition:transform .22s ease,opacity .22s ease}' +
     '.nav.hide{transform:translateY(140%);opacity:0;pointer-events:none}' +
     '.t{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:22px;background:rgba(0,0,0,.33);border:1px solid rgba(255,255,255,.33);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);color:#fff;font-size:10px;user-select:none;-webkit-user-select:none}' +
@@ -430,7 +440,7 @@
     'input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;margin-top:-9px;border-radius:50%;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.4)}' +
     '.hud{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,.6);color:#fff;font:600 16px system-ui,sans-serif;padding:8px 16px;border-radius:14px;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap;z-index:2147483647}';
 
-  var sTop = null, sBot = null, host = null, navEl = null, jeqEl = null, tabEls = [], jeqOpen = false, pathTab = 0, scrollHidden = false;
+  var host = null, navEl = null, jeqEl = null, tabEls = [], jeqOpen = false, pathTab = 0, scrollHidden = false;
   var hudHost = null, hudEl = null, hudTimer = 0;
   var rng = null, big = null, volCur = 0, volMax = 15, volTimer = 0, jeqCtl = [];
 
@@ -515,7 +525,7 @@
     return !!(a && ((a.tagName === 'INPUT' && a.type !== 'range') || a.tagName === 'TEXTAREA' || a.isContentEditable));
   }
 
-  var lastPath = '';
+  var lastPath = '', lastKind = '';
   function sync() {
     if (!host) return;
     var k = kindOf();
@@ -523,14 +533,31 @@
     var H = document.documentElement;
     H.classList.toggle('jc-feed', k === 'feed');
     H.classList.toggle('jc-watch', k === 'watch');
+    if (k === 'watch' && lastKind !== 'watch') { try { var nn = nat(); if (nn) nn.onWatch(); } catch (e) {} }
+    lastKind = k;
     var show = (k === 'feed' || jeqOpen) && !typing() && !fsEl() && (!scrollHidden || jeqOpen);
     navEl.classList.toggle('hide', !show);
-    var full = !!fsEl();
-    sTop.classList.toggle('off', full); sBot.classList.toggle('off', full);
-    // gradasi di bawah status bar hanya di halaman tanpa bilah atas YouTube (watch/shorts); di halaman lain bilah atas yang menggradasi
-    sTop.style.setProperty('--jc-fade', (k === 'watch' || k === 'shorts') ? '14px' : '0px');
+    fitHdr();
     var at = activeTab();
     for (var i = 0; i < tabEls.length; i++) tabEls[i].classList.toggle('on', i === at);
+  }
+
+  // Bilah atas YouTube diperpanjang ke belakang status bar (padding-top = tinggi status bar) -> satu pita kaca.
+  var hdrEl = null;
+  function fitHdr() {
+    var el = document.querySelector('header.mobile-topbar-header') || document.querySelector('ytm-mobile-topbar-renderer');
+    if (el !== hdrEl) {
+      if (hdrEl) hdrEl.classList.remove('jc-hdr');
+      hdrEl = el;
+      if (el && !el.classList.contains('jc-hdr')) {
+        var h0 = Math.round(el.getBoundingClientRect().height);
+        if (h0 >= 30 && h0 <= 120) document.documentElement.style.setProperty('--jc-h0', h0 + 'px');
+        var ps = ''; try { ps = getComputedStyle(el).position; } catch (e) {}
+        if (ps === 'static') el.style.setProperty('position', 'relative', 'important');
+        el.classList.add('jc-hdr');
+        document.documentElement.classList.toggle('jc-hfix', ps === 'fixed');
+      }
+    }
   }
 
   window.__jcBack = function () {
@@ -622,8 +649,7 @@
       el.addEventListener('click', function () { openTab(i); });
       tabEls.push(el); navEl.appendChild(el);
     });
-    sTop = h('div', { class: 'sTop' }); sBot = h('div', { class: 'sBot' });
-    sh.appendChild(sTop); sh.appendChild(sBot); sh.appendChild(jeqEl); sh.appendChild(navEl);
+    sh.appendChild(jeqEl); sh.appendChild(navEl);
     host.style.setProperty('all', 'initial');
 
     // --- HUD (dipasang di elemen layar penuh bila sedang fullscreen) ---
@@ -635,6 +661,7 @@
     hudHost.style.setProperty('all', 'initial');
     readVol();
     jeqCtl.forEach(function (c) { c.draw(); });
+    window.__jcRedraw = function () { jeqCtl.forEach(function (c) { c.draw(); }); };
   }
 
   function mount() {
@@ -706,49 +733,11 @@
 
   // Kecilkan ke mini player = tombol "Minimize" milik YouTube (dicari lewat label, lalu lewat posisi di pojok kiri-atas video).
   // Tidak ada fallback ke "kembali" supaya tidak pindah halaman tanpa mini player.
-  function cornerBtn() {
-    var b = boxRect(); if (!b) return null;
-    var bs = document.querySelectorAll('button');
-    for (var i = 0; i < bs.length; i++) {
-      var r = bs[i].getBoundingClientRect();
-      if (r.width < 8 || r.width > 100 || r.height < 8) continue;
-      if (r.left < b.l - 4 || r.left > b.l + 90 || r.top < b.t - 4 || r.top > b.t + 90) continue;
-      var lab = ((bs[i].getAttribute('aria-label') || '') + ' ' + (bs[i].className || '')).toLowerCase();
-      if (/full|layar|cast|caption|subtitle|setting|more|lainnya|share|bagikan|menu|search|cari/.test(lab)) continue;
-      return bs[i];
-    }
-    return null;
-  }
   function minimize() {
-    var btn = pickEl(['button[aria-label*="inimi" i]', 'button[aria-label*="erkecil" i]', 'button[aria-label*="ecilkan" i]', 'button[aria-label*="ollapse" i]', 'button[aria-label*="iutkan" i]', 'button.collapse-button']) || cornerBtn();
-    if (btn) { try { btn.click(); hud('Mini player'); return true; } catch (e) {} }
-    hud('Tombol mini player tidak ditemukan');
-    return false;
+    var b = boxRect(), n = nat();
+    if (!n || !b || fsEl()) { hud('Mini player tidak tersedia'); return false; }
+    try { n.minimize(b.l, b.t, b.r, b.b); return true; } catch (e) { hud('Mini player tidak tersedia'); return false; }
   }
-
-  // Mini player bawaan YouTube muncul di dasar layar dan tertutup navigasi kaca: angkat tepat di atas navigasi.
-  var miniEl = null;
-  function clearLift(e) { try { e.style.removeProperty('transform'); e.__jcLift = 0; } catch (x) {} }
-  function miniLift() {
-    var p = location.pathname, watching = p.indexOf('/watch') === 0 || p.indexOf('/shorts') === 0;
-    if (miniEl && (watching || !miniEl.isConnected)) { clearLift(miniEl); miniEl = null; }
-    var v = vid();
-    if (watching || !v || jeqOpen || fsEl()) return;
-    var e = v, fx = null;
-    while (e && e !== document.body && e !== document.documentElement) {
-      var ps = ''; try { ps = getComputedStyle(e).position; } catch (x) {}
-      if (ps === 'fixed' || ps === 'sticky') fx = e;
-      e = e.parentElement;
-    }
-    if (!fx) return;
-    var r = fx.getBoundingClientRect();
-    if (r.width < 40 || r.height < 20 || r.height > innerHeight * 0.5) return;
-    var lift = fx.__jcLift || 0, base = r.bottom + lift, navTop = innerHeight - insB - 64 - 6;
-    var need = Math.max(0, Math.round(base - navTop + 6));
-    if (need !== lift) { fx.style.setProperty('transform', 'translateY(' + (-need) + 'px)', 'important'); fx.__jcLift = need; }
-    miniEl = fx;
-  }
-  setInterval(miniLift, 500);
 
   // ---- tarik halaman ke bawah = seluruh halaman mengecil ke mini player, mengikuti jari (seperti JefzYT) ----
   var D = null;
@@ -778,8 +767,8 @@
     if (d.p > 0.35 || vy > 1500) {
       D = { el: d.el, p: d.p, den: d.den }; dragApply(1); D = null;
       setTimeout(function () {
-        if (minimize()) setTimeout(function () { dragClear(d.el); }, 150);
-        else { D = { el: d.el, p: 1, den: d.den }; dragApply(0); D = null; setTimeout(function () { dragClear(d.el); }, 200); }
+        dragClear(d.el);            // pulihkan halaman, lalu serahkan ke aplikasi (rect video diukur saat minimize)
+        if (!minimize()) { d.el.style.setProperty('transition', 'none'); }
       }, 200);
     } else {
       D = { el: d.el, p: d.p, den: d.den }; dragApply(0); D = null;
