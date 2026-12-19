@@ -1,0 +1,276 @@
+package com.jefz.yt;
+
+import android.annotation.SuppressLint;
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.*;
+
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.text.SimpleDateFormat;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Jalur data lewat WebView:
+ *  - mesin data: WebView tersembunyi di origin youtube.com; semua panggilan InnerTube (search, browse, next, saran) di-fetch
+ *    dari DALAM halaman itu, jadi memakai cookie/login WebView dan jaringan Chromium.
+ *  - pemutar: satu WebView m.youtube.com; video diputar oleh elemen &lt;video&gt; YouTube sendiri, kontrolnya native (WebPlayer).
+ */
+public final class Web {
+    private Web() { }
+
+    static final Handler ui = new Handler(Looper.getMainLooper());
+    private static Context app;
+    private static WebView data;
+    private static volatile boolean ready;
+    private static final Map<Integer, Object[]> pend = new ConcurrentHashMap<>();
+    private static final AtomicInteger seq = new AtomicInteger();
+
+    static final String DESK = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+    private static final String[] AD_HOSTS = {"doubleclick.net", "googleadservices.com", "googlesyndication.com", "adservice.google.com"};
+    private static final String[] AD_PATHS = {"/pagead/", "/api/stats/ads", "/ptracking", "/get_midroll_info"};
+
+    /** Versi klien WEB dinamis (beberapa hari lalu) supaya tidak kadaluarsa. */
+    static String clientVersion() {
+        SimpleDateFormat f = new SimpleDateFormat("yyyyMMdd", Locale.US);
+        return "2." + f.format(new Date(System.currentTimeMillis() - 4L * 86400_000L)) + ".00.00";
+    }
+
+    public static void init(Context c) {
+        if (app != null) return;
+        app = c.getApplicationContext();
+        ui.post(Web::mkData);
+    }
+
+    // ================= mesin data =================
+    private static final String DJS =
+            "window.jzF=function(id,u,b){var go=function(h){var hd={'X-Goog-AuthUser':'0','X-Origin':location.origin};" +
+            "if(b)hd['Content-Type']='application/json';if(h)hd.Authorization=h;" +
+            "fetch(u,{method:b?'POST':'GET',credentials:'include',headers:hd,body:b||undefined})" +
+            ".then(function(r){return r.text().then(function(t){JZ.done(id,r.status,t)})})" +
+            ".catch(function(e){JZ.done(id,0,String(e))})};" +
+            "var m=document.cookie.match(/SAPISID=([^;]+)/);" +
+            "if(!m||!window.crypto||!crypto.subtle)return go(null);var t=Math.floor(Date.now()/1000);" +
+            "crypto.subtle.digest('SHA-1',new TextEncoder().encode(t+' '+m[1]+' '+location.origin)).then(function(x){" +
+            "var s='';new Uint8Array(x).forEach(function(c){s+=('0'+c.toString(16)).slice(-2)});go('SAPISIDHASH '+t+'_'+s)},function(){go(null)})};";
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private static void mkData() {
+        data = new WebView(app);
+        WebSettings s = data.getSettings();
+        s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setBlockNetworkImage(true);
+        s.setUserAgentString(DESK);
+        CookieManager.getInstance().setAcceptCookie(true);
+        data.addJavascriptInterface(new DataBridge(), "JZ");
+        data.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView v, String url) {
+                v.evaluateJavascript(DJS, null);
+                ready = true;
+            }
+            @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
+                if (r.isForMainFrame()) { ready = false; ui.postDelayed(() -> data.loadUrl("https://www.youtube.com/robots.txt"), 3000); }
+            }
+            @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                ready = false; try { v.destroy(); } catch (Throwable ignored) { }
+                ui.post(Web::mkData); return true;
+            }
+        });
+        data.loadUrl("https://www.youtube.com/robots.txt");
+    }
+
+    static final class DataBridge {
+        @JavascriptInterface public void done(int id, int status, String text) {
+            Object[] o = pend.remove(id);
+            if (o == null) return;
+            String[] r = (String[]) o[1]; r[0] = String.valueOf(status); r[1] = text;
+            ((CountDownLatch) o[0]).countDown();
+        }
+    }
+
+    /** Fetch dari dalam halaman youtube.com. body == null: GET. Dipanggil dari thread latar. */
+    static String fetch(String url, String body) throws Exception {
+        long end = System.currentTimeMillis() + 15000;
+        while (!ready && System.currentTimeMillis() < end) Thread.sleep(50);
+        if (!ready) throw new IOException("WebView belum siap");
+        final int id = seq.incrementAndGet();
+        CountDownLatch l = new CountDownLatch(1);
+        String[] r = new String[2];
+        pend.put(id, new Object[]{l, r});
+        final String js = "window.jzF&&jzF(" + id + "," + JSONObject.quote(url) + "," + (body == null ? "null" : JSONObject.quote(body)) + ")";
+        ui.post(() -> data.evaluateJavascript(js, null));
+        if (!l.await(25, TimeUnit.SECONDS)) { pend.remove(id); throw new IOException("Timeout"); }
+        int st = Integer.parseInt(r[0]);
+        if (st < 200 || st >= 300) throw new IOException("HTTP " + st + (st == 0 ? " " + r[1] : ""));
+        return r[1];
+    }
+
+    static String post(String endpoint, String body) throws Exception {
+        return fetch("/youtubei/v1/" + endpoint + "?prettyPrint=false", body);
+    }
+
+    // ================= pemutar =================
+    /** Skrip halaman: hanya &lt;video&gt; yang terlihat, memenuhi WebView; status dilaporkan ke native tiap 400 ms. */
+    private static final String PJS =
+            "(function(){if(window.jz)return;var jz=window.jz={vid:'',wq:0,qt:0};" +
+            "try{Object.defineProperty(document,'hidden',{configurable:true,get:function(){return false}});" +
+            "Object.defineProperty(document,'visibilityState',{configurable:true,get:function(){return 'visible'}});" +
+            "document.addEventListener('visibilitychange',function(e){e.stopImmediatePropagation()},true)}catch(e){}" +
+            "var S=document.createElement('style');S.textContent='html,body{background:#000!important;overflow:hidden!important}" +
+            "body *{visibility:hidden!important}video.jz-k{visibility:visible!important;position:fixed!important;left:0!important;top:0!important;" +
+            "width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;object-fit:contain!important;" +
+            "z-index:2147483647!important;background:#000!important;transform:none!important;margin:0!important}';" +
+            "(document.head||document.documentElement).appendChild(S);" +
+            "var L={highres:4320,hd2880:2880,hd2160:2160,hd1440:1440,hd1080:1080,hd720:720,large:480,medium:360,small:240,tiny:144};" +
+            "function P(){return document.getElementById('movie_player')||document.querySelector('.html5-video-player')}" +
+            "function V(){return document.querySelector('video.video-stream')||document.querySelector('video')}" +
+            "function qs(){var p=P(),a=[];try{a=p.getAvailableQualityLevels()}catch(e){}var o=[];for(var i=0;i<a.length;i++)if(L[a[i]])o.push(L[a[i]]);return o}" +
+            "function setQ(h){var p=P();if(!p)return;try{if(!h){p.setPlaybackQualityRange('auto','auto');p.setPlaybackQuality('auto');return}" +
+            "var a=p.getAvailableQualityLevels(),best=null;for(var i=0;i<a.length;i++){var x=L[a[i]];if(x&&x<=h&&(!best||x>L[best]))best=a[i]}" +
+            "if(!best)return;p.setPlaybackQualityRange(best,best);p.setPlaybackQuality(best)}catch(e){}}" +
+            "jz.play=function(){var v=V();if(v){var r=v.play();if(r&&r.catch)r.catch(function(){})}};" +
+            "jz.pause=function(){var v=V();if(v)v.pause()};" +
+            "jz.seek=function(t){var v=V();if(v)v.currentTime=t};" +
+            "jz.rate=function(r){var v=V();if(v)v.playbackRate=r;jz.sp=r};" +
+            "jz.fit=function(m){var v=V();if(v)v.style.setProperty('object-fit',m,'important')};" +
+            "jz.q=function(h){jz.wq=h;jz.qt=0;setQ(h)};" +
+            "var ended=false;" +
+            "setInterval(function(){var v=V();if(!v)return;" +
+            "var m=(location.href.match(/[?&]v=([\\w-]{11})/)||[])[1];" +
+            "if(jz.vid&&m&&m!==jz.vid){v.pause();v.muted=true;return}" +
+            "if(!v.classList.contains('jz-k'))v.classList.add('jz-k');" +
+            "var pr=['transform','contain','filter','perspective','backdrop-filter','clip-path'];" +
+            "for(var e=v.parentElement;e;e=e.parentElement){if(!e.__jz){e.__jz=1;for(var i=0;i<pr.length;i++)e.style.setProperty(pr[i],'none','important');e.style.setProperty('will-change','auto','important')}}" +
+            "var p=P(),ad=!!(p&&p.classList.contains('ad-showing'));" +
+            "if(ad){v.muted=true;try{if(isFinite(v.duration)&&v.duration>0)v.currentTime=v.duration}catch(e){}" +
+            "var b=document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-ad-skip-button-container button');if(b)b.click()}" +
+            "else if(v.muted&&jz.mu){v.muted=false;jz.mu=0}" +
+            "if(ad)jz.mu=1;" +
+            "if(jz.sp&&!ad&&v.playbackRate!==jz.sp)v.playbackRate=jz.sp;" +
+            "if(jz.wq&&!ad&&Date.now()-jz.qt>3000){jz.qt=Date.now();setQ(jz.wq)}" +
+            "var bf=v.buffered.length?v.buffered.end(v.buffered.length-1):0;" +
+            "var e2=v.ended&&!ad;" +
+            "window.JP&&JP.st(JSON.stringify({p:!v.paused,c:v.currentTime,d:isFinite(v.duration)?v.duration:0,b:bf,e:e2,r:v.playbackRate," +
+            "w:v.videoWidth,h:v.videoHeight,s:(v.readyState<3&&!v.paused)||ad,q:qs()}))}," + "400)})();";
+
+    private static HostView pl;
+    private static String curVid = "";
+    private static boolean docStart;
+
+    /** WebView yang tidak ikut "disembunyikan" saat app ke latar, supaya YouTube tidak berhenti. */
+    public static final class HostView extends WebView {
+        HostView(Context c) { super(c); }
+        @Override protected void onWindowVisibilityChanged(int v) { if (v != View.GONE) super.onWindowVisibilityChanged(View.VISIBLE); }
+    }
+
+    static final class PlayBridge {
+        @JavascriptInterface public void st(String json) { final String j = json; ui.post(() -> WebPlayer.get(app).onState(j)); }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    public static HostView player(Context c) {
+        if (pl != null) return pl;
+        Context a = c.getApplicationContext();
+        pl = new HostView(a);
+        pl.setBackgroundColor(Color.BLACK);
+        pl.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        pl.setOnTouchListener((v, e) -> true);   // sentuhan ditangani lapisan kontrol native, bukan halaman
+        pl.setFocusable(false); pl.setFocusableInTouchMode(false);
+        WebSettings s = pl.getSettings();
+        s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        s.setUserAgentString(s.getUserAgentString().replace("; wv", "").replace(" Version/4.0", ""));
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(pl, true);
+        pl.addJavascriptInterface(new PlayBridge(), "JP");
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addDocumentStartJavaScript(pl, PJS, new HashSet<>(Arrays.asList("https://m.youtube.com", "https://www.youtube.com")));
+                docStart = true;
+            }
+        } catch (Throwable ignored) { }
+        pl.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                String h = r.getUrl().getHost();
+                return h == null || !(h.endsWith("youtube.com") || h.endsWith("google.com"));
+            }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                return isAd(r.getUrl()) ? new WebResourceResponse("text/plain", "utf-8", 204, "No Content", new HashMap<>(), new ByteArrayInputStream(new byte[0])) : null;
+            }
+            @Override public void onPageStarted(WebView v, String url, Bitmap f) { if (!docStart) v.evaluateJavascript(PJS, null); }
+            @Override public void onPageFinished(WebView v, String url) {
+                v.evaluateJavascript(PJS, null);
+                v.evaluateJavascript("window.jz&&(jz.vid=" + JSONObject.quote(curVid) + ")", null);
+                CookieManager.getInstance().flush();
+            }
+            @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                WebPlayer.get(app).onCrash(); return true;
+            }
+        });
+        pl.setWebChromeClient(new WebChromeClient() {
+            @Override public Bitmap getDefaultVideoPoster() { return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888); }
+        });
+        return pl;
+    }
+
+    private static boolean isAd(Uri u) {
+        String h = u.getHost();
+        if (h == null) return false;
+        for (String a : AD_HOSTS) if (h.equals(a) || h.endsWith("." + a)) return true;
+        String p = u.getPath();
+        if (p == null || !h.endsWith("youtube.com")) return false;
+        for (String x : AD_PATHS) if (p.contains(x)) return true;
+        return false;
+    }
+
+    /** Muat video (di thread utama). */
+    static void loadVideo(Context c, String vid, long startMs) {
+        player(c);
+        curVid = vid;
+        String t = startMs > 1500 ? "&t=" + (startMs / 1000) + "s" : "";
+        pl.loadUrl("https://m.youtube.com/watch?v=" + vid + t);
+    }
+
+    static void js(final String code) {
+        ui.post(() -> { if (pl != null) pl.evaluateJavascript("window.jz&&" + code, null); });
+    }
+
+    static void stop() {
+        ui.post(() -> { if (pl != null) { pl.evaluateJavascript("window.jz&&jz.pause()", null); pl.loadUrl("about:blank"); } curVid = ""; });
+    }
+
+    /** Pasang WebView pemutar ke wadah (lepas dari induk lama). */
+    public static void attach(ViewGroup box) {
+        HostView w = player(box.getContext());
+        w.setAlpha(1f);
+        if (w.getParent() == box) return;
+        if (w.getParent() instanceof ViewGroup) ((ViewGroup) w.getParent()).removeView(w);
+        box.addView(w, 0, new ViewGroup.LayoutParams(-1, -1));
+    }
+
+    /** Parkir 1x1 piksel di layar utama supaya tetap "menempel" ke window saat jadi mini player / di latar. */
+    public static void park(ViewGroup root) {
+        if (pl == null || WebPlayer.get(root.getContext()).idle()) return;
+        if (pl.getParent() == root) return;
+        if (pl.getParent() instanceof ViewGroup) ((ViewGroup) pl.getParent()).removeView(pl);
+        root.addView(pl, new ViewGroup.LayoutParams(1, 1));
+        pl.setAlpha(0.01f);
+    }
+
+    public static void unpark() { if (pl != null) pl.setAlpha(1f); }
+}
