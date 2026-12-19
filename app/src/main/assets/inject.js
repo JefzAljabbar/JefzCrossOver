@@ -457,7 +457,7 @@
   var PANEL_CSS =
     ':host{all:initial}*{box-sizing:border-box;font-family:system-ui,-apple-system,Roboto,sans-serif;-webkit-tap-highlight-color:transparent}' +
     '.nav{position:fixed;left:0;right:0;bottom:0;box-sizing:border-box;height:calc(58px + var(--jc-bot,0px));padding:4px 8px calc(4px + var(--jc-bot,0px));display:flex;z-index:2147483646;pointer-events:none;transition:transform .14s cubic-bezier(0,0,.2,1)}' +
-    '.mbg{position:fixed;left:8px;right:8px;bottom:calc(64px + var(--jc-bot,0px));height:66px;border-radius:16px;background:rgba(0,0,0,.33);border:1px solid rgba(255,255,255,.33);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);z-index:2147483645;pointer-events:none;display:none}.mbg.on{display:block}' +
+    '.mbg{position:fixed;left:8px;right:8px;bottom:calc(64px + var(--jc-bot,0px));height:66px;border-radius:16px;background:rgba(0,0,0,.33);border:1px solid rgba(255,255,255,.33);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);z-index:2147483645;pointer-events:none;opacity:0;visibility:hidden;transition:left .24s,right .24s,bottom .24s,height .24s,border-radius .24s,opacity .2s,background .24s,visibility 0s .24s}.mbg.on{opacity:1;visibility:visible;transition:left .24s,right .24s,bottom .24s,height .24s,border-radius .24s,opacity .2s,background .24s}.mbg.full{left:0;right:0;bottom:0;height:100%;border-radius:0;background:rgba(0,0,0,.42);border-color:transparent}' +
     '.nav.hide{transform:translateY(calc(66px + var(--jc-bot,0px)))}' +
     '.t{flex:1;min-width:0;margin:0 3px;pointer-events:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:22px;background:rgba(0,0,0,.33);border:1px solid rgba(255,255,255,.33);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);color:#fff;font-size:10px;user-select:none;-webkit-user-select:none}' +
     '.nav.hide .t{pointer-events:none}' +
@@ -667,8 +667,10 @@
   };
   window.__jcCloseJeq = function () { if (jeqOpen) showJeq(false); };
   var mbgEl = null;
-  window.__jcBack2 = function (on) { document.documentElement.classList.toggle('jc-bb', !!on); };
-  window.__jcMini = function (on) { if (mbgEl) mbgEl.classList.toggle('on', !!on); document.documentElement.style.setProperty('--jc-mini', on ? '70px' : '0px'); };
+  var miniF = false, fullF = false;
+  function mbgUp() { if (!mbgEl) return; mbgEl.classList.toggle('on', miniF || fullF); mbgEl.classList.toggle('full', fullF); }
+  window.__jcBack2 = function (on) { fullF = !!on; mbgUp(); };
+  window.__jcMini = function (on) { miniF = !!on; mbgUp(); document.documentElement.style.setProperty('--jc-mini', on ? '70px' : '0px'); };
 
   // Sembunyi saat scroll ke bawah, muncul saat scroll ke atas (seperti JefzYT)
   var lastS = new WeakMap();
@@ -1163,7 +1165,6 @@
     '.jc-grid>* img,.jc-grid>* ytm-thumbnail-cover,.jc-grid>* div,.jc-grid>* a{max-width:100%!important}.jc-grid>* img{width:100%!important;height:auto!important}',
     'html.jc-srch body,html.jc-srch ytm-app,html.jc-srch ytm-search,html.jc-srch ytm-search *,html.jc-srch ytm-search-box,html.jc-srch ytm-search-suggestions{background-color:transparent!important}',
     'html.jc-srch .jc-sbub,html.jc-srch .jc-sbub *{color:#fff!important}html.jc-srch .jc-sbub{background-color:rgba(255,255,255,.08)!important;border-bottom:0!important}',
-    'html.jc-bb body{filter:blur(18px) brightness(.5);transition:filter .2s}',
     '.jc-gone{display:none!important}',
     'html.jc-watch ytm-slim-video-metadata-section-renderer ytm-menu,html.jc-watch .slim-video-metadata-header ytm-menu{display:none!important}',
     'html.jc-ghost ytm-bottom-sheet-renderer,html.jc-ghost .bottom-sheet-renderer{opacity:0!important;pointer-events:none!important}',
