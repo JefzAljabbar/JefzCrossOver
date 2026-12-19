@@ -4,7 +4,7 @@
   window.__jcLoaded = true;
 
   /* ===== 1. Pengaturan ===== */
-  var DEF = { enabled: true, swap: false, freq: 120, lowDb: 0, highDb: 0, limiter: true, adblock: true };
+  var DEF = { enabled: true, swap: false, freq: 120, lowDb: 0, highDb: 0, limiter: true, adblock: true, px: 1, py: 0.34 };
   var S = {}, k;
   for (k in DEF) S[k] = DEF[k];
   var nativeParse = JSON.parse;
@@ -234,11 +234,52 @@
     return e;
   }
 
-  var host = null, stat = null, route_ = null;
+  var host = null, stat = null, route_ = null, tabEl = null, dragging = false, TAB = 40;
+
+  function place() {
+    if (!tabEl) return;
+    var mx = Math.max(0, window.innerWidth - TAB), my = Math.max(0, window.innerHeight - TAB);
+    tabEl.style.setProperty('left', Math.min(Math.max(S.px, 0), 1) * mx + 'px');
+    tabEl.style.setProperty('top', Math.min(Math.max(S.py, 0), 1) * my + 'px');
+  }
+
+  // Tap = buka/tutup panel. Tahan lama (~0,5 dtk) lalu geser = pindahkan tombol (posisi disimpan).
+  function dragify(tab, onTap) {
+    var timer = null, sx = 0, sy = 0, moved = false;
+    tab.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    tab.addEventListener('touchstart', function (e) {
+      var t = e.touches[0]; sx = t.clientX; sy = t.clientY; moved = false; dragging = false;
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        dragging = true; tab.classList.add('drag');
+        try { if (navigator.vibrate) navigator.vibrate(30); } catch (x) {}
+      }, 450);
+    }, { passive: true });
+    tab.addEventListener('touchmove', function (e) {
+      var t = e.touches[0];
+      if (!dragging) {
+        if (Math.abs(t.clientX - sx) > 12 || Math.abs(t.clientY - sy) > 12) { moved = true; clearTimeout(timer); }
+        return;
+      }
+      e.preventDefault();
+      var mx = window.innerWidth - TAB, my = window.innerHeight - TAB;
+      S.px = mx > 0 ? Math.min(Math.max((t.clientX - TAB / 2) / mx, 0), 1) : 1;
+      S.py = my > 0 ? Math.min(Math.max((t.clientY - TAB / 2) / my, 0), 1) : 0;
+      place();
+    }, { passive: false });
+    function end(e) {
+      clearTimeout(timer);
+      if (dragging) { dragging = false; tab.classList.remove('drag'); save(); }
+      else if (!moved && e.type === 'touchend') onTap();
+    }
+    tab.addEventListener('touchend', end);
+    tab.addEventListener('touchcancel', end);
+  }
   var PANEL_CSS =
     ':host{all:initial}*{box-sizing:border-box;font-family:system-ui,sans-serif}' +
-    '.tab{position:fixed;left:0;top:34%;width:26px;height:48px;border-radius:0 12px 12px 0;background:rgba(0,200,255,.55);color:#000;font:700 11px/48px system-ui;text-align:center;z-index:2147483647}' +
-    '.panel{position:fixed;left:8px;right:8px;top:56px;max-width:420px;max-height:80vh;overflow:auto;background:rgba(18,18,18,.96);color:#fff;border-radius:14px;padding:12px 14px;z-index:2147483647;display:none;box-shadow:0 6px 30px #000}' +
+    '.tab{position:fixed;left:0;top:0;width:40px;height:40px;border-radius:50%;background:rgba(0,200,255,.6);color:#000;font:700 13px/40px system-ui;text-align:center;z-index:2147483647;touch-action:none;user-select:none;-webkit-user-select:none;opacity:.75;transition:transform .12s,opacity .12s}' +
+    '.tab.drag{transform:scale(1.25);opacity:1;box-shadow:0 0 0 3px rgba(255,255,255,.75)}' +
+    '.panel{position:fixed;left:auto;right:8px;width:calc(100vw - 16px);top:56px;max-width:420px;max-height:80vh;overflow:auto;background:rgba(18,18,18,.96);color:#fff;border-radius:14px;padding:12px 14px;z-index:2147483647;display:none;box-shadow:0 6px 30px #000}' +
     '.panel.open{display:block}' +
     '.hd{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:15px;margin-bottom:6px}' +
     '.x{padding:4px 10px;font-size:18px}' +
@@ -275,7 +316,8 @@
     css(PANEL_CSS, sh);
     var panel = h('div', { class: 'panel' });
     var tab = h('div', { class: 'tab', text: 'JC' });
-    tab.addEventListener('click', function () { panel.classList.toggle('open'); refresh(); });
+    tabEl = tab;
+    dragify(tab, function () { panel.classList.toggle('open'); refresh(); });
     var x = h('button', { class: 'x', text: '✕' });
     x.addEventListener('click', function () { panel.classList.remove('open'); });
     route_ = h('div', { class: 'map' });
@@ -305,7 +347,9 @@
     if (!document.documentElement) return;
     if (!host) build();
     if (!host.isConnected) document.documentElement.appendChild(host);
+    if (!dragging) place();
   }
+  window.addEventListener('resize', function () { if (!dragging) place(); });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
   setInterval(function () { mount(); refresh(); }, 1500);
 })();

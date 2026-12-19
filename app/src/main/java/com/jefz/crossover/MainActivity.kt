@@ -34,6 +34,13 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import java.io.ByteArrayInputStream
 
+// WebView yang tidak ikut "disembunyikan" saat app ke background, jadi YouTube tidak berhenti.
+class BgWebView(c: Context) : WebView(c) {
+    override fun onWindowVisibilityChanged(v: Int) {
+        if (v != View.GONE) super.onWindowVisibilityChanged(View.VISIBLE)
+    }
+}
+
 class MainActivity : AppCompatActivity() {
     private lateinit var root: FrameLayout
     private lateinit var web: WebView
@@ -50,7 +57,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         root = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
-        web = WebView(this)
+        web = BgWebView(this)
         root.addView(web, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         setContentView(root)
 
@@ -143,6 +150,10 @@ class MainActivity : AppCompatActivity() {
 
     // Sengaja TIDAK memanggil web.onPause() agar audio tetap jalan saat layar mati / app di background.
     override fun onResume() { super.onResume(); web.onResume() }
+
+    // Saat keluar dari app / layar mati, pastikan WebView (JS timer + audio) tetap hidup.
+    override fun onPause() { super.onPause(); web.onResume(); web.resumeTimers() }
+    override fun onStop() { super.onStop(); web.onResume(); web.resumeTimers() }
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(closeRx) }
