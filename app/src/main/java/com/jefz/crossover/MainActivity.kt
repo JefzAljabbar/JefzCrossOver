@@ -1,126 +1,182 @@
 package com.jefz.crossover
 
 import android.Manifest
-import android.app.*
+import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
-import android.media.projection.MediaProjection
-import android.media.projection.MediaProjectionManager
-import android.graphics.drawable.Icon
-import android.media.AudioManager
+import android.content.IntentFilter
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.os.Bundle
-import android.os.IBinder
+import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
-import android.widget.*
-import android.graphics.Color
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
+import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import java.io.ByteArrayInputStream
 
-class MainActivity : ComponentActivity() {
-    private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        val mpm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        projLauncher.launch(mpm.createScreenCaptureIntent())
-    }
-    private val projLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        val i = Intent(this, CaptureService::class.java)
-        if (r.resultCode == RESULT_OK && r.data != null) {
-            i.putExtra("code", r.resultCode); i.putExtra("data", r.data)
-        }
-        ContextCompat.startForegroundService(this, i)
-    }
+class MainActivity : AppCompatActivity() {
+    private lateinit var root: FrameLayout
+    private lateinit var web: WebView
+    private var cv: View? = null
+    private var cvCb: WebChromeClient.CustomViewCallback? = null
+    private var docStart = false
+    private val js by lazy { assets.open("inject.js").bufferedReader().use { it.readText() } }
 
-    private fun hideBars() {
-        WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.systemBars())
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
-    }
-    override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideBars() }
-    override fun onResume() { super.onResume(); hideBars() }
-    override fun onStart() { super.onStart(); Engine.uiVisible = true; handleAutostart(intent) }
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handleAutostart(intent) }
-    /** "Nyalakan" dari notifikasi: mulai lagi (muncul dialog izin rekam layar). */
-    private fun handleAutostart(i: Intent?) {
-        if (i?.getBooleanExtra("autostart", false) == true) { i.removeExtra("autostart"); window.decorView.post { if (Gate.unlocked && !Model.running) startAll() } }
+    private val closeRx = object : BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) { finishAndRemoveTask() }
     }
 
-    /** Aplikasi dibuang dari Recent Apps (Close all) -> activity selesai: matikan SEMUA lalu akhiri proses. */
-    override fun onDestroy() {
-        val closing = isFinishing && !isChangingConfigurations
-        super.onDestroy()
-        if (closing) {
-            try { Store.saveNow(); Engine.stop() } catch (_: Throwable) {}
-            try { stopService(Intent(this, CaptureService::class.java)) } catch (_: Throwable) {}
-            try { getSystemService(NotificationManager::class.java).cancel(1) } catch (_: Throwable) {}
-            android.os.Process.killProcess(android.os.Process.myPid())
-        }
-    }
-    // simpan semua pengaturan sebelum aplikasi dijeda / ditutup
-    override fun onPause() { super.onPause(); Store.saveNow() }
-    override fun onStop() { super.onStop(); Engine.uiVisible = false; Store.saveNow() }
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        root = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
+        web = WebView(this)
+        root.addView(web, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        setContentView(root)
 
-    private var pendingExport: String? = null
-    private val exportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) {
-            try { contentResolver.openOutputStream(uri)?.use { it.write((pendingExport ?: "").toByteArray()) }; Store.msg = "Export berhasil" }
-            catch (t: Throwable) { Store.msg = "Export gagal" }
+        WebView.setWebContentsDebuggingEnabled(true)
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            setSupportMultipleWindows(false)
+            // Buang penanda "wv" supaya login Google lebih mungkin diterima
+            userAgentString = userAgentString.replace("; wv", "").replace(" Version/4.0", "")
         }
-        pendingExport = null
-    }
-    private val importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            try { val txt = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }; if (txt != null) Store.importJson(txt) }
-            catch (t: Throwable) { Store.msg = "Import gagal" }
-        }
-    }
-    fun exportPreset(fileName: String, json: String) { pendingExport = json; exportLauncher.launch("$fileName.json") }
-    fun importPreset() { importLauncher.launch(arrayOf("*/*")) }
+        CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(web, true) }
 
-    fun startAll() = permLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS))
-    fun stopAll() { stopService(Intent(this, CaptureService::class.java)) }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val cf = java.io.File(filesDir, "crash.txt")
-        Thread.setDefaultUncaughtExceptionHandler { _, e ->
-            try { cf.writeText(android.util.Log.getStackTraceString(e)) } catch (_: Throwable) {}
-            android.os.Process.killProcess(android.os.Process.myPid()); System.exit(10)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(web, js, setOf("https://m.youtube.com", "https://www.youtube.com", "https://youtube.com", "https://music.youtube.com"))
+            docStart = true
         }
-        if (cf.exists()) {
-            val tv = TextView(this).apply { text = cf.readText(); setTextIsSelectable(true); textSize = 11f; setTextColor(Color.WHITE) }
-            val btn = Button(this).apply { text = "Lanjut (hapus log)"; setOnClickListener { cf.delete(); recreate() } }
-            val ll = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK); addView(btn)
-                addView(ScrollView(this@MainActivity).apply { addView(tv) },
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
+                val u = r.url
+                val h = u.host ?: return false
+                if (internal(h)) return false
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                return true
             }
-            setContentView(ll); return
+
+            override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? =
+                if (isAd(r.url)) WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0))) else null
+
+            override fun onPageStarted(v: WebView, url: String?, f: Bitmap?) {
+                if (!docStart && url != null && url.contains("youtube.com")) v.evaluateJavascript(js, null)
+            }
+
+            override fun onPageFinished(v: WebView, url: String?) { CookieManager.getInstance().flush() }
+
+            override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail): Boolean { recreate(); return true }
         }
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.attributes.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onShowCustomView(v: View, cb: CustomViewCallback) {
+                if (cv != null) { cb.onCustomViewHidden(); return }
+                cv = v; cvCb = cb
+                root.addView(v, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                web.visibility = View.GONE
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                bars(false)
+            }
+
+            override fun onHideCustomView() {
+                cv?.let { root.removeView(it) }
+                cv = null
+                cvCb?.onCustomViewHidden(); cvCb = null
+                web.visibility = View.VISIBLE
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                bars(true)
+            }
+
+            override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        }
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    cv != null -> web.webChromeClient?.onHideCustomView()
+                    web.canGoBack() -> web.goBack()
+                    else -> moveTaskToBack(true)
+                }
+            }
+        })
+
+        ContextCompat.registerReceiver(this, closeRx, IntentFilter(PlaybackService.ACTION_CLOSE), ContextCompat.RECEIVER_NOT_EXPORTED)
+
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        ContextCompat.startForegroundService(this, Intent(this, PlaybackService::class.java))
+
+        if (b == null) web.loadUrl(urlFrom(intent))
+        else web.restoreState(b)
+    }
+
+    override fun onNewIntent(i: Intent) {
+        super.onNewIntent(i)
+        if (i.data != null) web.loadUrl(urlFrom(i))
+    }
+
+    override fun onSaveInstanceState(o: Bundle) { super.onSaveInstanceState(o); web.saveState(o) }
+
+    // Sengaja TIDAK memanggil web.onPause() agar audio tetap jalan saat layar mati / app di background.
+    override fun onResume() { super.onResume(); web.onResume() }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(closeRx) }
+        stopService(Intent(this, PlaybackService::class.java))
+        root.removeAllViews()
+        web.destroy()
+        super.onDestroy()
+    }
+
+    private fun urlFrom(i: Intent?): String {
+        val d: Uri? = i?.data
+        return if (d != null && (d.host ?: "").let { it.endsWith("youtube.com") || it == "youtu.be" }) d.toString() else "https://m.youtube.com/"
+    }
+
+    private fun bars(show: Boolean) {
+        WindowCompat.setDecorFitsSystemWindows(window, show)
         WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (show) show(WindowInsetsCompat.Type.systemBars()) else hide(WindowInsetsCompat.Type.systemBars())
         }
-        Xover.ctx = applicationContext
-        Xover.cleanupStale()
-        Gate.init(this); Store.init(this); Engine.applyFft()
-        ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { v, insets ->
-            val r = ViewCompat.onApplyWindowInsets(v, insets)
-            if (insets.isVisible(WindowInsetsCompat.Type.statusBars())) v.post { hideBars() }
-            r
-        }
-        setContent { if (Gate.unlocked) App(this) else GateScreen() }
+    }
+
+    private fun internal(h: String) = h.endsWith("youtube.com") || h == "youtu.be" || h.endsWith("google.com") || h.contains(".google.") ||
+        h.startsWith("google.") || h.endsWith("gstatic.com") || h.endsWith("googleusercontent.com") || h.endsWith("googlevideo.com") || h.endsWith("ytimg.com")
+
+    private fun isAd(u: Uri): Boolean {
+        val h = u.host ?: return false
+        if (HOSTS.any { h == it || h.endsWith(".$it") }) return true
+        val p = u.path ?: return false
+        return h.endsWith("youtube.com") && PATHS.any { p.contains(it) }
+    }
+
+    companion object {
+        val HOSTS = listOf("doubleclick.net", "googleadservices.com", "googlesyndication.com", "adservice.google.com")
+        val PATHS = listOf("/pagead/", "/api/stats/ads", "/ptracking", "/get_midroll_info")
     }
 }
