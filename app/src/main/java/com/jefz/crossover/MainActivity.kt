@@ -8,13 +8,20 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -44,20 +51,90 @@ class BgWebView(c: Context) : WebView(c) {
 class MainActivity : AppCompatActivity() {
     private lateinit var root: FrameLayout
     private lateinit var web: WebView
+    private lateinit var water: WaterView
     private var cv: View? = null
     private var cvCb: WebChromeClient.CustomViewCallback? = null
     private var docStart = false
+    private var waterOn = true          // halaman feed = animasi air jalan; halaman video = berhenti
+    private var curBright = -1f         // kecerahan hasil gestur (pecahan 0..1)
+    private var volAcc = 0f             // volume hasil gestur (pecahan 0..1)
+    private val am by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     private val js by lazy { assets.open("inject.js").bufferedReader().use { it.readText() } }
 
     private val closeRx = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) { finishAndRemoveTask() }
     }
 
+    // Volume media berubah (tombol fisik / dari app lain) -> kabari halaman J'EQ.
+    private val volObs = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) { pushVolume() }
+    }
+
+    /** Jembatan JS -> aplikasi. Hanya dipanggil dari inject.js (dan dicek host YouTube di sisi JS). */
+    inner class Bridge {
+        @JavascriptInterface
+        fun getVolume(): String =
+            "${am.getStreamVolume(AudioManager.STREAM_MUSIC)},${am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)}"
+
+        @JavascriptInterface
+        fun setVolume(step: Int) {
+            val mx = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, step.coerceIn(0, mx), 0) }
+        }
+
+        @JavascriptInterface
+        fun volumeStart() {
+            val mx = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            volAcc = am.getStreamVolume(AudioManager.STREAM_MUSIC) / mx.toFloat()
+        }
+
+        @JavascriptInterface
+        fun volumeBy(d: Double): Int {
+            val mx = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            volAcc = (volAcc + d.toFloat()).coerceIn(0f, 1f)
+            runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(volAcc * mx), 0) }
+            return Math.round(volAcc * 100)
+        }
+
+        @JavascriptInterface
+        fun brightnessBy(d: Double): Int {
+            if (curBright < 0f) {
+                val b = window.attributes.screenBrightness
+                curBright = if (b < 0f) 0.5f else b
+            }
+            curBright = (curBright + d.toFloat()).coerceIn(0.02f, 1f)
+            val v = curBright
+            runOnUiThread { val lp = window.attributes; lp.screenBrightness = v; window.attributes = lp }
+            return Math.round(v * 100)
+        }
+
+        /** "feed" = animasi latar air jalan; selain itu (watch/shorts/search) berhenti. */
+        @JavascriptInterface
+        fun page(kind: String) {
+            runOnUiThread { waterOn = kind == "feed"; applyWater() }
+        }
+    }
+
+    private fun applyWater() { if (waterOn && cv == null) water.resumeAnim() else water.pauseAnim() }
+
+    private fun pushVolume() {
+        if (!::web.isInitialized) return
+        val c = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val m = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        web.evaluateJavascript("window.__jcVol&&window.__jcVol($c,$m)", null)
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        root = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
+        window.statusBarColor = 0xFF04141F.toInt()
+        window.navigationBarColor = 0xFF04141F.toInt()
+
+        root = FrameLayout(this).apply { setBackgroundColor(0xFF04141F.toInt()) }
+        water = WaterView(this)
+        root.addView(water, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         web = BgWebView(this)
+        web.setBackgroundColor(Color.TRANSPARENT)   // latar air tembus lewat halaman YouTube
         root.addView(web, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         setContentView(root)
 
@@ -71,6 +148,7 @@ class MainActivity : AppCompatActivity() {
             // Buang penanda "wv" supaya login Google lebih mungkin diterima
             userAgentString = userAgentString.replace("; wv", "").replace(" Version/4.0", "")
         }
+        web.addJavascriptInterface(Bridge(), "JcNative")
         CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(web, true) }
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
@@ -107,6 +185,7 @@ class MainActivity : AppCompatActivity() {
                 web.visibility = View.GONE
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 bars(false)
+                applyWater()
             }
 
             override fun onHideCustomView() {
@@ -116,6 +195,7 @@ class MainActivity : AppCompatActivity() {
                 web.visibility = View.VISIBLE
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 bars(true)
+                applyWater()
             }
 
             override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
@@ -123,10 +203,11 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                when {
-                    cv != null -> web.webChromeClient?.onHideCustomView()
-                    web.canGoBack() -> web.goBack()
-                    else -> moveTaskToBack(true)
+                if (cv != null) { web.webChromeClient?.onHideCustomView(); return }
+                // Halaman J'EQ terbuka? tutup dulu; kalau tidak, mundur seperti biasa.
+                web.evaluateJavascript("(window.__jcBack&&window.__jcBack())||false") { r ->
+                    if (r == "true") return@evaluateJavascript
+                    if (web.canGoBack()) web.goBack() else moveTaskToBack(true)
                 }
             }
         })
@@ -149,11 +230,24 @@ class MainActivity : AppCompatActivity() {
     override fun onSaveInstanceState(o: Bundle) { super.onSaveInstanceState(o); web.saveState(o) }
 
     // Sengaja TIDAK memanggil web.onPause() agar audio tetap jalan saat layar mati / app di background.
-    override fun onResume() { super.onResume(); web.onResume() }
+    override fun onResume() {
+        super.onResume()
+        web.onResume()
+        runCatching { contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, volObs) }
+        pushVolume()
+        applyWater()
+    }
 
     // Saat keluar dari app / layar mati, pastikan WebView (JS timer + audio) tetap hidup.
-    override fun onPause() { super.onPause(); web.onResume(); web.resumeTimers() }
-    override fun onStop() { super.onStop(); web.onResume(); web.resumeTimers() }
+    override fun onPause() {
+        super.onPause(); web.onResume(); web.resumeTimers()
+        runCatching { contentResolver.unregisterContentObserver(volObs) }
+    }
+
+    override fun onStop() {
+        super.onStop(); web.onResume(); web.resumeTimers()
+        water.pauseAnim()   // layar mati / app di latar: berhenti menggambar
+    }
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(closeRx) }
