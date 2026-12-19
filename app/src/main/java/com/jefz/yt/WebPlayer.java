@@ -35,6 +35,7 @@ public final class WebPlayer extends SimpleBasePlayer {
     private float speed = 1f, reqSpeed = 1f;
     private int reqQ;
     private boolean fresh;
+    private long lastKick;
     private String vid = "";
     private final List<Integer> heights = new ArrayList<>();
     private PowerManager.WakeLock wl;
@@ -77,7 +78,10 @@ public final class WebPlayer extends SimpleBasePlayer {
                 fresh = false; speed = reqSpeed;
                 Web.js("jz.q(" + reqQ + ")"); Web.js("jz.rate(" + reqSpeed + ")"); if (want) Web.js("jz.play()");
             } else speed = (float) j.optDouble("r", 1);
-            if (p) want = true; else if (!s && !e) want = false;
+            // Jangan percaya "pause" dari halaman: YouTube sering menjeda sendiri. Hanya perintah native yang mengubah `want`.
+            if (want && !p && !s && !e && !fresh && System.currentTimeMillis() - lastKick > 1200) {
+                lastKick = System.currentTimeMillis(); Web.js("jz.play()");
+            }
             st = e ? Player.STATE_ENDED : (s || dur == C.TIME_UNSET) ? Player.STATE_BUFFERING : Player.STATE_READY;
             JSONArray q = j.optJSONArray("q");
             heights.clear();
