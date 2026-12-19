@@ -667,6 +667,7 @@
   };
   window.__jcCloseJeq = function () { if (jeqOpen) showJeq(false); };
   var mbgEl = null;
+  window.__jcBack2 = function (on) { document.documentElement.classList.toggle('jc-bb', !!on); };
   window.__jcMini = function (on) { if (mbgEl) mbgEl.classList.toggle('on', !!on); document.documentElement.style.setProperty('--jc-mini', on ? '70px' : '0px'); };
 
   // Sembunyi saat scroll ke bawah, muncul saat scroll ke atas (seperti JefzYT)
@@ -1155,11 +1156,14 @@
     'html.jc-watch ytm-mobile-topbar-renderer,html.jc-watch header.mobile-topbar-header,html.jc-watch ytm-pivot-bar-renderer,html.jc-watch .pivot-bar-renderer{display:none!important}',
     'html.jc-lib body::before{content:"";display:block;height:44px}',
     '.jc-card{display:block!important;width:calc(100% - 20px)!important;background:rgba(255,255,255,.07)!important;border:1px solid rgba(255,255,255,.3)!important;border-radius:22px!important;margin:6px 10px 12px!important;padding:8px!important;overflow:hidden!important;box-sizing:border-box!important;width:auto!important;max-width:none!important}.jc-card img{border-radius:16px}',
+    '.jc-grid>.jc-card{padding:0 0 8px!important}.jc-grid>.jc-card img{border-radius:0!important}.jc-grid>.jc-card>*:not(:first-child){padding:0 10px}',
+    '.jc-card ytm-menu,.jc-card ytm-menu *,.jc-card .media-item-menu,.jc-card .media-item-menu *{background-color:transparent!important}.jc-card ytm-menu button,.jc-card .media-item-menu button{background:rgba(255,255,255,.12)!important;border:1px solid rgba(255,255,255,.33)!important;border-radius:50%!important}',
     '.jc-card.jc-cs{width:auto!important;margin:0 6px 0 0!important;flex:none!important}.jc-grid>.jc-card{width:auto!important;margin:0!important}',
     '.jc-mix{margin-top:18px!important;box-shadow:0 -7px 0 -2px rgba(255,255,255,.16),0 -13px 0 -4px rgba(255,255,255,.08)!important;border-color:rgba(255,255,255,.45)!important}',
     '.jc-grid>* img,.jc-grid>* ytm-thumbnail-cover,.jc-grid>* div,.jc-grid>* a{max-width:100%!important}.jc-grid>* img{width:100%!important;height:auto!important}',
     'html.jc-srch body,html.jc-srch ytm-app,html.jc-srch ytm-search,html.jc-srch ytm-search *,html.jc-srch ytm-search-box,html.jc-srch ytm-search-suggestions{background-color:transparent!important}',
     'html.jc-srch .jc-sbub,html.jc-srch .jc-sbub *{color:#fff!important}html.jc-srch .jc-sbub{background-color:rgba(255,255,255,.08)!important;border-bottom:0!important}',
+    'html.jc-bb body{filter:blur(18px) brightness(.5);transition:filter .2s}',
     '.jc-gone{display:none!important}',
     'html.jc-watch ytm-slim-video-metadata-section-renderer ytm-menu,html.jc-watch .slim-video-metadata-header ytm-menu{display:none!important}',
     'html.jc-ghost ytm-bottom-sheet-renderer,html.jc-ghost .bottom-sheet-renderer{opacity:0!important;pointer-events:none!important}',
@@ -1431,6 +1435,20 @@
       }
     }
   }
+  // item Koleksi: hanya thumbnail (presisi selebar card) + nama; teks lain disembunyikan
+  function tidyPl(it) {
+    var im = it.querySelector('img'), p, first = true, ls = it.querySelectorAll('*'), i, e, t;
+    if (im) {
+      im.style.setProperty('width', '100%', 'important'); im.style.setProperty('height', 'auto', 'important');
+      for (p = im.parentElement; p && p !== it; p = p.parentElement) { p.style.setProperty('width', '100%', 'important'); p.style.setProperty('max-width', '100%', 'important'); p.style.setProperty('margin', '0', 'important'); }
+    }
+    for (i = 0; i < ls.length; i++) {
+      e = ls[i]; if (e.children.length || e.closest('button')) continue;
+      t = (e.textContent || '').trim(); if (!t) continue;
+      if (first) { first = false; continue; }
+      e.classList.add('jc-gone');
+    }
+  }
   function gridify2() {
     var as = document.querySelectorAll('ytm-app a[href*="list="]'), n = Math.min(as.length, 100);
     for (var i = 0; i < n; i++) {
@@ -1442,7 +1460,7 @@
         par = el.parentElement;
         if (par.tagName === 'YTM-APP' || par.tagName === 'BODY') break;
         sib = 0; for (k = 0; k < par.children.length; k++) if (par.children[k].tagName === el.tagName) sib++;
-        if (sib >= 3 && sib >= par.children.length * 0.8) { par.classList.add('jc-grid'); for (k = 0; k < par.children.length; k++) par.children[k].classList.add('jc-card'); break; }
+        if (sib >= 3 && sib >= par.children.length * 0.8) { par.classList.add('jc-grid'); for (k = 0; k < par.children.length; k++) { par.children[k].classList.add('jc-card'); tidyPl(par.children[k]); } break; }
         el = par;
       }
     }

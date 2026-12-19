@@ -228,7 +228,7 @@ class MainActivity : AppCompatActivity() {
         fun dragStart() { runOnUiThread { if (owner === player && !playerMini) tabs[cur]?.visibility = View.VISIBLE } }
 
         @JavascriptInterface
-        fun dragCancel() { runOnUiThread { if (owner === player && !playerMini) { tabs[cur]?.visibility = View.INVISIBLE; bgView.aA = 1f } } }
+        fun dragCancel() { runOnUiThread { if (owner === player && !playerMini) { tabs[cur]?.visibility = View.VISIBLE; backBlur(true); bgView.aA = 1f } } }
 
         /** Geser horizontal antar tab: halaman mengikuti jari. */
         @JavascriptInterface
@@ -417,6 +417,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Beri tahu halaman tab: mini player tampil (ruang ekstra di dasar daftar). */
+    /** Halaman di belakang pemutar di-blur LIVE (CSS filter) selama halaman video terbuka. */
+    private fun backBlur(on: Boolean) {
+        tabs[cur]?.evaluateJavascript("window.__jcBack2&&window.__jcBack2(${if (on) 1 else 0})", null)
+    }
+
     private fun pushMiniFlag(show: Boolean) {
         for (i in intArrayOf(0, 1, 2, 4)) tabs[i]?.evaluateJavascript("window.__jcMini&&window.__jcMini(${if (show) 1 else 0})", null)
     }
@@ -546,7 +551,7 @@ class MainActivity : AppCompatActivity() {
         val p = spare?.also { spare = null; reused = true } ?: makeWeb(-1)
         root.addView(p, root.indexOfChild(miniBar), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { bottomMargin = imeB })
         player = p; playerMini = false
-        tabs[cur]?.visibility = View.INVISIBLE
+        tabs[cur]?.visibility = View.VISIBLE; backBlur(true)
         bgView.aA = 1f
         if (snap != null) bgView.set(snap)
         updateMiniUi()
@@ -667,7 +672,7 @@ class MainActivity : AppCompatActivity() {
         dim.visibility = View.GONE
         bgView.aA = 1f; bgView.set(null)
         if (restore) {
-            tabs[cur]?.let { it.visibility = View.VISIBLE; it.evaluateJavascript(SHOW_JS, null) }
+            backBlur(false); tabs[cur]?.let { it.visibility = View.VISIBLE; it.evaluateJavascript(SHOW_JS, null) }
         }
         updateMiniUi()
     }
@@ -868,7 +873,7 @@ class MainActivity : AppCompatActivity() {
         playerMini = true
         p.inert = true
         p.alpha = 1f
-        tabs[cur]?.let { it.visibility = View.VISIBLE; it.evaluateJavascript(SHOW_JS, null) }
+        backBlur(false); tabs[cur]?.let { it.visibility = View.VISIBLE; it.evaluateJavascript(SHOW_JS, null) }
         bgView.aA = 1f; bgView.set(null)
         updateMiniUi()
         miniBar.alpha = 0f; miniBg.alpha = 0f
@@ -946,7 +951,7 @@ class MainActivity : AppCompatActivity() {
             start()
         }
         val snap = snapshotBlur()
-        tabs[cur]?.visibility = View.INVISIBLE
+        tabs[cur]?.visibility = View.VISIBLE; backBlur(true)
         bgView.aA = 1f
         if (snap != null) bgView.set(snap)
         p.evaluateJavascript(SHOW_JS, null)
