@@ -66,6 +66,7 @@ public final class Web {
             "fetch(u,{method:b?'POST':'GET',credentials:'include',headers:hd,body:b||undefined})" +
             ".then(function(r){return r.text().then(function(t){JZ.done(id,r.status,t)})})" +
             ".catch(function(e){JZ.done(id,0,String(e))})};" +
+            "window.jzG=function(id,u){fetch(u,{credentials:'include'}).then(function(r){return r.text().then(function(t){JZ.done(id,r.status,t)})}).catch(function(e){JZ.done(id,0,String(e))})};" +
             "var m=document.cookie.match(/SAPISID=([^;]+)/);" +
             "if(!m||!window.crypto||!crypto.subtle)return go(null);var t=Math.floor(Date.now()/1000);" +
             "crypto.subtle.digest('SHA-1',new TextEncoder().encode(t+' '+m[1]+' '+location.origin)).then(function(x){" +
@@ -105,7 +106,12 @@ public final class Web {
     }
 
     /** Fetch dari dalam halaman youtube.com. body == null: GET. Dipanggil dari thread latar. */
-    static String fetch(String url, String body) throws Exception {
+    static String fetch(String url, String body) throws Exception { return fetch(url, body, false); }
+
+    /** GET polos (tanpa header khusus, tanpa preflight CORS) dari dalam halaman youtube.com, memakai cookie sesi. */
+    static String fetchPlain(String url) throws Exception { return fetch(url, null, true); }
+
+    static String fetch(String url, String body, boolean plain) throws Exception {
         long end = System.currentTimeMillis() + 15000;
         while (!ready && System.currentTimeMillis() < end) Thread.sleep(50);
         if (!ready) throw new IOException("WebView belum siap");
@@ -113,12 +119,49 @@ public final class Web {
         CountDownLatch l = new CountDownLatch(1);
         String[] r = new String[2];
         pend.put(id, new Object[]{l, r});
-        final String js = "window.jzF&&jzF(" + id + "," + JSONObject.quote(url) + "," + (body == null ? "null" : JSONObject.quote(body)) + ")";
+        final String js = plain ? "window.jzG&&jzG(" + id + "," + JSONObject.quote(url) + ")"
+                : "window.jzF&&jzF(" + id + "," + JSONObject.quote(url) + "," + (body == null ? "null" : JSONObject.quote(body)) + ")";
         ui.post(() -> data.evaluateJavascript(js, null));
         if (!l.await(25, TimeUnit.SECONDS)) { pend.remove(id); throw new IOException("Timeout"); }
         int st = Integer.parseInt(r[0]);
         if (st < 200 || st >= 300) throw new IOException("HTTP " + st + (st == 0 ? " " + r[1] : ""));
         return r[1];
+    }
+
+    private static WebView hv;
+
+    /** Muat halaman youtube.com di WebView tersembunyi (sesi login) dan ambil ytInitialData: persis isi yang ditampilkan YouTube untuk akun. */
+    @SuppressLint("SetJavaScriptEnabled")
+    static String pageData(String url, long timeoutMs) throws Exception {
+        final CountDownLatch l = new CountDownLatch(1);
+        final String[] res = new String[1];
+        ui.post(() -> {
+            try { if (hv != null) hv.destroy(); } catch (Throwable ignored) { }
+            hv = new WebView(app);
+            WebSettings s = hv.getSettings();
+            s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setBlockNetworkImage(true);
+            s.setUserAgentString(DESK);
+            CookieManager.getInstance().setAcceptCookie(true);
+            final int[] tries = {0};
+            final Runnable[] poll = new Runnable[1];
+            poll[0] = () -> {
+                if (hv == null || l.getCount() == 0) return;
+                hv.evaluateJavascript("(function(){return window.ytInitialData?JSON.stringify(window.ytInitialData):''})()", r -> {
+                    String t = "";
+                    try { Object o = new org.json.JSONTokener(r == null ? "\"\"" : r).nextValue(); t = o instanceof String ? (String) o : ""; } catch (Throwable ignored) { }
+                    if (t.length() > 200) { res[0] = t; l.countDown(); }
+                    else if (tries[0]++ < 40) ui.postDelayed(poll[0], 400);
+                });
+            };
+            hv.setWebViewClient(new WebViewClient() {
+                @Override public void onPageFinished(WebView v, String u) { ui.post(poll[0]); }
+            });
+            hv.loadUrl(url);
+        });
+        boolean ok = l.await(timeoutMs, TimeUnit.MILLISECONDS);
+        ui.post(() -> { try { if (hv != null) { hv.stopLoading(); hv.destroy(); } } catch (Throwable ignored) { } hv = null; });
+        if (!ok || res[0] == null) throw new IOException("Halaman belum termuat");
+        return res[0];
     }
 
     static String post(String endpoint, String body) throws Exception {

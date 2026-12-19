@@ -147,16 +147,17 @@ public class SearchActivity extends Activity {
         pending = () -> new Thread(() -> {
             final List<String> acct = new ArrayList<>(), pub = new ArrayList<>();
             final Set<String> hh = new HashSet<>();
-            try {   // lewat WebView: riwayat + saran akun (kotak kosong = riwayat akun)
-                for (String[] x : Auth.suggest(this, s)) { acct.add(x[0]); if (x[1].equals("1")) hh.add(x[0]); }
-            } catch (Throwable e1) {
-                if (!s.isEmpty()) try { acct.addAll(Auth.accountSuggest(this, s)); } catch (Throwable ignored) { }
-            }
+            final StringBuilder err = new StringBuilder();
+            // 1) WebView (GET polos, sesi login)  2) OkHttp + cookie akun  3) InnerTube lewat WebView
+            try { acct.addAll(Auth.accountSuggest(this, s)); } catch (Throwable e) { err.append("WebView: ").append(e.getMessage()); }
+            if (acct.isEmpty()) try { acct.addAll(Auth.accountSuggestOk(this, s)); } catch (Throwable e) { err.append(" | OkHttp: ").append(e.getMessage()); }
+            if (acct.isEmpty()) try { for (String[] x : Auth.suggest(this, s)) { acct.add(x[0]); if (x[1].equals("1")) hh.add(x[0]); } } catch (Throwable e) { err.append(" | InnerTube: ").append(e.getMessage()); }
             runOnUiThread(() -> {
                 if (!q.getText().toString().trim().equals(s)) return;
                 acctHist = hh;
                 applySuggest(acct, local, pub, s.isEmpty());
-                note.setVisibility(View.GONE);
+                if (acct.isEmpty() && err.length() > 0) { note.setText("Riwayat akun gagal dimuat — " + err); note.setVisibility(View.VISIBLE); }
+                else note.setVisibility(View.GONE);
             });
         }).start();
         h.postDelayed(pending, s.isEmpty() ? 0 : 120);

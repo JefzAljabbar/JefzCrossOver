@@ -143,6 +143,7 @@ public class MainActivity extends Activity {
         wasLoggedIn = Auth.loggedIn(this);
         loadHome();
         prefetchAll();
+        ShortsActivity.prefetch(this);
     }
 
     // ---------------- header ----------------
@@ -299,6 +300,7 @@ public class MainActivity extends Activity {
             homeEp = "browse";
             Auth.Page p = null;
             Throwable last = null;
+            try { Auth.Page hp = Auth.homeFromPage(this); if (!hp.items.isEmpty()) return hp; } catch (Throwable e) { last = e; }   // persis isi beranda akun di WebView
             for (int i = 0; i < 5; i++) {
                 try { p = Auth.browse(this, "FEwhat_to_watch"); last = null; } catch (Throwable e) { p = null; last = e; }
                 if (p != null && !p.items.isEmpty()) return p;
@@ -1056,6 +1058,7 @@ public class MainActivity extends Activity {
         Blur.enabled = AppPrefs.on(this, "blur");
         refreshMini();
         publishMini();
+        ShortsActivity.prefetch(this);
         stack.removeCallbacks(refresher); stack.postDelayed(refresher, 400);
     }
 

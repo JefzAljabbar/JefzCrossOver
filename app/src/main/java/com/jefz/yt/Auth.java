@@ -300,6 +300,54 @@ public final class Auth {
         } catch (Throwable ignored) { }
     }
 
+    /** Beranda akun persis seperti yang ditampilkan YouTube: ytInitialData dari halaman www.youtube.com di WebView (sesi login). */
+    public static Page homeFromPage(Context c) throws Exception {
+        syncCookies(c);
+        String s = Web.pageData("https://www.youtube.com/", 14000);
+        List<Video> out = new ArrayList<>();
+        String[] st = new String[5];
+        walk(new JSONObject(s), out, new HashSet<>(), st);
+        return new Page(out, st[0], st[1], st[2], st[3]);
+    }
+
+    /** Cadangan: saran akun lewat OkHttp dengan cookie + SAPISIDHASH (cara lama yang terbukti jalan). */
+    public static List<String> accountSuggestOk(Context c, String q) throws Exception {
+        String ck = cookie(c);
+        String[] variants = {
+            "https://suggestqueries-clients6.youtube.com/complete/search?client=youtube&hl=id&gl=ID&gs_rn=64&gs_ri=youtube&ds=yt&cp=0&gs_id=3&xhr=t&xssi=t&q=",
+            "https://suggestqueries-clients6.youtube.com/complete/search?client=youtube&hl=id&gl=ID&gs_ri=youtube&ds=yt&q=",
+            "https://clients1.google.com/complete/search?client=youtube&hl=id&gl=ID&gs_ri=youtube&ds=yt&q="
+        };
+        String body = null, lastErr = "";
+        for (String base : variants) {
+            okhttp3.Request.Builder rb = new okhttp3.Request.Builder().url(base + java.net.URLEncoder.encode(q, "UTF-8"))
+                    .header("User-Agent", Net.UA).header("Origin", "https://www.youtube.com").header("Referer", "https://www.youtube.com/")
+                    .header("Cookie", ck).header("Authorization", sapisidHash(ck))
+                    .header("X-Origin", "https://www.youtube.com").header("X-Goog-AuthUser", "0");
+            try (okhttp3.Response res = Net.CLIENT.newCall(rb.build()).execute()) {
+                if (!res.isSuccessful()) { lastErr = "HTTP " + res.code(); continue; }
+                body = res.body().string();
+                break;
+            } catch (IOException e) { lastErr = String.valueOf(e.getMessage()); }
+        }
+        if (body == null) throw new IOException(lastErr);
+        return parseSuggest(body);
+    }
+
+    static List<String> parseSuggest(String body) throws Exception {
+        int a = body.indexOf('['), b = body.lastIndexOf(']');
+        if (a < 0 || b <= a) throw new IOException("format tak dikenal");
+        JSONArray items = new JSONArray(body.substring(a, b + 1)).optJSONArray(1);
+        List<String> out = new ArrayList<>();
+        if (items != null) for (int i = 0; i < items.length(); i++) {
+            Object x = items.opt(i);
+            String t = x instanceof JSONArray ? ((JSONArray) x).optString(0) : String.valueOf(x);
+            t = t.replaceAll("<[^>]+>", "").trim();
+            if (!t.isEmpty()) out.add(t);
+        }
+        return out;
+    }
+
     /** Saran + riwayat pencarian akun lewat WebView (InnerTube, same-origin). q kosong = riwayat pencarian akun. {teks, "1" bila dari riwayat}. */
     public static List<String[]> suggest(Context c, String q) throws Exception {
         String s = raw(c, "search/get_search_suggestions", new JSONObject().put("input", q), false);
@@ -334,7 +382,7 @@ public final class Auth {
         };
         String body = null, lastErr = "";
         for (String base : variants) {
-            try { body = Web.fetch(base + java.net.URLEncoder.encode(q, "UTF-8"), null); break; }
+            try { body = Web.fetchPlain(base + java.net.URLEncoder.encode(q, "UTF-8")); break; }
             catch (IOException e) { lastErr = String.valueOf(e.getMessage()); }
         }
         if (body == null) {   // cadangan (CORS bisa menolak): saran publik lewat OkHttp

@@ -99,50 +99,77 @@ public class ShortsActivity extends Activity {
         player.load(v.id, 0, Streams.quality(this), 1f);
     }
 
+    // ---- data Shorts dimuat lebih dulu (saat aplikasi dibuka) supaya Shorts langsung tampil ----
+    private static List<Video> pre; private static String preTok; private static long preAt; private static boolean preBusy;
+
+    static void prefetch(final android.content.Context c) {
+        if (!Auth.loggedIn(c) || preBusy) return;
+        if (pre != null && System.currentTimeMillis() - preAt < 600_000) return;
+        preBusy = true;
+        new Thread(() -> {
+            try {
+                Object[] r = feedPage(c, null, new HashSet<>());
+                @SuppressWarnings("unchecked") List<Video> l = (List<Video>) r[0];
+                if (!l.isEmpty()) { pre = l; preTok = (String) r[1]; preAt = System.currentTimeMillis(); }
+            } catch (Throwable ignored) { }
+            preBusy = false;
+        }).start();
+    }
+
+    /** Satu halaman Shorts: {List<Video>, tokenBerikutnya}. Login = feed akun, tamu = pencarian umum. */
+    private static Object[] feedPage(android.content.Context c, String token, Set<String> seen) throws Exception {
+        final List<Video> add = new ArrayList<>();
+        String nt;
+        if (!Auth.loggedIn(c)) {
+            Auth.Page p = token == null ? Auth.page(c, "search", new JSONObject().put("query", "#shorts"))
+                    : Auth.page(c, "search", new JSONObject().put("continuation", token));
+            for (Video v : p.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
+            if (add.isEmpty()) for (Video v : p.items) if (v.type.equals("v") && seen.add(v.id)) add.add(v);
+            nt = p.next;
+        } else if (token == null) {
+            nt = null;
+            for (String id : new String[]{"FEshorts", "FEwhat_to_watch"}) {
+                Auth.Page p = null;
+                try { p = Auth.browse(c, id); } catch (Throwable ignored) { }
+                if (p == null) continue;
+                for (Video v : p.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
+                nt = p.next;
+                for (int n = 0; n < 4 && add.isEmpty() && nt != null; n++) {
+                    Auth.Page q = Auth.page(c, "browse", new JSONObject().put("continuation", nt));
+                    for (Video v : q.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
+                    nt = q.next;
+                }
+                if (!add.isEmpty()) break;
+            }
+            if (add.isEmpty()) throw new java.io.IOException("Shorts akun belum termuat, coba lagi");
+        } else {
+            Auth.Page p = Auth.page(c, "browse", new JSONObject().put("continuation", token));
+            for (Video v : p.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
+            nt = p.next;
+            for (int n = 0; n < 4 && add.isEmpty() && nt != null; n++) {
+                Auth.Page q = Auth.page(c, "browse", new JSONObject().put("continuation", nt));
+                for (Video v : q.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
+                nt = q.next;
+            }
+        }
+        return new Object[]{add, nt};
+    }
+
     private void more() {
         if (loading || (cur >= 0 && token == null)) return;
+        if (cur < 0 && token == null && pre != null && !pre.isEmpty()) {   // sudah dimuat lebih dulu: langsung tampil
+            List<Video> p = pre; String pt = preTok; pre = null; preTok = null;
+            for (Video v : p) if (seen.add(v.id)) list.add(v);
+            token = pt;
+            if (!list.isEmpty()) show(0);
+            return;
+        }
         loading = true;
         new Thread(() -> {
             try {
-                final boolean acct = Auth.loggedIn(this);
-                final List<Video> add = new ArrayList<>();
-                String nt;
-                if (!acct) {   // tamu: pencarian umum
-                    Auth.Page p = token == null ? Auth.page(this, "search", new JSONObject().put("query", "#shorts"))
-                            : Auth.page(this, "search", new JSONObject().put("continuation", token));
-                    for (Video v : p.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
-                    if (add.isEmpty()) for (Video v : p.items) if (v.type.equals("v") && seen.add(v.id)) add.add(v);
-                    nt = p.next;
-                } else {   // login: Shorts dari feed akun (rekomendasi personal), bukan pencarian umum
-                    String tk = token;
-                    if (tk == null) {   // halaman Shorts akun, lalu beranda akun (rak Shorts personal)
-                        for (String id : new String[]{"FEshorts", "FEwhat_to_watch"}) {
-                            Auth.Page p = null;
-                            try { p = Auth.browse(this, id); } catch (Throwable ignored) { }
-                            if (p == null) continue;
-                            for (Video v : p.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
-                            tk = p.next;
-                            for (int n = 0; n < 4 && add.isEmpty() && tk != null; n++) {   // rak Shorts bisa ada di halaman lanjutan
-                                Auth.Page q = Auth.page(this, "browse", new JSONObject().put("continuation", tk));
-                                for (Video v : q.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
-                                tk = q.next;
-                            }
-                            if (!add.isEmpty()) break;
-                        }
-                        if (add.isEmpty()) throw new java.io.IOException("Shorts akun belum termuat, coba lagi");
-                        nt = tk;
-                    } else {
-                        Auth.Page p = Auth.page(this, "browse", new JSONObject().put("continuation", tk));
-                        for (Video v : p.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
-                        nt = p.next;
-                        for (int n = 0; n < 4 && add.isEmpty() && nt != null; n++) {
-                            Auth.Page q = Auth.page(this, "browse", new JSONObject().put("continuation", nt));
-                            for (Video v : q.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
-                            nt = q.next;
-                        }
-                    }
-                }
-                final String ntf = nt;
+                Object[] r = feedPage(this, token, seen);
+                @SuppressWarnings("unchecked") final List<Video> add = (List<Video>) r[0];
+                final String ntf = (String) r[1];
                 runOnUiThread(() -> {
                     token = ntf; list.addAll(add); loading = false;
                     if (cur < 0 && !list.isEmpty()) show(0);
@@ -152,6 +179,7 @@ public class ShortsActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        prefetch(getApplicationContext());   // siapkan daftar untuk pembukaan berikutnya
         player.removeListener(loop);
         super.onDestroy();
     }
