@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">JefzCrossOver</string>
-    <string name="notif_channel">Pemutaran latar belakang</string>
-    <string name="notif_title">JefzCrossOver</string>
-    <string name="notif_text">Crossover aktif — audio tetap jalan saat layar mati</string>
-    <string name="notif_stop">Tutup</string>
-</resources>
