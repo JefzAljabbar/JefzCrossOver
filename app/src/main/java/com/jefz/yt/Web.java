@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.*;
@@ -192,6 +193,7 @@ public final class Web {
     /** WebView yang tidak ikut "disembunyikan" saat app ke latar, supaya YouTube tidak berhenti. */
     public static final class HostView extends WebView {
         HostView(Context c) { super(c); }
+        @Override public boolean dispatchTouchEvent(MotionEvent e) { return false; }   // jangan telan sentuhan: gestur/klik induk (pemutar, mini) yang menangani
         @Override protected void onWindowVisibilityChanged(int v) { if (v != View.GONE) super.onWindowVisibilityChanged(View.VISIBLE); }
     }
 

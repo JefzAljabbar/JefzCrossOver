@@ -18,8 +18,9 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 public class MainActivity extends Activity {
     private static final String[] CHIPS = {"All", "Music", "Mix", "Gaming", "News", "Live", "Podcasts", "Comedy", "Sports", "Learning"};
-    private static final int[] TAB_ICONS = {R.drawable.ic_home, R.drawable.ic_shorts, R.drawable.ic_you, R.drawable.ic_subs};
-    private static final String[] TAB_NAMES = {"Home", "Shorts", "You", "Subscriptions"};
+    private static final int[] TAB_ICONS = {R.drawable.ic_home, R.drawable.ic_shorts, R.drawable.ic_you, R.drawable.ic_subs, R.drawable.ic_eq};
+    private static final int[] ORDER = {0, 1, 2, 4, 3};   // urutan visual: Home, Shorts, You, J'EQ, Subscriptions
+    private static final String[] TAB_NAMES = {"Home", "Shorts", "You", "Subscriptions", "J'EQ"};
 
     private FeedList home, subs;
     private SwipeRefreshLayout sr;
@@ -32,7 +33,7 @@ public class MainActivity extends Activity {
     private ImageView subsAll, bgSubs;
     private FrameLayout shortsPeek;
     private View expDim;
-    private PlayerView expPv;
+    private FrameLayout expPv;
     private boolean expOn;
     private float expMx, expMy, expMw;
     private int swipeNb = -1;
@@ -46,11 +47,11 @@ public class MainActivity extends Activity {
     private float swX, swY;
     private boolean swipeOk;
     private ImageView amb1, amb2, miniPlay;
-    private PlayerView miniPv;
+    private FrameLayout miniPv;
     private TextView miniTitle;
     private final TextView[] chipViews = new TextView[CHIPS.length];
-    private final LinearLayout[] tabs = new LinearLayout[4];
-    private LinearLayout eqTab;
+    private final LinearLayout[] tabs = new LinearLayout[5];
+    private EqPanel eqPage;
     private float d;
     private int statusH, navInset, tab = 0, chip = 0, lastFirst, lastTop;
     private boolean navShown = true, wasLoggedIn, subsLoaded, resumed;
@@ -107,6 +108,10 @@ public class MainActivity extends Activity {
         you.addView(youBox);
         you.setVisibility(View.GONE);
         stack.addView(you, new FrameLayout.LayoutParams(-1, -1));
+
+        eqPage = new EqPanel(this);
+        eqPage.setVisibility(View.GONE);
+        stack.addView(eqPage, new FrameLayout.LayoutParams(-1, -1));
 
         stack.addView(home.pb, home.pbParams(d));
 
@@ -312,7 +317,8 @@ public class MainActivity extends Activity {
         mini.setBackground(mg);
         mini.setPadding(dp(6), dp(6), dp(6), dp(6));
         mini.setVisibility(View.GONE);
-        miniPv = (PlayerView) getLayoutInflater().inflate(R.layout.player_texture, null);
+        miniPv = new FrameLayout(this);   // WebView pemutar dipasang di sini: mini menampilkan video
+        miniPv.setBackgroundColor(0xFF000000);
         mini.addView(miniPv, new LinearLayout.LayoutParams(dp(96), dp(54)));
         miniTitle = new TextView(this);
         miniTitle.setTextColor(JTheme.text()); miniTitle.setTextSize(13); miniTitle.setMaxLines(2);
@@ -380,7 +386,8 @@ public class MainActivity extends Activity {
         expDim = new View(this);
         expDim.setBackgroundColor(JTheme.bg());
         expand.addView(expDim, new FrameLayout.LayoutParams(-1, -1));
-        expPv = (PlayerView) getLayoutInflater().inflate(R.layout.player_texture, null);
+        expPv = new FrameLayout(this);
+        expPv.setBackgroundColor(0xFF000000);
         expand.addView(expPv, new FrameLayout.LayoutParams(-2, -2));
         stack.addView(expand, new FrameLayout.LayoutParams(-1, -1));
     }
@@ -396,7 +403,7 @@ public class MainActivity extends Activity {
         lp.width = w; lp.height = w * 9 / 16; expPv.setLayoutParams(lp);
         expPv.setPivotX(0f); expPv.setPivotY(0f);
         expand.setVisibility(View.VISIBLE); expOn = true;
-        expPv.setPlayer(PlayerHolder.player); miniPv.setPlayer(null);
+        Web.attach(expPv);
         mini.setVisibility(View.INVISIBLE); bgMini.setVisibility(View.INVISIBLE);
         applyExpand(0f);
     }
@@ -431,7 +438,6 @@ public class MainActivity extends Activity {
         if (!expOn) return;
         expOn = false;
         expand.setVisibility(View.GONE);
-        expPv.setPlayer(null);
         mini.setVisibility(View.VISIBLE); bgMini.setVisibility(View.VISIBLE);
         refreshMini();
     }
@@ -477,9 +483,9 @@ public class MainActivity extends Activity {
         if (show) {
             miniTitle.setText(PlayerHolder.title);
             miniPlay.setImageResource(PlayerHolder.player.getPlayWhenReady() ? R.drawable.ic_pause : R.drawable.ic_play);
-            // hanya saat Main tampil di depan; kalau tidak (mis. endExpand saat PlayerActivity sudah terbuka), jangan rebut layar video dari pemutar utama
-            if (resumed) miniPv.setPlayer(PlayerHolder.player); else miniPv.setPlayer(null);
-        } else miniPv.setPlayer(null);
+            // hanya saat Main tampil di depan; kalau tidak, jangan rebut WebView dari pemutar utama
+            if (resumed && !expOn) Web.attach(miniPv);
+        } else if (resumed && !expOn) Web.park(stack);
         layoutBars();
     }
 
@@ -488,22 +494,20 @@ public class MainActivity extends Activity {
         nav = new LinearLayout(this);
         nav.setPadding(dp(8), dp(4), dp(8), dp(4));
         for (int slot = 0; slot < 5; slot++) {
-            final boolean eq = slot == 3;   // urutan: Home, Shorts, You, J'EQ, Subscriptions
-            final int i = slot < 3 ? slot : slot - 1;
+            final int i = ORDER[slot];
             final int idx = i;
             LinearLayout t = new LinearLayout(this);
             t.setOrientation(LinearLayout.VERTICAL);
             t.setGravity(Gravity.CENTER);
             ImageView ic = new ImageView(this);
-            ic.setImageResource(eq ? R.drawable.ic_eq : TAB_ICONS[i]);
+            ic.setImageResource(TAB_ICONS[i]);
             t.addView(ic, new LinearLayout.LayoutParams(dp(22), dp(22)));
             TextView tx = new TextView(this);
-            tx.setText(eq ? "J'EQ" : TAB_NAMES[i]); tx.setTextColor(JTheme.text()); tx.setTextSize(10);
+            tx.setText(TAB_NAMES[i]); tx.setTextColor(JTheme.text()); tx.setTextSize(10);
             tx.setGravity(Gravity.CENTER); tx.setSingleLine(true);
             tx.setPadding(0, dp(2), 0, 0);
             t.addView(tx, new LinearLayout.LayoutParams(-1, -2));
             t.setOnClickListener(v -> {
-                if (eq) { startActivity(new Intent(this, EqActivity.class)); return; }
                 if (idx == 1) { openShorts(); return; }
                 if (idx == tab && idx == 0) { home.lv.smoothScrollToPosition(0); setNav(true); return; }
                 selectTab(idx);
@@ -511,8 +515,7 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1f);
             lp.setMargins(dp(3), 0, dp(3), 0);
             nav.addView(t, lp);
-            if (eq) { eqTab = t; t.setBackground(new Blur.Glass(t, navSrc, 22 * d, 0x55000000, 0x55FFFFFF, d)); }
-            else tabs[i] = t;
+            tabs[i] = t;
         }
         stack.addView(nav, new FrameLayout.LayoutParams(-1, dp(58), Gravity.BOTTOM));
         styleTabs();
@@ -520,16 +523,15 @@ public class MainActivity extends Activity {
 
     /** Gelembung kaca; tab aktif lebih terang. */
     private void styleTabs() {
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 5; i++) {
             tabs[i].setBackground(new Blur.Glass(tabs[i], navSrc, 22 * d, i == tab ? 0x66FFFFFF : 0x55000000, i == tab ? 0xAAFFFFFF : 0x55FFFFFF, d));
             tabs[i].setAlpha(1f);
         }
-        if (eqTab != null) eqTab.setBackground(new Blur.Glass(eqTab, navSrc, 22 * d, 0x55000000, 0x55FFFFFF, d));
     }
 
     private void selectTab(int i) { selectTab(i, true); }
 
-    private View contentView(int t) { return t == 0 ? sr : (t == 2 ? you : (Auth.loggedIn(this) ? subsPage : needLogin)); }
+    private View contentView(int t) { return t == 0 ? sr : (t == 2 ? you : (t == 4 ? eqPage : (Auth.loggedIn(this) ? subsPage : needLogin))); }
 
     private void selectTab(final int i, boolean animate) {
         final int old = tab;
@@ -540,6 +542,8 @@ public class MainActivity extends Activity {
         subsPage.setVisibility(i == 3 && in ? View.VISIBLE : View.GONE);
         needLogin.setVisibility(i == 3 && !in ? View.VISIBLE : View.GONE);
         you.setVisibility(i == 2 ? View.VISIBLE : View.GONE);
+        eqPage.setVisibility(i == 4 ? View.VISIBLE : View.GONE);
+        if (i == 4) eqPage.refresh();
         header.setVisibility(i == 0 ? View.VISIBLE : View.GONE);
         bgHeader.setVisibility(i == 0 ? View.VISIBLE : View.GONE);
         if (i == 3 && in && !subsLoaded) loadSubs();
@@ -585,6 +589,7 @@ public class MainActivity extends Activity {
         bsp.height = statusH + dp(100); bgSubs.setLayoutParams(bsp);
         publishMini();
         you.setPadding(dp(12), statusH + dp(12), dp(12), navH + miniH + dp(12));
+        eqPage.setPadding(dp(12), statusH + dp(12), dp(12), navH + miniH + dp(12));
         sr.setProgressViewOffset(false, top - dp(30), top + dp(30));
         FrameLayout.LayoutParams pp = (FrameLayout.LayoutParams) home.pb.getLayoutParams();
         pp.topMargin = top; home.pb.setLayoutParams(pp);
@@ -607,22 +612,20 @@ public class MainActivity extends Activity {
         };
     }
 
+    private boolean hdrShown = true;
+
+    /** Bubble navigasi dan mini player selalu tampil; hanya header/chip yang menyusut saat scroll ke bawah. */
     private void setNav(boolean show) {
-        if (show == navShown) return;
-        navShown = show;
-        publishMini();
+        if (show == hdrShown) return;
+        hdrShown = show;
         DecelerateInterpolator ip = new DecelerateInterpolator();
-        nav.animate().translationY(show ? 0 : dp(58) + navInset + dp(8)).setDuration(140).setInterpolator(ip).start();
-        mini.animate().translationY(show ? 0 : dp(58)).setDuration(140).setInterpolator(ip).start();
-        bgNav.animate().translationY(show ? 0 : dp(58) + navInset + dp(8)).setDuration(140).setInterpolator(ip).start();
-        bgMini.animate().translationY(show ? 0 : dp(58)).setDuration(140).setInterpolator(ip).start();
-        if (header.getHeight() > 0) bgHeader.animate().scaleY(show ? 1f : Math.max(0.3f, (header.getHeight() - dp(46)) / (float) header.getHeight())).setDuration(140).setInterpolator(ip).start();   // mini tetap tampil, turun ke dasar layar
+        if (header.getHeight() > 0) bgHeader.animate().scaleY(show ? 1f : Math.max(0.3f, (header.getHeight() - dp(46)) / (float) header.getHeight())).setDuration(140).setInterpolator(ip).start();
         if (show) {
             chipScroll.setVisibility(View.VISIBLE);
             chipScroll.animate().alpha(1f).translationY(0).setDuration(140).setInterpolator(ip).setListener(null).start();
         } else {
             chipScroll.animate().alpha(0f).translationY(-dp(14)).setDuration(140).setInterpolator(ip)
-                    .withEndAction(() -> { if (!navShown) chipScroll.setVisibility(View.INVISIBLE); }).start();
+                    .withEndAction(() -> { if (!hdrShown) chipScroll.setVisibility(View.INVISIBLE); }).start();
         }
     }
 
@@ -658,10 +661,18 @@ public class MainActivity extends Activity {
         stack.postDelayed(() -> shortsPeek.setVisibility(View.GONE), 1500);   // jaga-jaga
     }
 
-    private boolean pairOk(int np) { return (tab == 2 && np == 3) || (tab == 3 && np == 2); }
+    private boolean pairOk(int np) { return (tab == 2 && np == 4) || (tab == 4 && (np == 2 || np == 3)) || (tab == 3 && np == 4); }
+
+    /** Tab tetangga menurut urutan visual (-1 bila di ujung): J'EQ tidak pernah dilompati. */
+    private int neighbor(float dx) {
+        int p = 0;
+        for (int k = 0; k < ORDER.length; k++) if (ORDER[k] == tab) p = k;
+        p += dx < 0 ? 1 : -1;
+        return p < 0 || p >= ORDER.length ? -1 : ORDER[p];
+    }
 
     private void followSwipe(float dx) {
-        int np = dx < 0 ? tab + 1 : tab - 1;
+        int np = neighbor(dx);
         int w = stack.getWidth();
         if (swipeNb == 1 && !shortsPair(np)) { shortsPeek.setVisibility(View.GONE); swipeNb = -1; }
         if (shortsPair(np)) {
@@ -684,7 +695,7 @@ public class MainActivity extends Activity {
 
     /** true bila swipe ditangani (pindah antar You/Subscriptions mengikuti jari). */
     private boolean endSwipe(float dx) {
-        final int np = dx < 0 ? tab + 1 : tab - 1;
+        final int np = neighbor(dx);
         int w = stack.getWidth();
         if (swipeNb == 1 && shortsPair(np)) {
             swipeNb = -1;
@@ -738,9 +749,9 @@ public class MainActivity extends Activity {
             else if (a == android.view.MotionEvent.ACTION_UP) {
                 swiping = false;
                 if (!endSwipe(dx) && Math.abs(dx) > dp(90) && Math.abs(dx) > Math.abs(dy) * 1.5f) {
-                    int np = dx < 0 ? tab + 1 : tab - 1;
+                    int np = neighbor(dx);
                     if (np == 1) openShorts(dx < 0);
-                    else if (np >= 0 && np <= 3) selectTab(np);
+                    else if (np >= 0) selectTab(np);
                 }
             } else if (a == android.view.MotionEvent.ACTION_CANCEL) { swiping = false; endSwipe(0); }
             return true;
@@ -753,7 +764,7 @@ public class MainActivity extends Activity {
         int[] loc = new int[2];
         v.getLocationOnScreen(loc);
         if (x < loc[0] || x > loc[0] + v.getWidth() || y < loc[1] || y > loc[1] + v.getHeight()) return false;
-        if (v instanceof HorizontalScrollView) return true;
+        if (v instanceof HorizontalScrollView || v instanceof SeekBar || v instanceof EqPanel.Tgl) return true;
         if (v instanceof android.view.ViewGroup) {
             android.view.ViewGroup g = (android.view.ViewGroup) v;
             for (int i = 0; i < g.getChildCount(); i++) if (inHScroll(g.getChildAt(i), x, y)) return true;
@@ -767,6 +778,7 @@ public class MainActivity extends Activity {
         if (tab == 0) { l.add(amb1); l.add(amb2); l.add(sr); }
         else if (tab == 3) { l.add(needLogin); l.add(subs.sr); }
         else if (tab == 2) l.add(you);
+        else if (tab == 4) l.add(eqPage);
         return l;
     }
 
@@ -1040,7 +1052,6 @@ public class MainActivity extends Activity {
         Blur.enabled = AppPrefs.on(this, "blur");
         refreshMini();
         publishMini();
-        Web.park(stack);   // WebView pemutar tetap menempel saat jadi mini player / di latar
         stack.removeCallbacks(refresher); stack.postDelayed(refresher, 400);
     }
 
@@ -1048,7 +1059,6 @@ public class MainActivity extends Activity {
         super.onPause();
         resumed = false;
         if (PlayerHolder.player != null) PlayerHolder.player.removeListener(miniListener);
-        miniPv.setPlayer(null);
         stack.removeCallbacks(refresher);
     }
 
