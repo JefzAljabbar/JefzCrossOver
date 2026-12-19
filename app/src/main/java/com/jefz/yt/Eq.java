@@ -25,8 +25,10 @@ final class Eq {
         } catch (Exception e) { return "{}"; }
     }
 
-    static void sync(Context c) {
+    static String syncJs(Context c) {
         adblock = b(c, "adblock", true);
-        Web.eval("window.jzEq&&jzEq(" + JSONObject.quote(json(c)) + ");window.jz&&(jz.ab=" + (adblock ? 1 : 0) + ")");
+        return "window.jzEq&&jzEq(" + JSONObject.quote(json(c)) + ");window.jz&&(jz.ab=" + (adblock ? 1 : 0) + ")";
     }
+
+    static void sync(Context c) { Web.eval(syncJs(c)); }
 }

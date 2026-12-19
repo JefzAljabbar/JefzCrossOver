@@ -19,7 +19,7 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 public class MainActivity extends Activity {
     private static final String[] CHIPS = {"All", "Music", "Mix", "Gaming", "News", "Live", "Podcasts", "Comedy", "Sports", "Learning"};
     private static final int[] TAB_ICONS = {R.drawable.ic_home, R.drawable.ic_shorts, R.drawable.ic_you, R.drawable.ic_subs, R.drawable.ic_eq};
-    private static final int[] ORDER = {0, 1, 2, 4, 3};   // urutan visual: Home, Shorts, You, J'EQ, Subscriptions
+    private static final int[] ORDER = {1, 4, 0, 2, 3};   // urutan visual: Shorts, J'EQ, Home, You, Subscriptions
     private static final String[] TAB_NAMES = {"Home", "Shorts", "You", "Subscriptions", "J'EQ"};
 
     private FeedList home, subs;
@@ -143,7 +143,8 @@ public class MainActivity extends Activity {
         wasLoggedIn = Auth.loggedIn(this);
         loadHome();
         prefetchAll();
-        ShortsActivity.prefetch(this);
+        ShortsPool.parkRoot = stack;
+        ShortsPool.warm(this);   // daftar + beberapa video Shorts siaga sejak aplikasi dibuka
     }
 
     // ---------------- header ----------------
@@ -296,13 +297,13 @@ public class MainActivity extends Activity {
     /** Beranda akun Google. Baru login: cookie bisa belum siap sehingga browse kosong, jadi coba lagi, lalu cadangan pencarian. */
     private FeedList.Loader homeLoader() {
         return tk -> {
-            if (tk != null) return Auth.page(this, homeEp, new org.json.JSONObject().put("continuation", tk));
+            if (tk != null) return Auth.pageHome(this, homeEp, new org.json.JSONObject().put("continuation", tk));
             homeEp = "browse";
             Auth.Page p = null;
             Throwable last = null;
             try { Auth.Page hp = Auth.homeFromPage(this); if (!hp.items.isEmpty()) return hp; } catch (Throwable e) { last = e; }   // persis isi beranda akun di WebView
             for (int i = 0; i < 5; i++) {
-                try { p = Auth.browse(this, "FEwhat_to_watch"); last = null; } catch (Throwable e) { p = null; last = e; }
+                try { p = Auth.pageHome(this, "browse", new org.json.JSONObject().put("browseId", "FEwhat_to_watch")); last = null; } catch (Throwable e) { p = null; last = e; }
                 if (p != null && !p.items.isEmpty()) return p;
                 try { Thread.sleep(1200); } catch (InterruptedException ignored) { }
             }
@@ -374,7 +375,7 @@ public class MainActivity extends Activity {
         stack.addView(mini, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
     }
 
-    private void openShorts() { openShorts(true); }
+    private void openShorts() { openShorts(false); }
 
     private void openShorts(boolean fromRight) {
         ShortsActivity.onLeave = t -> selectTab(t, false);   // tab di belakang berganti selagi Shorts meluncur keluar
@@ -657,7 +658,7 @@ public class MainActivity extends Activity {
         stack.addView(shortsPeek, new FrameLayout.LayoutParams(-1, -1));
     }
 
-    private boolean shortsPair(int np) { return np == 1 && (tab == 0 || tab == 2); }
+    private boolean shortsPair(int np) { return np == 1; }
 
     private void launchShorts(boolean fromRight) {
         ShortsActivity.onLeave = t -> selectTab(t, false);
@@ -667,7 +668,7 @@ public class MainActivity extends Activity {
         stack.postDelayed(() -> shortsPeek.setVisibility(View.GONE), 1500);   // jaga-jaga
     }
 
-    private boolean pairOk(int np) { return (tab == 2 && np == 4) || (tab == 4 && (np == 2 || np == 3)) || (tab == 3 && np == 4); }
+    private boolean pairOk(int np) { return np >= 0 && np != 1 && tab != 1; }
 
     /** Tab tetangga menurut urutan visual (-1 bila di ujung): J'EQ tidak pernah dilompati. */
     private int neighbor(float dx) {
@@ -1058,7 +1059,9 @@ public class MainActivity extends Activity {
         Blur.enabled = AppPrefs.on(this, "blur");
         refreshMini();
         publishMini();
-        ShortsActivity.prefetch(this);
+        ShortsPool.parkRoot = stack;
+        ShortsPool.park();
+        ShortsPool.warm(this);
         stack.removeCallbacks(refresher); stack.postDelayed(refresher, 400);
     }
 

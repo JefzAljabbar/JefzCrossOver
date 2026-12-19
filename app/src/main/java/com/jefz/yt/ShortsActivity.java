@@ -1,79 +1,274 @@
 package com.jefz.yt;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
 
-import androidx.media3.common.Player;
+import com.bumptech.glide.Glide;
 
-import org.json.JSONObject;
-
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** Shorts: daftar diambil lewat WebView, video diputar oleh halaman YouTube di WebView. Geser atas/bawah = berikutnya/sebelumnya, kiri/kanan = keluar. */
+/**
+ * Shorts: tiga halaman (sebelum / sekarang / berikutnya) yang bergeser mengikuti jari seperti pager;
+ * tiap halaman memegang WebView siaga dari ShortsPool, jadi video + teks bergerak bersamaan dan langsung main.
+ * Geser kiri = keluar ke tab J'EQ.
+ */
 public class ShortsActivity extends Activity {
     interface LeaveListener { void onLeave(int tab); }
     static LeaveListener onLeave;
     static Runnable onShown;
 
-    private final List<Video> list = new ArrayList<>();
-    private final Set<String> seen = new HashSet<>();
-    private String token;
-    private boolean loading;
+    private final List<Video> list = ShortsPool.list;
     private int cur = -1;
-    private WebPlayer player;
-    private TextView cap;
-    private FrameLayout box;
-    private float dx0, dy0;
-    private final Player.Listener loop = new Player.Listener() {
-        @Override public void onPlaybackStateChanged(int st) { if (st == Player.STATE_ENDED) { player.seekTo(0); player.play(); } }
-    };
+    private FrameLayout box, holder;
+    private TextView msg;
+    private float d, dx0, dy0, off;
+    private int mode;
+    private boolean paused, animating, started, fetching;
+    private VelocityTracker vt;
+    private final Pg[] pg = new Pg[3];   // 0 sebelum, 1 sekarang, 2 berikutnya
+
+    private final class Pg {
+        final FrameLayout root, host;
+        final ImageView thumb;
+        final TextView cap;
+        int idx = -999;
+        ShortsPool.Slot slot;
+
+        Pg() {
+            root = new FrameLayout(ShortsActivity.this);
+            root.setBackgroundColor(0xFF000000);
+            host = new FrameLayout(ShortsActivity.this);
+            root.addView(host, new FrameLayout.LayoutParams(-1, -1));
+            thumb = new ImageView(ShortsActivity.this);
+            thumb.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            thumb.setBackgroundColor(0xFF000000);
+            root.addView(thumb, new FrameLayout.LayoutParams(-1, -1));
+            cap = new TextView(ShortsActivity.this);
+            cap.setTextColor(0xFFFFFFFF); cap.setTextSize(15); cap.setMaxLines(2);
+            cap.setShadowLayer(6, 0, 0, 0xFF000000);
+            cap.setPadding(Math.round(16 * d), 0, Math.round(16 * d), Math.round(36 * d));
+            root.addView(cap, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        }
+    }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         Net.init();
-        player = PlayerHolder.get(this);
-        player.addListener(loop);
-        float d = getResources().getDisplayMetrics().density;
+        d = getResources().getDisplayMetrics().density;
+        if (PlayerHolder.player != null && PlayerHolder.active()) PlayerHolder.player.pause();   // video biasa berhenti, Shorts yang main
         box = new FrameLayout(this);
         box.setBackgroundColor(0xFF000000);
-        Web.attach(box);
-        cap = new TextView(this);
-        cap.setTextColor(0xFFFFFFFF); cap.setTextSize(15); cap.setMaxLines(2);
-        cap.setShadowLayer(6, 0, 0, 0xFF000000);
-        cap.setPadding(Math.round(16 * d), 0, Math.round(16 * d), Math.round(36 * d));
-        box.addView(cap, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        holder = new FrameLayout(this);   // WebView siaga yang belum tampil
+        box.addView(holder, new FrameLayout.LayoutParams(-1, -1));
+        for (int i = 0; i < 3; i++) { pg[i] = new Pg(); box.addView(pg[i].root, new FrameLayout.LayoutParams(-1, -1)); }
+        msg = new TextView(this);
+        msg.setTextColor(0xFFFFFFFF); msg.setTextSize(15); msg.setGravity(Gravity.CENTER);
+        box.addView(msg, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        View touch = new View(this);
+        touch.setOnTouchListener((v, e) -> onTouchPage(e));
+        box.addView(touch, new FrameLayout.LayoutParams(-1, -1));
         ImageView back = new ImageView(this);
         back.setImageResource(R.drawable.ic_back);
         back.setPadding(Math.round(14 * d), Math.round(14 * d), Math.round(14 * d), Math.round(14 * d));
         back.setOnClickListener(v -> finish());
         box.addView(back, new FrameLayout.LayoutParams(Math.round(52 * d), Math.round(52 * d), Gravity.TOP | Gravity.START));
-        View touch = new View(this);   // lapisan sentuh: WebView di bawahnya tidak menerima gestur
-        touch.setOnTouchListener((v, e) -> {
-            if (e.getAction() == MotionEvent.ACTION_DOWN) { dx0 = e.getX(); dy0 = e.getY(); return true; }
-            if (e.getAction() == MotionEvent.ACTION_UP) {
-                float dx = e.getX() - dx0, dy = e.getY() - dy0, t = 80 * d;
-                if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > t) go(dy < 0 ? 1 : -1);
-                else if (Math.abs(dx) > t) leave(dx > 0 ? 0 : 2);
-                else if (Math.abs(dx) < 12 * d && Math.abs(dy) < 12 * d) player.setPlayWhenReady(!player.getPlayWhenReady());
-            }
-            return true;
-        });
-        box.addView(touch, 1, new FrameLayout.LayoutParams(-1, -1));
         setContentView(box);
         getWindow().setStatusBarColor(0); getWindow().setNavigationBarColor(0);
-        Runnable r = onShown; onShown = null;
-        if (r != null) r.run();
-        more();
+        box.addOnLayoutChangeListener((vw, a, t, c2, bt, e1, e2, e3, e4) -> { if (started && !animating && mode == 0) setOff(0); });
+        Runnable r0 = onShown; onShown = null;
+        if (r0 != null) r0.run();
+        if (!list.isEmpty()) start();
+        else { msg.setText("Loading…"); ShortsPool.fill(this, 6, this::start); }
+    }
+
+    private void start() {
+        if (isDestroyed() || started) return;
+        if (list.isEmpty()) { msg.setText("Failed to load Shorts"); return; }
+        msg.setVisibility(View.GONE);
+        started = true; cur = 0;
+        bind(pg[0], -1); bind(pg[1], 0); bind(pg[2], 1);
+        box.post(() -> setOff(0));
+        ensureSlots();
+        activate();
+        if (list.size() - cur < 6) more();
+    }
+
+    // ---------------- halaman & WebView ----------------
+    private boolean mine(View wv) {
+        ViewParent p = wv.getParent();
+        if (p == holder) return true;
+        for (Pg g : pg) if (p == g.host) return true;
+        return false;
+    }
+
+    private void attach(ShortsPool.Slot s, ViewGroup to) {
+        ViewParent p = s.wv.getParent();
+        if (p == to) return;
+        if (p instanceof ViewGroup) ((ViewGroup) p).removeView(s.wv);
+        s.wv.setAlpha(1f);
+        to.addView(s.wv, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private void bind(final Pg p, int idx) {
+        p.idx = idx;
+        p.host.removeAllViews();
+        p.slot = null;
+        if (idx < 0 || idx >= list.size()) {
+            p.cap.setText(""); p.thumb.setImageDrawable(null); p.thumb.setVisibility(View.GONE);
+            return;
+        }
+        Video v = list.get(idx);
+        p.cap.setText(v.title + "\n" + v.channel);
+        p.thumb.setImageDrawable(null);
+        p.thumb.setAlpha(1f); p.thumb.setVisibility(View.VISIBLE);
+        try { Glide.with(this).load(v.thumb).into(p.thumb); } catch (Throwable ignored) { }
+        final ShortsPool.Slot s = ShortsPool.slot(this, v);
+        p.slot = s;
+        attach(s, p.host);
+        s.onReady = () -> readyCb(p, s);
+        if (s.ready) readyCb(p, s);
+    }
+
+    private void readyCb(final Pg p, final ShortsPool.Slot s) {
+        if (p.slot != s) return;
+        p.thumb.animate().alpha(0f).setDuration(140).withEndAction(() -> { if (p.slot == s) p.thumb.setVisibility(View.GONE); }).start();
+        if (p == pg[1] && !paused) s.js("jz.go()");
+    }
+
+    /** Pastikan video berikutnya (2 ke depan) sudah dimuat siaga; buang yang jauh. */
+    private void ensureSlots() {
+        Set<String> keep = new HashSet<>();
+        for (int i = cur - 1; i <= cur + 2; i++) {
+            if (i < 0 || i >= list.size()) continue;
+            Video v = list.get(i);
+            keep.add(v.id);
+            ShortsPool.Slot s = ShortsPool.slot(this, v);
+            if (!mine(s.wv)) attach(s, holder);
+        }
+        ShortsPool.trim(keep);
+    }
+
+    private void activate() {
+        paused = false;
+        Pg p = pg[1];
+        if (p.slot != null) p.slot.js("jz.go()");
+    }
+
+    private void more() {
+        if (fetching) return;
+        fetching = true;
+        ShortsPool.fill(this, list.size() + 6, () -> {
+            fetching = false;
+            if (isDestroyed() || !started) return;
+            if (pg[2].slot == null) bind(pg[2], cur + 1);
+            ensureSlots();
+        });
+    }
+
+    // ---------------- geser ----------------
+    private boolean onTouchPage(MotionEvent e) {
+        if (!started) return true;
+        int a = e.getActionMasked();
+        if (a == MotionEvent.ACTION_DOWN) {
+            dx0 = e.getRawX(); dy0 = e.getRawY();
+            mode = animating ? -1 : 0;
+            if (vt != null) vt.recycle();
+            vt = VelocityTracker.obtain(); vt.addMovement(e);
+            return true;
+        }
+        if (vt != null) vt.addMovement(e);
+        if (a == MotionEvent.ACTION_MOVE) {
+            if (mode == -1) return true;
+            float dx = e.getRawX() - dx0, dy = e.getRawY() - dy0, slop = 10 * d;
+            if (mode == 0) {
+                if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)) mode = 1;
+                else if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.2f) mode = 2;
+            }
+            if (mode == 1) drag(dy);
+            return true;
+        }
+        if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+            float vy = 0;
+            if (vt != null) { vt.computeCurrentVelocity(1000); vy = vt.getYVelocity(); vt.recycle(); vt = null; }
+            float dxu = e.getRawX() - dx0, dyu = e.getRawY() - dy0;
+            int m = mode; mode = 0;
+            boolean cancel = a == MotionEvent.ACTION_CANCEL;
+            if (m == 1) finishDrag(dyu, vy, cancel);
+            else if (m == 2) { if (!cancel && dxu < -80 * d) leave(4); }
+            else if (m == 0 && !cancel) toggle();
+        }
+        return true;
+    }
+
+    private void setOff(float o) {
+        off = o;
+        int h = box.getHeight();
+        pg[1].root.setTranslationY(o);
+        pg[2].root.setTranslationY(h + Math.min(0f, o));
+        pg[0].root.setTranslationY(-h + Math.max(0f, o));
+    }
+
+    private void drag(float dy) {
+        float o = dy;
+        if (dy < 0 && cur + 1 >= list.size()) o = dy * 0.25f;
+        if (dy > 0 && cur <= 0) o = dy * 0.25f;
+        setOff(o);
+    }
+
+    private void finishDrag(float dy, float vy, boolean cancel) {
+        final int h = box.getHeight();
+        boolean next = !cancel && cur + 1 < list.size() && dy < 0 && (-dy > h * 0.18f || vy < -900);
+        boolean prev = !cancel && cur > 0 && dy > 0 && (dy > h * 0.18f || vy > 900);
+        if (next) anim(off, -h, () -> advance(1));
+        else if (prev) anim(off, h, () -> advance(-1));
+        else anim(off, 0, null);
+    }
+
+    private void anim(float from, float to, final Runnable end) {
+        animating = true;
+        ValueAnimator va = ValueAnimator.ofFloat(from, to);
+        long dur = (long) (Math.abs(to - from) / Math.max(1, box.getHeight()) * 320);
+        va.setDuration(Math.max(120, Math.min(260, dur)));
+        va.setInterpolator(new DecelerateInterpolator(1.4f));
+        va.addUpdateListener(x -> setOff((float) x.getAnimatedValue()));
+        va.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator an) { animating = false; if (end != null) end.run(); }
+        });
+        va.start();
+    }
+
+    private void advance(int dir) {
+        Pg old = pg[1];
+        if (old.slot != null) old.slot.js("jz.standby()");
+        cur += dir;
+        if (dir > 0) { Pg o = pg[0]; pg[0] = pg[1]; pg[1] = pg[2]; pg[2] = o; bind(o, cur + 1); }
+        else { Pg o = pg[2]; pg[2] = pg[1]; pg[1] = pg[0]; pg[0] = o; bind(o, cur - 1); }
+        setOff(0);
+        ensureSlots();
+        activate();
+        if (cur >= list.size() - 4) more();
+    }
+
+    private void toggle() {
+        paused = !paused;
+        Pg p = pg[1];
+        if (p.slot != null) p.slot.js(paused ? "jz.pause()" : "jz.go()");
     }
 
     private void leave(int tab) {
@@ -82,105 +277,25 @@ public class ShortsActivity extends Activity {
         finish();
     }
 
-    private void go(int dir) {
-        int n = cur + dir;
-        if (n < 0) return;
-        if (n >= list.size()) { more(); return; }
-        show(n);
-        if (n >= list.size() - 3) more();
+    // ---------------- siklus hidup ----------------
+    @Override protected void onPause() {
+        super.onPause();
+        if (started && pg[1].slot != null) pg[1].slot.js("jz.pause()");
     }
 
-    private void show(int i) {
-        cur = i;
-        Video v = list.get(i);
-        cap.setText(v.title + "\n" + v.channel);
-        PlayerHolder.url = v.url(); PlayerHolder.title = v.title; PlayerHolder.channel = v.channel; PlayerHolder.thumb = v.thumb;
-        PlayerHolder.queue = null; PlayerHolder.info = null;
-        player.load(v.id, 0, Streams.quality(this), 1f);
-    }
-
-    // ---- data Shorts dimuat lebih dulu (saat aplikasi dibuka) supaya Shorts langsung tampil ----
-    private static List<Video> pre; private static String preTok; private static long preAt; private static boolean preBusy;
-
-    static void prefetch(final android.content.Context c) {
-        if (!Auth.loggedIn(c) || preBusy) return;
-        if (pre != null && System.currentTimeMillis() - preAt < 600_000) return;
-        preBusy = true;
-        new Thread(() -> {
-            try {
-                Object[] r = feedPage(c, null, new HashSet<>());
-                @SuppressWarnings("unchecked") List<Video> l = (List<Video>) r[0];
-                if (!l.isEmpty()) { pre = l; preTok = (String) r[1]; preAt = System.currentTimeMillis(); }
-            } catch (Throwable ignored) { }
-            preBusy = false;
-        }).start();
-    }
-
-    /** Satu halaman Shorts: {List<Video>, tokenBerikutnya}. Login = feed akun, tamu = pencarian umum. */
-    private static Object[] feedPage(android.content.Context c, String token, Set<String> seen) throws Exception {
-        final List<Video> add = new ArrayList<>();
-        String nt;
-        if (!Auth.loggedIn(c)) {
-            Auth.Page p = token == null ? Auth.page(c, "search", new JSONObject().put("query", "#shorts"))
-                    : Auth.page(c, "search", new JSONObject().put("continuation", token));
-            for (Video v : p.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
-            if (add.isEmpty()) for (Video v : p.items) if (v.type.equals("v") && seen.add(v.id)) add.add(v);
-            nt = p.next;
-        } else if (token == null) {
-            nt = null;
-            for (String id : new String[]{"FEshorts", "FEwhat_to_watch"}) {
-                Auth.Page p = null;
-                try { p = Auth.browse(c, id); } catch (Throwable ignored) { }
-                if (p == null) continue;
-                for (Video v : p.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
-                nt = p.next;
-                for (int n = 0; n < 4 && add.isEmpty() && nt != null; n++) {
-                    Auth.Page q = Auth.page(c, "browse", new JSONObject().put("continuation", nt));
-                    for (Video v : q.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
-                    nt = q.next;
-                }
-                if (!add.isEmpty()) break;
-            }
-            if (add.isEmpty()) throw new java.io.IOException("Shorts akun belum termuat, coba lagi");
-        } else {
-            Auth.Page p = Auth.page(c, "browse", new JSONObject().put("continuation", token));
-            for (Video v : p.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
-            nt = p.next;
-            for (int n = 0; n < 4 && add.isEmpty() && nt != null; n++) {
-                Auth.Page q = Auth.page(c, "browse", new JSONObject().put("continuation", nt));
-                for (Video v : q.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
-                nt = q.next;
-            }
-        }
-        return new Object[]{add, nt};
-    }
-
-    private void more() {
-        if (loading || (cur >= 0 && token == null)) return;
-        if (cur < 0 && token == null && pre != null && !pre.isEmpty()) {   // sudah dimuat lebih dulu: langsung tampil
-            List<Video> p = pre; String pt = preTok; pre = null; preTok = null;
-            for (Video v : p) if (seen.add(v.id)) list.add(v);
-            token = pt;
-            if (!list.isEmpty()) show(0);
-            return;
-        }
-        loading = true;
-        new Thread(() -> {
-            try {
-                Object[] r = feedPage(this, token, seen);
-                @SuppressWarnings("unchecked") final List<Video> add = (List<Video>) r[0];
-                final String ntf = (String) r[1];
-                runOnUiThread(() -> {
-                    token = ntf; list.addAll(add); loading = false;
-                    if (cur < 0 && !list.isEmpty()) show(0);
-                });
-            } catch (Throwable e) { runOnUiThread(() -> { loading = false; if (cur < 0) cap.setText("Failed to load: " + e.getMessage()); }); }
-        }).start();
+    @Override protected void onResume() {
+        super.onResume();
+        if (started && !paused) activate();
     }
 
     @Override protected void onDestroy() {
-        prefetch(getApplicationContext());   // siapkan daftar untuk pembukaan berikutnya
-        player.removeListener(loop);
+        if (started) {
+            for (Pg p : pg) p.host.removeAllViews();
+            holder.removeAllViews();
+            ShortsPool.consume(cur);   // yang sudah ditonton dibuang; yang siaga dipakai di pembukaan berikutnya
+        }
+        ShortsPool.park();
+        ShortsPool.warm(getApplicationContext());
         super.onDestroy();
     }
 }

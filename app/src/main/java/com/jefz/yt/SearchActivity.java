@@ -143,7 +143,7 @@ public class SearchActivity extends Activity {
         if (pending != null) h.removeCallbacks(pending);
         final boolean in = Auth.loggedIn(this);
         note.setVisibility(View.GONE);
-        if (s.isEmpty() && !in) return;
+        if (s.isEmpty()) return;   // kotak kosong: hanya riwayat lokal (tanpa saran palsu)
         pending = () -> new Thread(() -> {
             final List<String> acct = new ArrayList<>(), pub = new ArrayList<>();
             final Set<String> hh = new HashSet<>();
@@ -167,7 +167,9 @@ public class SearchActivity extends Activity {
     private void applySuggest(List<String> acct, List<String> local, List<String> pub, boolean emptyQuery) {
         sugg.clear(); hist.clear();
         Set<String> seen = new HashSet<>();
-        for (String x : acct) if (seen.add(x.toLowerCase())) { sugg.add(x); if (emptyQuery || acctHist.contains(x)) hist.add(x); }
+        Set<String> lowLocal = new HashSet<>();
+        for (String x : local) lowLocal.add(x.toLowerCase());
+        for (String x : acct) if (seen.add(x.toLowerCase())) { sugg.add(x); if (acctHist.contains(x) || lowLocal.contains(x.toLowerCase())) hist.add(x); }
         for (String x : local) if (seen.add(x.toLowerCase())) { sugg.add(x); hist.add(x); }
         for (String x : pub) if (seen.add(x.toLowerCase())) sugg.add(x);
         sa.notifyDataSetChanged();

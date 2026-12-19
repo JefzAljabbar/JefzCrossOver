@@ -171,7 +171,7 @@ public final class Web {
     // ================= pemutar =================
     /** Skrip halaman: hanya &lt;video&gt; yang terlihat, memenuhi WebView; status dilaporkan ke native tiap 400 ms. */
     private static final String PJS =
-            "(function(){if(window.jz)return;var jz=window.jz={vid:'',wq:0,qt:0,want:true};" +
+            "(function(){if(window.jz)return;var jz=window.jz={vid:'',wq:0,qt:0,want:!window.__JZ_HOLD,hold:window.__JZ_HOLD?1:0};" +
             "var HP=HTMLMediaElement.prototype,op=HP.pause;jz.rp=function(v){op.call(v)};" +
             "HP.pause=function(){if(jz.want!==false)return;op.call(this)};" +
             "try{Object.defineProperty(document,'hidden',{configurable:true,get:function(){return false}});" +
@@ -191,12 +191,15 @@ public final class Web {
             "if(!best||p.getPlaybackQuality()===best)return;p.setPlaybackQualityRange(best,best);p.setPlaybackQuality(best)}catch(e){}}" +
             "jz.play=function(){jz.want=true;var v=V();if(v){var r=v.play();if(r&&r.catch)r.catch(function(){})}};" +
             "jz.pause=function(){jz.want=false;var v=V();if(v)jz.rp(v)};" +
+            "jz.standby=function(){jz.hold=1;jz.want=false;var v=V();if(v){v.muted=true;jz.rp(v);try{v.currentTime=0}catch(e){}}};" +
+            "jz.go=function(){jz.hold=0;jz.want=true;var v=V();if(v){v.loop=true;v.muted=false}jz.play()};" +
             "jz.seek=function(t){var v=V();if(v)v.currentTime=t};" +
             "jz.rate=function(r){var v=V();if(v)v.playbackRate=r;jz.sp=r};" +
             "jz.fit=function(m){var v=V();if(v)v.style.setProperty('object-fit',m,'important')};" +
             "jz.q=function(h){jz.wq=h;jz.qt=0;jz.qn=0;setQ(h)};" +
             "var ended=false;" +
             "setInterval(function(){var v=V();if(!v)return;" +
+            "if(jz.hold){v.muted=true;v.loop=true;if(!v.paused)jz.rp(v)}" +
             "var m=(location.href.match(/[?&]v=([\\w-]{11})/)||[])[1];" +
             "if(jz.vid&&m&&m!==jz.vid){if(!v.paused)jz.rp(v);return}" +
             "if(!v.classList.contains('jz-k'))v.classList.add('jz-k');" +
@@ -205,7 +208,7 @@ public final class Web {
             "var p=P(),ad=!!(p&&jz.ab!==0&&p.classList.contains('ad-showing'));" +
             "if(ad){v.muted=true;try{if(isFinite(v.duration)&&v.duration>0&&v.currentTime<v.duration-0.5)v.currentTime=v.duration}catch(e){}" +
             "var b=document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-ad-skip-button-container button');if(b)b.click()}" +
-            "else{if(v.muted){try{if(p&&p.unMute)p.unMute()}catch(e){}v.muted=false}" +
+            "else{if(v.muted&&!jz.hold){try{if(p&&p.unMute)p.unMute()}catch(e){}v.muted=false}" +
             "if(v.volume<1){v.volume=1;try{if(p&&p.setVolume)p.setVolume(100)}catch(e){}}}" +
             "if(ad)jz.mu=1;" +
             "if(jz.sp&&!ad&&v.playbackRate!==jz.sp)v.playbackRate=jz.sp;" +
@@ -213,12 +216,12 @@ public final class Web {
             "var bf=v.buffered.length?v.buffered.end(v.buffered.length-1):0;" +
             "var e2=v.ended&&!ad;" +
             "window.JP&&JP.st(JSON.stringify({p:!v.paused,c:v.currentTime,d:isFinite(v.duration)?v.duration:0,b:bf,e:e2,r:v.playbackRate," +
-            "w:v.videoWidth,h:v.videoHeight,s:(v.readyState<3&&!v.paused)||ad,q:qs()}))}," + "400)})();";
+            "rs:v.readyState,w:v.videoWidth,h:v.videoHeight,s:(v.readyState<3&&!v.paused)||ad,q:qs()}))}," + "400)})();";
 
     private static HostView pl;
     private static String eqJs;
 
-    private static String script() {
+    static String script() {
         if (eqJs == null) {
             try (java.io.InputStream in = app.getAssets().open("eq.js")) {
                 java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
@@ -234,7 +237,7 @@ public final class Web {
         ui.post(() -> { if (pl != null) pl.evaluateJavascript(code, null); });
     }
     private static String curVid = "";
-    private static boolean docStart;
+    static boolean docStart;
 
     /** WebView yang tidak ikut "disembunyikan" saat app ke latar, supaya YouTube tidak berhenti. */
     public static final class HostView extends WebView {
@@ -295,7 +298,7 @@ public final class Web {
         return pl;
     }
 
-    private static boolean isAd(Uri u) {
+    static boolean isAd(Uri u) {
         String h = u.getHost();
         if (h == null) return false;
         for (String a : AD_HOSTS) if (h.equals(a) || h.endsWith("." + a)) return true;

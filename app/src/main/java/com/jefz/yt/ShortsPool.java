@@ -1,0 +1,239 @@
+package com.jefz.yt;
+
+import android.annotation.SuppressLint;
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Kolam Shorts: daftar video akun + beberapa WebView yang sudah memuat video berikutnya dalam keadaan siaga
+ * (senyap, jeda, sudah buffer) supaya geser terasa seketika. Disiapkan saat aplikasi dibuka.
+ */
+final class ShortsPool {
+    private ShortsPool() { }
+
+    static final Handler ui = new Handler(Looper.getMainLooper());
+    static final List<Video> list = new ArrayList<>();
+    static String token;
+    static boolean feedStarted, feedBusy;
+    static ViewGroup parkRoot;   // tempat WebView siaga menempel selagi Shorts belum dibuka
+    private static final Set<String> seen = new HashSet<>();
+    private static final List<Runnable> waiters = new ArrayList<>();
+    private static final Map<String, Slot> slots = new LinkedHashMap<>();
+
+    static final class Slot {
+        final String vid; final Web.HostView wv; volatile boolean ready; Runnable onReady;
+        Slot(String vid, Web.HostView wv) { this.vid = vid; this.wv = wv; }
+        void js(String code) { wv.evaluateJavascript("window.jz&&" + code, null); }
+    }
+
+    private static final class Bridge {
+        final Slot s;
+        Bridge(Slot s) { this.s = s; }
+        @JavascriptInterface public void st(String json) {
+            try {
+                JSONObject j = new JSONObject(json);
+                if (!s.ready && j.optInt("rs") >= 3 && j.optDouble("d", 0) > 0) {
+                    s.ready = true;
+                    ui.post(() -> { Runnable r = s.onReady; if (r != null) r.run(); });
+                }
+            } catch (Throwable ignored) { }
+        }
+    }
+
+    // ---------------- WebView siaga ----------------
+    @SuppressLint("SetJavaScriptEnabled")
+    static Slot slot(Context c, Video v) {
+        Slot ex = slots.get(v.id);
+        if (ex != null) return ex;
+        final Context app = c.getApplicationContext();
+        final Web.HostView w = new Web.HostView(app);
+        final Slot s = new Slot(v.id, w);
+        w.setBackgroundColor(0xFF000000);
+        w.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        w.setFocusable(false); w.setFocusableInTouchMode(false);
+        WebSettings st = w.getSettings();
+        st.setJavaScriptEnabled(true); st.setDomStorageEnabled(true);
+        st.setMediaPlaybackRequiresUserGesture(false);
+        st.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        st.setUserAgentString(st.getUserAgentString().replace("; wv", "").replace(" Version/4.0", ""));
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(w, true);
+        w.addJavascriptInterface(new Bridge(s), "JP");
+        final String pre = "window.__JZ_HOLD=1;";
+        boolean doc = false;
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addDocumentStartJavaScript(w, pre + Web.script(),
+                        new HashSet<>(Arrays.asList("https://m.youtube.com", "https://www.youtube.com")));
+                doc = true;
+            }
+        } catch (Throwable ignored) { }
+        final boolean docF = doc;
+        w.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest r) {
+                String h = r.getUrl().getHost();
+                return h == null || !(h.endsWith("youtube.com") || h.endsWith("google.com"));
+            }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest r) {
+                return Eq.adblock && Web.isAd(r.getUrl())
+                        ? new WebResourceResponse("text/plain", "utf-8", 204, "No Content", new HashMap<String, String>(), new ByteArrayInputStream(new byte[0]))
+                        : null;
+            }
+            @Override public void onPageStarted(WebView view, String url, Bitmap f) {
+                if (!docF) view.evaluateJavascript(pre + Web.script(), null);
+            }
+            @Override public void onPageFinished(WebView view, String url) {
+                view.evaluateJavascript(Web.script(), null);
+                view.evaluateJavascript(Eq.syncJs(app) + ";window.jz&&(jz.vid=" + JSONObject.quote(s.vid) + ")", null);
+            }
+            @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail d) {
+                drop(s.vid); return true;
+            }
+        });
+        slots.put(v.id, s);
+        w.loadUrl("https://m.youtube.com/watch?v=" + v.id);
+        if (parkRoot != null) { w.setAlpha(0.01f); parkRoot.addView(w, 0, new ViewGroup.LayoutParams(-1, -1)); }
+        return s;
+    }
+
+    private static void destroy(Slot s) {
+        try {
+            ViewParent p = s.wv.getParent();
+            if (p instanceof ViewGroup) ((ViewGroup) p).removeView(s.wv);
+            s.wv.stopLoading(); s.wv.loadUrl("about:blank"); s.wv.destroy();
+        } catch (Throwable ignored) { }
+    }
+
+    static void drop(String id) { Slot s = slots.remove(id); if (s != null) destroy(s); }
+
+    static void trim(Set<String> keep) {
+        for (Iterator<Map.Entry<String, Slot>> it = slots.entrySet().iterator(); it.hasNext(); ) {
+            Map.Entry<String, Slot> e = it.next();
+            if (!keep.contains(e.getKey())) { it.remove(); destroy(e.getValue()); }
+        }
+    }
+
+    /** Tempelkan WebView siaga yang belum punya induk ke layar utama (tersembunyi) supaya tetap memuat/buffer. */
+    static void park() {
+        if (parkRoot == null) return;
+        for (Slot s : slots.values()) {
+            if (s.wv.getParent() == null) { s.wv.setAlpha(0.01f); parkRoot.addView(s.wv, 0, new ViewGroup.LayoutParams(-1, -1)); }
+        }
+    }
+
+    /** Buang video yang sudah ditonton (indeks 0..upto); yang siaga tetap untuk pembukaan berikutnya. */
+    static void consume(int upto) {
+        for (int i = 0; i <= upto && !list.isEmpty(); i++) {
+            Video v = list.remove(0);
+            Slot s = slots.remove(v.id);
+            if (s != null) destroy(s);
+        }
+    }
+
+    // ---------------- daftar ----------------
+    /** Isi daftar sampai minimal n item lalu panggil done (di thread utama). Aman dipanggil berulang. */
+    @SuppressWarnings("unchecked")
+    static void fill(final Context c, final int n, final Runnable done) {
+        if (done != null) waiters.add(done);
+        if (feedBusy) return;
+        feedBusy = true;
+        final Context app = c.getApplicationContext();
+        new Thread(() -> {
+            final List<Video> got = new ArrayList<>();
+            String tk = token; boolean st = feedStarted;
+            try {
+                int have = list.size();
+                for (int g = 0; g < 4 && have + got.size() < n && (!st || tk != null); g++) {
+                    Object[] r = feedPage(app, st ? tk : null, seen);
+                    got.addAll((List<Video>) r[0]);
+                    tk = (String) r[1]; st = true;
+                }
+            } catch (Throwable ignored) { }
+            final String ftk = tk; final boolean fst = st;
+            ui.post(() -> {
+                list.addAll(got); token = ftk; feedStarted = fst; feedBusy = false;
+                List<Runnable> w = new ArrayList<>(waiters); waiters.clear();
+                for (Runnable r : w) r.run();
+            });
+        }).start();
+    }
+
+    /** Siapkan semuanya: daftar + 3 video pertama sudah dimuat siaga. Panggil dari thread utama. */
+    static void warm(final Context c) {
+        final Context app = c.getApplicationContext();
+        final Runnable make = () -> {
+            for (int i = 0; i < Math.min(3, list.size()); i++) slot(app, list.get(i));
+            park();
+        };
+        if (list.size() >= 4) { make.run(); return; }
+        fill(app, 8, make);
+    }
+
+    /** Satu halaman Shorts: {List<Video>, tokenBerikutnya}. Login = feed akun, tamu = pencarian umum. */
+    static Object[] feedPage(Context c, String token, Set<String> seen) throws Exception {
+        final List<Video> add = new ArrayList<>();
+        String nt;
+        if (!Auth.loggedIn(c)) {
+            Auth.Page p = token == null ? Auth.page(c, "search", new JSONObject().put("query", "#shorts"))
+                    : Auth.page(c, "search", new JSONObject().put("continuation", token));
+            for (Video v : p.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
+            if (add.isEmpty()) for (Video v : p.items) if (v.type.equals("v") && seen.add(v.id)) add.add(v);
+            nt = p.next;
+        } else if (token == null) {
+            nt = null;
+            for (String id : new String[]{"FEshorts", "FEwhat_to_watch"}) {
+                Auth.Page p = null;
+                try { p = Auth.browse(c, id); } catch (Throwable ignored) { }
+                if (p == null) continue;
+                for (Video v : p.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
+                nt = p.next;
+                for (int n = 0; n < 4 && add.isEmpty() && nt != null; n++) {
+                    Auth.Page q = Auth.page(c, "browse", new JSONObject().put("continuation", nt));
+                    for (Video v : q.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
+                    nt = q.next;
+                }
+                if (!add.isEmpty()) break;
+            }
+            if (add.isEmpty()) throw new java.io.IOException("Shorts akun belum termuat, coba lagi");
+        } else {
+            Auth.Page p = Auth.page(c, "browse", new JSONObject().put("continuation", token));
+            for (Video v : p.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
+            nt = p.next;
+            for (int n = 0; n < 4 && add.isEmpty() && nt != null; n++) {
+                Auth.Page q = Auth.page(c, "browse", new JSONObject().put("continuation", nt));
+                for (Video v : q.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
+                nt = q.next;
+            }
+        }
+        return new Object[]{add, nt};
+    }
+}

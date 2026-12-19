@@ -102,6 +102,21 @@ public final class Auth {
         return new Page(out, st[0], st[1], st[2], st[3]);
     }
 
+    /** Beranda MURNI akun: hanya video di grid utama (tanpa rak Shorts/Mix/promosi/iklan/channel). */
+    public static Page pageHome(Context c, String endpoint, JSONObject extra) throws Exception {
+        return homeOf(new JSONObject(raw(c, endpoint, extra, false)));
+    }
+
+    private static Page homeOf(JSONObject root) {
+        List<Video> out = new ArrayList<>();
+        String[] st = new String[6];
+        st[5] = "1";
+        walk(root, out, new HashSet<>(), st);
+        List<Video> only = new ArrayList<>();
+        for (Video v : out) if (v.type.equals("v")) only.add(v);
+        return new Page(only, st[0], null, null, null);
+    }
+
     private static JSONObject findKey(Object o, String key) {
         if (o instanceof JSONObject) {
             JSONObject j = (JSONObject) o;
@@ -151,6 +166,8 @@ public final class Auth {
     private static void walk(Object o, List<Video> out, Set<String> seen, String[] st) {
         if (o instanceof JSONObject) {
             JSONObject j = (JSONObject) o;
+            if (st.length > 5 && st[5] != null && (j.has("richSectionRenderer") || j.has("adSlotRenderer") || j.has("displayAdRenderer")
+                    || j.has("feedNudgeRenderer") || j.has("shelfRenderer") || j.has("reelShelfRenderer") || j.has("statementBannerRenderer"))) return;
             JSONObject v = j.optJSONObject("videoRenderer");
             if (v == null) v = j.optJSONObject("playlistVideoRenderer");
             if (v == null) v = j.optJSONObject("playlistPanelVideoRenderer");
@@ -303,11 +320,7 @@ public final class Auth {
     /** Beranda akun persis seperti yang ditampilkan YouTube: ytInitialData dari halaman www.youtube.com di WebView (sesi login). */
     public static Page homeFromPage(Context c) throws Exception {
         syncCookies(c);
-        String s = Web.pageData("https://www.youtube.com/", 14000);
-        List<Video> out = new ArrayList<>();
-        String[] st = new String[5];
-        walk(new JSONObject(s), out, new HashSet<>(), st);
-        return new Page(out, st[0], st[1], st[2], st[3]);
+        return homeOf(new JSONObject(Web.pageData("https://www.youtube.com/", 14000)));
     }
 
     /** Cadangan: saran akun lewat OkHttp dengan cookie + SAPISIDHASH (cara lama yang terbukti jalan). */
