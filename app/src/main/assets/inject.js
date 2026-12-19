@@ -1021,9 +1021,6 @@
         G.kind = 'player'; G.box = b; G.fs = !!fsEl();
         if (now - lastTap < 320 && Math.abs(t.clientX - lastTapX) < 80) { G.dt = true; e.stopImmediatePropagation(); }
         G.holdTimer = setTimeout(startHold, 450);
-      } else if (!inBox && !fsEl() && b && scrollTop0() && !skipTab(path)) {
-        // di luar video: kalau halaman sudah di paling atas, tarik ke bawah tetap mengecilkan ke mini player
-        G.kind = 'page'; G.box = b;
       }
     } else if ((k === 'feed' || k === 'shorts' || jeqOpen) && !fsEl() && activeTab() >= 0) {
       if (!skipTab(path)) G.kind = 'tab';
@@ -1158,6 +1155,7 @@
     'html.jc-watch ytm-mobile-topbar-renderer,html.jc-watch header.mobile-topbar-header,html.jc-watch ytm-pivot-bar-renderer,html.jc-watch .pivot-bar-renderer{display:none!important}',
     'html.jc-lib body::before{content:"";display:block;height:44px}',
     '.jc-card{display:block!important;width:calc(100% - 20px)!important;background:rgba(255,255,255,.07)!important;border:1px solid rgba(255,255,255,.3)!important;border-radius:22px!important;margin:6px 10px 12px!important;padding:8px!important;overflow:hidden!important;box-sizing:border-box!important;width:auto!important;max-width:none!important}.jc-card img{border-radius:16px}',
+    '.jc-card.jc-cs{width:auto!important;margin:0 6px 0 0!important;flex:none!important}.jc-grid>.jc-card{width:auto!important;margin:0!important}',
     '.jc-mix{margin-top:18px!important;box-shadow:0 -7px 0 -2px rgba(255,255,255,.16),0 -13px 0 -4px rgba(255,255,255,.08)!important;border-color:rgba(255,255,255,.45)!important}',
     '.jc-grid>* img,.jc-grid>* ytm-thumbnail-cover,.jc-grid>* div,.jc-grid>* a{max-width:100%!important}.jc-grid>* img{width:100%!important;height:auto!important}',
     'html.jc-srch body,html.jc-srch ytm-app,html.jc-srch ytm-search,html.jc-srch ytm-search *,html.jc-srch ytm-search-box,html.jc-srch ytm-search-suggestions{background-color:transparent!important}',
@@ -1422,7 +1420,11 @@
         if (par.tagName === 'YTM-APP' || par.tagName === 'BODY') break;
         sib = 0; for (k = 0; k < par.children.length; k++) if (par.children[k].tagName === el.tagName) sib++;
         if (sib >= 3) {
-          if (!el.querySelector('.jc-card') && !(el.parentElement && el.parentElement.closest('.jc-card'))) { el.classList.add('jc-card'); if (mix) el.classList.add('jc-mix'); }
+          if (!el.querySelector('.jc-card') && !(el.parentElement && el.parentElement.closest('.jc-card'))) {
+            el.classList.add('jc-card'); if (mix) el.classList.add('jc-mix');
+            var ox = ''; try { ox = getComputedStyle(par).overflowX; } catch (e) {}
+            if (ox === 'auto' || ox === 'scroll') el.classList.add('jc-cs');
+          }
           break;
         }
         el = par;
@@ -1440,7 +1442,7 @@
         par = el.parentElement;
         if (par.tagName === 'YTM-APP' || par.tagName === 'BODY') break;
         sib = 0; for (k = 0; k < par.children.length; k++) if (par.children[k].tagName === el.tagName) sib++;
-        if (sib >= 3 && sib >= par.children.length * 0.8) { par.classList.add('jc-grid'); break; }
+        if (sib >= 3 && sib >= par.children.length * 0.8) { par.classList.add('jc-grid'); for (k = 0; k < par.children.length; k++) par.children[k].classList.add('jc-card'); break; }
         el = par;
       }
     }
@@ -1501,7 +1503,7 @@
   window.addEventListener('scroll', function () { var t = Date.now(); if (t - lastAmb > 400) { lastAmb = t; try { pushBg(); } catch (e) {} } }, { passive: true, capture: true });
   setInterval(function () {
     var k = kindOf();
-    if ((k === 'feed' && !onLibPage()) || k === 'search' || k === 'watch') { try { cardify(); } catch (e) {} }
+    if (k === 'feed' || k === 'search' || k === 'watch') { try { cardify(); } catch (e) {} }
     if (isSearching() || document.documentElement.classList.contains('jc-srch')) styleSearch();
     if (k === 'watch') { killDots(); mountActions(); fixGap(); }
     else if (k === 'feed' && onLibPage()) { hidePremium(); gridify(); gridify2(); }

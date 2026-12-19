@@ -286,7 +286,7 @@ class MainActivity : AppCompatActivity() {
 
         /** Progres tarik ke bawah (0..1): blur latar memudar halus mengikuti jari. */
         @JavascriptInterface
-        fun dragProgress(p: Double) { runOnUiThread { if (owner === player && !playerMini) bgView.aA = (1f - p.toFloat()).coerceIn(0f, 1f) } }
+        fun dragProgress(p: Double) { /* blur tetap kokoh saat ditarik */ }
 
         @JavascriptInterface
         fun share(title: String, url: String) {
@@ -998,7 +998,7 @@ class MainActivity : AppCompatActivity() {
                 // Tab lain dimuat berurutan di latar supaya saat dibuka sudah siap (tidak loading lagi)
                 if ((v as? BgWebView)?.tabId == 0) {
                     ui.postDelayed({ hideSplash() }, 150)
-                    ui.postDelayed({ if (!isDestroyed) { ensureTab(2); ui.postDelayed({ if (!isDestroyed) { ensureTab(4) }, 1200) } }, 1000)
+                    ui.postDelayed({ if (!isDestroyed) { ensureTab(2); ui.postDelayed({ if (!isDestroyed) ensureTab(4) }, 1200) } }, 1000)
                 }
             }
 
