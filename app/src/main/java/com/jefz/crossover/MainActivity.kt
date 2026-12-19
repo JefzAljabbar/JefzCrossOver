@@ -116,6 +116,9 @@ class MainActivity : AppCompatActivity() {
 
         /** Gambar latar (thumbnail) dari halaman; "" = kembali hitam. Hanya host gambar YouTube/Google yang diterima. */
         @JavascriptInterface
+        fun getInsets(): String = insetStr()
+
+        @JavascriptInterface
         fun bg(url: String) { runOnUiThread { loadBg(url) } }
     }
 
@@ -172,10 +175,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var imeB = 0
+
+    /** WebView memenuhi layar (tembus ke belakang status bar & nav bar); hanya keyboard yang mengecilkan. */
     private fun applyInsets() {
         val lp = web.layoutParams as FrameLayout.LayoutParams
-        lp.topMargin = insT; lp.bottomMargin = insB
-        web.layoutParams = lp
+        if (lp.topMargin != 0 || lp.bottomMargin != imeB) { lp.topMargin = 0; lp.bottomMargin = imeB; web.layoutParams = lp }
+        pushInsets()
+    }
+
+    // Tinggi status bar / nav bar (px CSS) untuk halaman: dipakai menggeser bilah YouTube & menggambar kaca blur di belakang bar sistem.
+    private fun insetStr(): String {
+        val d = resources.displayMetrics.density
+        val b = if (imeB > 0) 0 else insB
+        return "${insT / d},${b / d}"
+    }
+    private fun pushInsets() {
+        if (!::web.isInitialized) return
+        web.evaluateJavascript("window.__jcInset&&window.__jcInset(${insetStr()})", null)
     }
 
     private fun pushVolume() {
@@ -205,7 +222,7 @@ class MainActivity : AppCompatActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, ins ->
             val sb = ins.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val ime = ins.getInsets(WindowInsetsCompat.Type.ime())
-            insT = sb.top; insB = Math.max(sb.bottom, ime.bottom)
+            insT = sb.top; insB = sb.bottom; imeB = ime.bottom
             applyInsets()
             ins
         }
@@ -244,7 +261,7 @@ class MainActivity : AppCompatActivity() {
                 if (!docStart && url != null && url.contains("youtube.com")) v.evaluateJavascript(js, null)
             }
 
-            override fun onPageFinished(v: WebView, url: String?) { CookieManager.getInstance().flush() }
+            override fun onPageFinished(v: WebView, url: String?) { CookieManager.getInstance().flush(); pushInsets() }
 
             override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail): Boolean { recreate(); return true }
         }

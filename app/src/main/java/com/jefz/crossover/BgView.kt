@@ -5,10 +5,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Rect
-import android.graphics.Shader
 import android.view.View
 
 /**
@@ -22,18 +20,8 @@ class BgView(c: Context) : View(c) {
     private var fade = 1f
     private var an: ValueAnimator? = null
     private val p = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-    private val dim = Paint().apply { color = 0x73000000 }
-    private val top = Paint()
-    private val bot = Paint()
     private val src = Rect()
     private val dst = Rect()
-    private val d = c.resources.displayMetrics.density
-
-    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-        val th = 120f * d
-        top.shader = LinearGradient(0f, 0f, 0f, th, 0xB3000000.toInt(), 0x00000000, Shader.TileMode.CLAMP)
-        bot.shader = LinearGradient(0f, h - th, 0f, h.toFloat(), 0x00000000, 0xB3000000.toInt(), Shader.TileMode.CLAMP)
-    }
 
     /** Ganti gambar latar (null = kembali hitam) dengan transisi halus. */
     fun set(b: Bitmap?) {
@@ -61,8 +49,5 @@ class BgView(c: Context) : View(c) {
         c.drawColor(Color.BLACK)
         old?.let { draw(c, it, 1f - fade) }
         cur?.let { draw(c, it, fade) }
-        if (cur != null || old != null) c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), dim)
-        c.drawRect(0f, 0f, width.toFloat(), 120f * d, top)
-        c.drawRect(0f, height - 120f * d, width.toFloat(), height.toFloat(), bot)
     }
 }
