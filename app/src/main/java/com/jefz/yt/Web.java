@@ -8,6 +8,7 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.MotionEvent;
+import android.widget.FrameLayout;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.*;
@@ -127,7 +128,9 @@ public final class Web {
     // ================= pemutar =================
     /** Skrip halaman: hanya &lt;video&gt; yang terlihat, memenuhi WebView; status dilaporkan ke native tiap 400 ms. */
     private static final String PJS =
-            "(function(){if(window.jz)return;var jz=window.jz={vid:'',wq:0,qt:0};" +
+            "(function(){if(window.jz)return;var jz=window.jz={vid:'',wq:0,qt:0,want:true};" +
+            "var HP=HTMLMediaElement.prototype,op=HP.pause;jz.rp=function(v){op.call(v)};" +
+            "HP.pause=function(){if(jz.want!==false)return;op.call(this)};" +
             "try{Object.defineProperty(document,'hidden',{configurable:true,get:function(){return false}});" +
             "Object.defineProperty(document,'visibilityState',{configurable:true,get:function(){return 'visible'}});" +
             "document.addEventListener('visibilitychange',function(e){e.stopImmediatePropagation()},true);document.hasFocus=function(){return true};window.addEventListener('blur',function(e){e.stopImmediatePropagation()},true)}catch(e){}" +
@@ -143,8 +146,8 @@ public final class Web {
             "function setQ(h){var p=P();if(!p)return;try{if(!h){p.setPlaybackQualityRange('auto','auto');p.setPlaybackQuality('auto');return}" +
             "var a=p.getAvailableQualityLevels(),best=null;for(var i=0;i<a.length;i++){var x=L[a[i]];if(x&&x<=h&&(!best||x>L[best]))best=a[i]}" +
             "if(!best||p.getPlaybackQuality()===best)return;p.setPlaybackQualityRange(best,best);p.setPlaybackQuality(best)}catch(e){}}" +
-            "jz.play=function(){var v=V();if(v){var r=v.play();if(r&&r.catch)r.catch(function(){})}};" +
-            "jz.pause=function(){var v=V();if(v)v.pause()};" +
+            "jz.play=function(){jz.want=true;var v=V();if(v){var r=v.play();if(r&&r.catch)r.catch(function(){})}};" +
+            "jz.pause=function(){jz.want=false;var v=V();if(v)jz.rp(v)};" +
             "jz.seek=function(t){var v=V();if(v)v.currentTime=t};" +
             "jz.rate=function(r){var v=V();if(v)v.playbackRate=r;jz.sp=r};" +
             "jz.fit=function(m){var v=V();if(v)v.style.setProperty('object-fit',m,'important')};" +
@@ -152,7 +155,7 @@ public final class Web {
             "var ended=false;" +
             "setInterval(function(){var v=V();if(!v)return;" +
             "var m=(location.href.match(/[?&]v=([\\w-]{11})/)||[])[1];" +
-            "if(jz.vid&&m&&m!==jz.vid){if(!v.paused)v.pause();return}" +
+            "if(jz.vid&&m&&m!==jz.vid){if(!v.paused)jz.rp(v);return}" +
             "if(!v.classList.contains('jz-k'))v.classList.add('jz-k');" +
             "var pr=['transform','contain','filter','perspective','backdrop-filter','clip-path'];" +
             "for(var e=v.parentElement;e;e=e.parentElement){if(!e.__jz){e.__jz=1;for(var i=0;i<pr.length;i++)e.style.setProperty(pr[i],'none','important');e.style.setProperty('will-change','auto','important')}}" +
@@ -278,8 +281,8 @@ public final class Web {
     /** Pasang WebView pemutar ke wadah (lepas dari induk lama). */
     public static void attach(ViewGroup box) {
         HostView w = player(box.getContext());
-        w.setAlpha(1f);
-        if (w.getParent() == box) return;
+        w.setAlpha(1f); w.setScaleX(1f); w.setScaleY(1f);
+        if (w.getParent() == box && w.getLayoutParams() != null && w.getLayoutParams().width == -1) return;
         if (w.getParent() instanceof ViewGroup) ((ViewGroup) w.getParent()).removeView(w);
         box.addView(w, 0, new ViewGroup.LayoutParams(-1, -1));
     }
@@ -289,8 +292,24 @@ public final class Web {
         if (pl == null || WebPlayer.get(root.getContext()).idle()) return;
         if (pl.getParent() == root) return;
         if (pl.getParent() instanceof ViewGroup) ((ViewGroup) pl.getParent()).removeView(pl);
+        pl.setScaleX(1f); pl.setScaleY(1f);
         root.addView(pl, new ViewGroup.LayoutParams(1, 1));
         pl.setAlpha(0.01f);
+    }
+
+    /** Mini player: WebView tetap berukuran penuh (viewport sama dgn pemutar) lalu diperkecil secara visual ke kotak mini. */
+    public static void attachMini(FrameLayout box, int fullW, int boxW) {
+        HostView w = player(box.getContext());
+        int fh = fullW * 9 / 16;
+        w.setAlpha(1f);
+        ViewGroup.LayoutParams lp = w.getLayoutParams();
+        if (w.getParent() != box || lp == null || lp.width != fullW || lp.height != fh) {
+            if (w.getParent() instanceof ViewGroup) ((ViewGroup) w.getParent()).removeView(w);
+            box.addView(w, 0, new FrameLayout.LayoutParams(fullW, fh));
+        }
+        w.setPivotX(0f); w.setPivotY(0f);
+        float s = boxW / (float) fullW;
+        w.setScaleX(s); w.setScaleY(s);
     }
 
     public static void unpark() { if (pl != null) pl.setAlpha(1f); }

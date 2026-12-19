@@ -484,7 +484,10 @@ public class MainActivity extends Activity {
             miniTitle.setText(PlayerHolder.title);
             miniPlay.setImageResource(PlayerHolder.player.getPlayWhenReady() ? R.drawable.ic_pause : R.drawable.ic_play);
             // hanya saat Main tampil di depan; kalau tidak, jangan rebut WebView dari pemutar utama
-            if (resumed && !expOn) Web.attach(miniPv);
+            if (resumed && !expOn) {
+                android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+                Web.attachMini(miniPv, Math.min(dm.widthPixels, dm.heightPixels), dp(96));
+            }
         } else if (resumed && !expOn) Web.park(stack);
         layoutBars();
     }
