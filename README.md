@@ -6,6 +6,7 @@ Aplikasi Android **native** (UI seperti JefzYT: tema Glass Blur Water, daftar ka
 - **Data (Search, Home, Channel, Subscriptions, saran pencarian, komentar, info video):** WebView tersembunyi di `youtube.com`; panggilan InnerTube di-`fetch` dari dalam halaman itu (cookie/login WebView), lalu diurai native (`Web.java`, `Auth.java`).
 - **Pemutaran video:** elemen `<video>` milik YouTube di WebView (`m.youtube.com/watch`). Kontrol (play/pause, seek, kecepatan, kualitas, zoom) native lewat `WebPlayer` (media3 `SimpleBasePlayer`), jadi notifikasi/MediaSession, mini player dan PiP memakai antarmuka `Player` biasa.
 - Iklan: permintaan iklan diblokir + auto-skip. NewPipeExtractor & ExoPlayer tidak dipakai lagi.
+- **J'EQ** (tab di antara You dan Subscriptions): crossover L/R, gain Low/High, limiter, volume master, blokir iklan. Engine audio (`assets/eq.js`) jalan di video WebView; pengaturan native (`EqActivity`).
 - Login: tab You → Sign in with Google (WebView).
 
 ## Build

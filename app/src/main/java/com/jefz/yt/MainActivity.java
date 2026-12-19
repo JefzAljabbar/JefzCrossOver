@@ -50,6 +50,7 @@ public class MainActivity extends Activity {
     private TextView miniTitle;
     private final TextView[] chipViews = new TextView[CHIPS.length];
     private final LinearLayout[] tabs = new LinearLayout[4];
+    private LinearLayout eqTab;
     private float d;
     private int statusH, navInset, tab = 0, chip = 0, lastFirst, lastTop;
     private boolean navShown = true, wasLoggedIn, subsLoaded, resumed;
@@ -486,20 +487,23 @@ public class MainActivity extends Activity {
     private void buildNav() {
         nav = new LinearLayout(this);
         nav.setPadding(dp(8), dp(4), dp(8), dp(4));
-        for (int i = 0; i < 4; i++) {
+        for (int slot = 0; slot < 5; slot++) {
+            final boolean eq = slot == 3;   // urutan: Home, Shorts, You, J'EQ, Subscriptions
+            final int i = slot < 3 ? slot : slot - 1;
             final int idx = i;
             LinearLayout t = new LinearLayout(this);
             t.setOrientation(LinearLayout.VERTICAL);
             t.setGravity(Gravity.CENTER);
             ImageView ic = new ImageView(this);
-            ic.setImageResource(TAB_ICONS[i]);
+            ic.setImageResource(eq ? R.drawable.ic_eq : TAB_ICONS[i]);
             t.addView(ic, new LinearLayout.LayoutParams(dp(22), dp(22)));
             TextView tx = new TextView(this);
-            tx.setText(TAB_NAMES[i]); tx.setTextColor(JTheme.text()); tx.setTextSize(10);
+            tx.setText(eq ? "J'EQ" : TAB_NAMES[i]); tx.setTextColor(JTheme.text()); tx.setTextSize(10);
             tx.setGravity(Gravity.CENTER); tx.setSingleLine(true);
             tx.setPadding(0, dp(2), 0, 0);
             t.addView(tx, new LinearLayout.LayoutParams(-1, -2));
             t.setOnClickListener(v -> {
+                if (eq) { startActivity(new Intent(this, EqActivity.class)); return; }
                 if (idx == 1) { openShorts(); return; }
                 if (idx == tab && idx == 0) { home.lv.smoothScrollToPosition(0); setNav(true); return; }
                 selectTab(idx);
@@ -507,7 +511,8 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1f);
             lp.setMargins(dp(3), 0, dp(3), 0);
             nav.addView(t, lp);
-            tabs[i] = t;
+            if (eq) { eqTab = t; t.setBackground(new Blur.Glass(t, navSrc, 22 * d, 0x55000000, 0x55FFFFFF, d)); }
+            else tabs[i] = t;
         }
         stack.addView(nav, new FrameLayout.LayoutParams(-1, dp(58), Gravity.BOTTOM));
         styleTabs();
@@ -519,6 +524,7 @@ public class MainActivity extends Activity {
             tabs[i].setBackground(new Blur.Glass(tabs[i], navSrc, 22 * d, i == tab ? 0x66FFFFFF : 0x55000000, i == tab ? 0xAAFFFFFF : 0x55FFFFFF, d));
             tabs[i].setAlpha(1f);
         }
+        if (eqTab != null) eqTab.setBackground(new Blur.Glass(eqTab, navSrc, 22 * d, 0x55000000, 0x55FFFFFF, d));
     }
 
     private void selectTab(int i) { selectTab(i, true); }

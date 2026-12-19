@@ -155,7 +155,7 @@ public final class Web {
             "if(!v.classList.contains('jz-k'))v.classList.add('jz-k');" +
             "var pr=['transform','contain','filter','perspective','backdrop-filter','clip-path'];" +
             "for(var e=v.parentElement;e;e=e.parentElement){if(!e.__jz){e.__jz=1;for(var i=0;i<pr.length;i++)e.style.setProperty(pr[i],'none','important');e.style.setProperty('will-change','auto','important')}}" +
-            "var p=P(),ad=!!(p&&p.classList.contains('ad-showing'));" +
+            "var p=P(),ad=!!(p&&jz.ab!==0&&p.classList.contains('ad-showing'));" +
             "if(ad){v.muted=true;try{if(isFinite(v.duration)&&v.duration>0)v.currentTime=v.duration}catch(e){}" +
             "var b=document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-ad-skip-button-container button');if(b)b.click()}" +
             "else if(v.muted&&jz.mu){v.muted=false;jz.mu=0}" +
@@ -168,6 +168,23 @@ public final class Web {
             "w:v.videoWidth,h:v.videoHeight,s:(v.readyState<3&&!v.paused)||ad,q:qs()}))}," + "400)})();";
 
     private static HostView pl;
+    private static String eqJs;
+
+    private static String script() {
+        if (eqJs == null) {
+            try (java.io.InputStream in = app.getAssets().open("eq.js")) {
+                java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+                byte[] b = new byte[8192]; int n;
+                while ((n = in.read(b)) > 0) o.write(b, 0, n);
+                eqJs = o.toString("UTF-8");
+            } catch (Exception e) { eqJs = ""; }
+        }
+        return PJS + "\n" + eqJs;
+    }
+
+    static void eval(final String code) {
+        ui.post(() -> { if (pl != null) pl.evaluateJavascript(code, null); });
+    }
     private static String curVid = "";
     private static boolean docStart;
 
@@ -200,7 +217,7 @@ public final class Web {
         pl.addJavascriptInterface(new PlayBridge(), "JP");
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                WebViewCompat.addDocumentStartJavaScript(pl, PJS, new HashSet<>(Arrays.asList("https://m.youtube.com", "https://www.youtube.com")));
+                WebViewCompat.addDocumentStartJavaScript(pl, script(), new HashSet<>(Arrays.asList("https://m.youtube.com", "https://www.youtube.com")));
                 docStart = true;
             }
         } catch (Throwable ignored) { }
@@ -210,11 +227,12 @@ public final class Web {
                 return h == null || !(h.endsWith("youtube.com") || h.endsWith("google.com"));
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
-                return isAd(r.getUrl()) ? new WebResourceResponse("text/plain", "utf-8", 204, "No Content", new HashMap<>(), new ByteArrayInputStream(new byte[0])) : null;
+                return Eq.adblock && isAd(r.getUrl()) ? new WebResourceResponse("text/plain", "utf-8", 204, "No Content", new HashMap<>(), new ByteArrayInputStream(new byte[0])) : null;
             }
-            @Override public void onPageStarted(WebView v, String url, Bitmap f) { if (!docStart) v.evaluateJavascript(PJS, null); }
+            @Override public void onPageStarted(WebView v, String url, Bitmap f) { if (!docStart) v.evaluateJavascript(script(), null); }
             @Override public void onPageFinished(WebView v, String url) {
-                v.evaluateJavascript(PJS, null);
+                v.evaluateJavascript(script(), null);
+                Eq.sync(app);
                 v.evaluateJavascript("window.jz&&(jz.vid=" + JSONObject.quote(curVid) + ")", null);
                 CookieManager.getInstance().flush();
             }

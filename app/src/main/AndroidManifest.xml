@@ -29,6 +29,7 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode" />
 
         <activity android:name=".SearchActivity" android:exported="false" android:windowSoftInputMode="stateVisible|adjustResize" />
+        <activity android:name=".EqActivity" android:exported="false" />
         <activity android:name=".ListActivity" android:exported="false" />
         <activity android:name=".ShortsActivity" android:exported="false"
             android:theme="@style/ShortsTheme"
