@@ -21,25 +21,25 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.7
+          gradle-version: 8.9
 
       - name: Decode keystore
         run: base64 -d jefz.keystore.b64 > jefz.keystore
 
       - name: Build release APK
-        run: gradle assembleRelease --no-daemon
+        run: gradle assembleRelease -PversionCode=${{ github.run_number }}0 -PversionName=2.0.${{ github.run_number }} --no-daemon
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk JefzYT.apk
+        run: cp app/build/outputs/apk/release/app-release.apk JefzCrossOver.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: JefzYT
-          path: JefzYT.apk
+          name: JefzCrossOver
+          path: JefzCrossOver.apk
 
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.${{ github.run_number }}
-          name: JefzYT v1.2.${{ github.run_number }}
-          files: JefzYT.apk
+          tag_name: v2.0.${{ github.run_number }}
+          name: JefzCrossOver v2.0.${{ github.run_number }}
+          files: JefzCrossOver.apk

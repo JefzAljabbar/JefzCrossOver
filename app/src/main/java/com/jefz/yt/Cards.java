@@ -1,0 +1,209 @@
+package com.jefz.yt;
+
+import android.app.Activity;
+import android.graphics.Outline;
+import android.graphics.PorterDuff;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewOutlineProvider;
+import android.widget.*;
+
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.resource.bitmap.RoundedCorners;
+import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions;
+
+
+import java.util.Locale;
+
+/** Kartu kaca + helper blur latar. */
+public final class Cards {
+    private Cards() { }
+
+    static String one(double v) {
+        String s = String.format(Locale.US, "%.1f", v);
+        return s.endsWith(".0") ? s.substring(0, s.length() - 2) : s;
+    }
+
+    public static String count(long n) {
+        if (n < 0) return "";
+        if (n >= 1_000_000_000L) return one(n / 1e9) + "B";
+        if (n >= 1_000_000L) return one(n / 1e6) + "M";
+        if (n >= 1000) return one(n / 1e3) + "K";
+        return String.valueOf(n);
+    }
+
+    public static String dur(long s) {
+        if (s <= 0) return "";
+        long h = s / 3600, m = (s % 3600) / 60, x = s % 60;
+        return h > 0 ? String.format(Locale.US, "%d:%02d:%02d", h, m, x) : String.format(Locale.US, "%d:%02d", m, x);
+    }
+
+    /** Isi ImageView dengan versi blur (diperkecil lalu dihaluskan) + transisi halus. */
+    public static void blur(Activity a, String url, ImageView iv) {
+        if (url == null || url.isEmpty()) return;
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        iv.setColorFilter(0x880A0A0A, PorterDuff.Mode.SRC_OVER);
+        Glide.with(a).load(url).override(20, 12).centerCrop()
+                .transition(DrawableTransitionOptions.withCrossFade(500)).into(iv);
+    }
+
+    /** Efek tumpukan (seperti folder): dua lapisan menyembul di atas thumbnail Mix/playlist. Tinggi tambahan = 2 * stepDp. */
+    static void layers(Activity a, FrameLayout tf, float d, int stepDp) {
+        int step = Math.round(stepDp * d);
+        tf.setPadding(0, step * 2, 0, 0);
+        int[] fill = {0x44FFFFFF, 0x77FFFFFF};
+        float[] inset = {2.5f, 1.25f};
+        for (int i = 0; i < 2; i++) {
+            View v = new View(a);
+            GradientDrawable g = new GradientDrawable();
+            g.setColor(fill[i]); g.setStroke(Math.max(1, Math.round(d)), 0x99FFFFFF); g.setCornerRadius(8 * d);
+            v.setBackground(g);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, step * 3, Gravity.TOP);
+            int m = Math.round(inset[i] * step);
+            lp.setMargins(m, i * step, m, 0);
+            tf.addView(v, lp);
+        }
+    }
+
+    /** Lencana kecil di pojok kanan bawah thumbnail (durasi / Mix). */
+    static void badge(Activity a, FrameLayout tf, String text, float d) {
+        TextView b = new TextView(a);
+        b.setText(text); b.setTextColor(0xFFFFFFFF); b.setTextSize(11);
+        b.setPadding(Math.round(5 * d), Math.round(1 * d), Math.round(5 * d), Math.round(1 * d));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xCC000000); g.setCornerRadius(5 * d);
+        b.setBackground(g);
+        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+        bp.setMargins(0, 0, Math.round(6 * d), Math.round(6 * d));
+        tf.addView(b, bp);
+    }
+
+    public static View card(Activity a, Video it, float d) {
+        FrameLayout f = new FrameLayout(a);
+        f.setBackgroundColor(0x22121212);
+        final float r = 18 * d;
+        f.setClipToOutline(true);
+        f.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), r); }
+        });
+        ImageView bg = new ImageView(a);
+        blur(a, it.thumb, bg);
+        bg.setAlpha(0.7f);
+        f.addView(bg, new FrameLayout.LayoutParams(-1, -1));
+        View shine = new View(a);
+        shine.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0x30FFFFFF, 0x06FFFFFF}));
+        f.addView(shine, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout c = new LinearLayout(a);
+        c.setOrientation(LinearLayout.VERTICAL);
+        int p = Math.round(8 * d);
+        c.setPadding(p, p, p, p);
+        FrameLayout tf = new FrameLayout(a);
+        boolean isP = it.type.equals("p");
+        if (isP) layers(a, tf, d, 6);
+        ImageView iv = new ImageView(a);
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        tf.addView(iv, new FrameLayout.LayoutParams(-1, -1));
+        if (!it.thumb.isEmpty())
+            Glide.with(a).load(it.thumb).transform(new RoundedCorners(Math.round(12 * d)))
+                    .transition(DrawableTransitionOptions.withCrossFade(250)).into(iv);
+        if (isP) {
+            TextView mb = new TextView(a);
+            mb.setText(it.meta.isEmpty() ? "Mix / Playlist" : "Mix • " + it.meta); mb.setTextColor(JTheme.text()); mb.setTextSize(11);
+            mb.setPadding(Math.round(7 * d), Math.round(2 * d), Math.round(7 * d), Math.round(2 * d));
+            GradientDrawable g2 = new GradientDrawable();
+            g2.setColor(0xCC000000); g2.setCornerRadius(6 * d);
+            mb.setBackground(g2);
+            FrameLayout.LayoutParams mp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+            mp.setMargins(0, 0, Math.round(8 * d), Math.round(8 * d));
+            tf.addView(mb, mp);
+        }
+        if (!it.dur.isEmpty() && !isP) {   // untuk Mix/playlist 'dur' berisi id video, jangan ditampilkan
+            TextView b = new TextView(a);
+            b.setText(it.dur); b.setTextColor(JTheme.text()); b.setTextSize(11);
+            b.setPadding(Math.round(6 * d), Math.round(2 * d), Math.round(6 * d), Math.round(2 * d));
+            GradientDrawable g = new GradientDrawable();
+            g.setColor(0xCC000000); g.setCornerRadius(6 * d);
+            b.setBackground(g);
+            FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+            bp.setMargins(0, 0, p, p);
+            tf.addView(b, bp);
+        }
+        int w = a.getResources().getDisplayMetrics().widthPixels - Math.round(56 * d);
+        c.addView(tf, new LinearLayout.LayoutParams(-1, w * 9 / 16 + (isP ? Math.round(12 * d) : 0)));
+        TextView t = new TextView(a);
+        t.setText(it.title); t.setTextColor(JTheme.text()); t.setTextSize(15);
+        t.setMaxLines(2); t.setPadding(p / 2, p, p / 2, 0);
+        c.addView(t);
+        TextView s = new TextView(a);
+        s.setText(it.channel + (it.meta.isEmpty() ? "" : " • " + it.meta));
+        s.setTextColor(JTheme.sub()); s.setTextSize(12); s.setMaxLines(1);
+        s.setPadding(p / 2, 2, p / 2, 0);
+        c.addView(s);
+        f.addView(c, new FrameLayout.LayoutParams(-1, -2));
+
+        GradientDrawable fg = new GradientDrawable();
+        fg.setCornerRadius(r);
+        fg.setStroke(Math.max(1, Math.round(d)), 0x66FFFFFF);
+        f.setForeground(fg);
+        return f;
+    }
+
+    /** Baris ringkas: thumbnail kiri, teks kanan (riwayat, playlist, antrean). */
+    public static View row(Activity a, Video it, float d, boolean hi) {
+        int p = Math.round(8 * d);
+        LinearLayout r = new LinearLayout(a);
+        r.setPadding(p, p / 2, p, p / 2);
+        if (hi) r.setBackgroundColor(0x33FFFFFF);
+        if (it.type.equals("c")) {   // baris channel: logo bulat + nama
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            ImageView av = new ImageView(a);
+            r.addView(av, new LinearLayout.LayoutParams(Math.round(56 * d), Math.round(56 * d)));
+            if (!it.thumb.isEmpty()) Glide.with(a).load(it.thumb).transform(new com.bumptech.glide.load.resource.bitmap.CircleCrop()).into(av);
+            TextView nm = new TextView(a);
+            nm.setText(it.title); nm.setTextColor(JTheme.text()); nm.setTextSize(15); nm.setSingleLine(true);
+            nm.setPadding(Math.round(14 * d), 0, 0, 0);
+            r.addView(nm, new LinearLayout.LayoutParams(0, -2, 1f));
+            return r;
+        }
+        FrameLayout tf = new FrameLayout(a);
+        boolean isP = it.type.equals("p");
+        if (isP) layers(a, tf, d, 4);
+        ImageView iv = new ImageView(a);
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        tf.addView(iv, new FrameLayout.LayoutParams(-1, -1));
+        if (!it.thumb.isEmpty())
+            Glide.with(a).load(it.thumb).transform(new RoundedCorners(Math.round(8 * d))).into(iv);
+        String bt = it.type.equals("p") ? "Mix/List" : it.dur;
+        if (!bt.isEmpty()) {
+            TextView b = new TextView(a);
+            b.setText(bt); b.setTextColor(JTheme.text()); b.setTextSize(11);
+            b.setPadding(Math.round(5 * d), Math.round(1 * d), Math.round(5 * d), Math.round(1 * d));
+            GradientDrawable g = new GradientDrawable();
+            g.setColor(0xCC000000); g.setCornerRadius(5 * d);
+            b.setBackground(g);
+            FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+            bp.setMargins(0, 0, p / 2, p / 2);
+            tf.addView(b, bp);
+        }
+        r.addView(tf, new LinearLayout.LayoutParams(Math.round(160 * d), Math.round(90 * d) + (isP ? Math.round(8 * d) : 0)));
+        LinearLayout tx = new LinearLayout(a);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        tx.setPadding(p + 2, 0, 0, 0);
+        TextView t = new TextView(a);
+        t.setText(it.title); t.setTextColor(JTheme.text()); t.setTextSize(14); t.setMaxLines(3);
+        tx.addView(t);
+        TextView s = new TextView(a);
+        s.setText(it.channel); s.setTextColor(JTheme.sub()); s.setTextSize(12); s.setMaxLines(1);
+        s.setPadding(0, Math.round(4 * d), 0, 0);
+        tx.addView(s);
+        if (!it.meta.isEmpty()) {
+            TextView m = new TextView(a);
+            m.setText(it.meta); m.setTextColor(JTheme.sub()); m.setTextSize(12); m.setMaxLines(1);
+            tx.addView(m);
+        }
+        r.addView(tx, new LinearLayout.LayoutParams(0, -2, 1f));
+        return r;
+    }
+}

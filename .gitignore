@@ -1,7 +1,7 @@
-.gradle/
 build/
+.gradle/
 local.properties
-.idea/
 *.iml
-.DS_Store
-jefz.keystore
+.idea/
+app/build/
+out/

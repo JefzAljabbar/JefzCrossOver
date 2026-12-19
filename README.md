@@ -1,0 +1,24 @@
+# JefzCrossOver
+
+Aplikasi Android **native** (UI seperti JefzYT: tema Glass Blur Water, daftar kartu, pemutar, mini player, Shorts) dengan **jalur data lewat WebView**.
+
+## Cara kerja
+- **Data (Search, Home, Channel, Subscriptions, saran pencarian, komentar, info video):** WebView tersembunyi di `youtube.com`; panggilan InnerTube di-`fetch` dari dalam halaman itu (cookie/login WebView), lalu diurai native (`Web.java`, `Auth.java`).
+- **Pemutaran video:** elemen `<video>` milik YouTube di WebView (`m.youtube.com/watch`). Kontrol (play/pause, seek, kecepatan, kualitas, zoom) native lewat `WebPlayer` (media3 `SimpleBasePlayer`), jadi notifikasi/MediaSession, mini player dan PiP memakai antarmuka `Player` biasa.
+- Iklan: permintaan iklan diblokir + auto-skip. NewPipeExtractor & ExoPlayer tidak dipakai lagi.
+- Login: tab You → Sign in with Google (WebView).
+
+## Build
+GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap `jefz.keystore.b64` (applicationId `com.jefz.crossover`, bisa menimpa CrossOver lama).
+
+## Keterbatasan
+- Download offline dihapus (tidak ada URL stream langsung). Mini player menampilkan kontrol tanpa gambar video.
+- Selector/skrip halaman YouTube (`PJS` di `Web.java`) bisa perlu disesuaikan bila YouTube mengubah halaman.
+
+## Riwayat perubahan
+(Tambahkan entri baru di bagian ini setiap update; tidak ada file CHANGES terpisah.)
+
+### v2.0.0
+- Ubah total dari WebView-overlay menjadi UI native; data & video tetap lewat WebView.
+- Shorts: daftar via WebView, putar di WebView, geser atas/bawah.
+- Sebelumnya (v1.5.7): kaca mini player sebagai latar halaman video, swipe native, kartu feed dari struktur DOM.
