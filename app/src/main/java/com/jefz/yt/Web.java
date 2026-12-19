@@ -141,13 +141,13 @@ public final class Web {
             "function qs(){var p=P(),a=[];try{a=p.getAvailableQualityLevels()}catch(e){}var o=[];for(var i=0;i<a.length;i++)if(L[a[i]])o.push(L[a[i]]);return o}" +
             "function setQ(h){var p=P();if(!p)return;try{if(!h){p.setPlaybackQualityRange('auto','auto');p.setPlaybackQuality('auto');return}" +
             "var a=p.getAvailableQualityLevels(),best=null;for(var i=0;i<a.length;i++){var x=L[a[i]];if(x&&x<=h&&(!best||x>L[best]))best=a[i]}" +
-            "if(!best)return;p.setPlaybackQualityRange(best,best);p.setPlaybackQuality(best)}catch(e){}}" +
+            "if(!best||p.getPlaybackQuality()===best)return;p.setPlaybackQualityRange(best,best);p.setPlaybackQuality(best)}catch(e){}}" +
             "jz.play=function(){var v=V();if(v){var r=v.play();if(r&&r.catch)r.catch(function(){})}};" +
             "jz.pause=function(){var v=V();if(v)v.pause()};" +
             "jz.seek=function(t){var v=V();if(v)v.currentTime=t};" +
             "jz.rate=function(r){var v=V();if(v)v.playbackRate=r;jz.sp=r};" +
             "jz.fit=function(m){var v=V();if(v)v.style.setProperty('object-fit',m,'important')};" +
-            "jz.q=function(h){jz.wq=h;jz.qt=0;setQ(h)};" +
+            "jz.q=function(h){jz.wq=h;jz.qt=0;jz.qn=0;setQ(h)};" +
             "var ended=false;" +
             "setInterval(function(){var v=V();if(!v)return;" +
             "var m=(location.href.match(/[?&]v=([\\w-]{11})/)||[])[1];" +
@@ -162,7 +162,7 @@ public final class Web {
             "if(v.volume<1){v.volume=1;try{if(p&&p.setVolume)p.setVolume(100)}catch(e){}}}" +
             "if(ad)jz.mu=1;" +
             "if(jz.sp&&!ad&&v.playbackRate!==jz.sp)v.playbackRate=jz.sp;" +
-            "if(jz.wq&&!ad&&Date.now()-jz.qt>3000){jz.qt=Date.now();setQ(jz.wq)}" +
+            "if(jz.wq&&!ad&&jz.qn<3&&!v.paused&&v.readyState>=3&&Date.now()-jz.qt>5000){jz.qt=Date.now();jz.qn++;setQ(jz.wq)}" +
             "var bf=v.buffered.length?v.buffered.end(v.buffered.length-1):0;" +
             "var e2=v.ended&&!ad;" +
             "window.JP&&JP.st(JSON.stringify({p:!v.paused,c:v.currentTime,d:isFinite(v.duration)?v.duration:0,b:bf,e:e2,r:v.playbackRate," +
