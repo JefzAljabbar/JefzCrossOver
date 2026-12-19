@@ -30,6 +30,7 @@ import okhttp3.Response;
 public class SearchActivity extends Activity {
     private final List<String> sugg = new ArrayList<>();
     private final Set<String> hist = new HashSet<>();   // saran yang berasal dari riwayat (akun Google / lokal)
+    private Set<String> acctHist = new HashSet<>();
     private BaseAdapter sa;
     private ListView sl;
     private FeedList fl;
@@ -142,16 +143,18 @@ public class SearchActivity extends Activity {
         if (pending != null) h.removeCallbacks(pending);
         final boolean in = Auth.loggedIn(this);
         note.setVisibility(View.GONE);
-        if (s.isEmpty()) return;
+        if (s.isEmpty() && !in) return;
         pending = () -> new Thread(() -> {
             final List<String> acct = new ArrayList<>(), pub = new ArrayList<>();
-            final StringBuilder err = new StringBuilder();
-            if (!s.isEmpty()) {   // saran personal akun saat mengetik (kotak kosong: hanya riwayat lokal, riwayat akun Google tidak bisa diambil)
-                try { acct.addAll(Auth.accountSuggest(this, s)); }
-                catch (Throwable e) { err.append(e.getMessage()); }
+            final Set<String> hh = new HashSet<>();
+            try {   // lewat WebView: riwayat + saran akun (kotak kosong = riwayat akun)
+                for (String[] x : Auth.suggest(this, s)) { acct.add(x[0]); if (x[1].equals("1")) hh.add(x[0]); }
+            } catch (Throwable e1) {
+                if (!s.isEmpty()) try { acct.addAll(Auth.accountSuggest(this, s)); } catch (Throwable ignored) { }
             }
             runOnUiThread(() -> {
                 if (!q.getText().toString().trim().equals(s)) return;
+                acctHist = hh;
                 applySuggest(acct, local, pub, s.isEmpty());
                 note.setVisibility(View.GONE);
             });
@@ -163,7 +166,7 @@ public class SearchActivity extends Activity {
     private void applySuggest(List<String> acct, List<String> local, List<String> pub, boolean emptyQuery) {
         sugg.clear(); hist.clear();
         Set<String> seen = new HashSet<>();
-        for (String x : acct) if (seen.add(x.toLowerCase())) { sugg.add(x); if (emptyQuery) hist.add(x); }
+        for (String x : acct) if (seen.add(x.toLowerCase())) { sugg.add(x); if (emptyQuery || acctHist.contains(x)) hist.add(x); }
         for (String x : local) if (seen.add(x.toLowerCase())) { sugg.add(x); hist.add(x); }
         for (String x : pub) if (seen.add(x.toLowerCase())) sugg.add(x);
         sa.notifyDataSetChanged();

@@ -81,6 +81,7 @@ public final class Auth {
     /** Panggil endpoint InnerTube dan kembalikan JSON mentah. */
     public static String raw(Context c, String endpoint, JSONObject extra, boolean needLogin) throws Exception {
         if (needLogin && !loggedIn(c)) throw new IOException("Please log in first");
+        if (loggedIn(c)) syncCookies(c);
         JSONObject cl = new JSONObject().put("clientName", "WEB").put("clientVersion", Web.clientVersion())
                 .put("hl", "en").put("gl", "ID");
         JSONObject body = new JSONObject().put("context", new JSONObject().put("client", cl));
@@ -284,6 +285,44 @@ public final class Auth {
             for (int i = 0; i < a.length(); i++) { String r = durIn(a.opt(i)); if (!r.isEmpty()) return r; }
         }
         return "";
+    }
+
+    /** Pastikan sesi login (cookie tersimpan) ada di WebView yang dipakai mesin data; tanpa ini feed jadi tidak sesuai akun. */
+    static void syncCookies(Context c) {
+        try {
+            CookieManager cm = CookieManager.getInstance();
+            cm.setAcceptCookie(true);
+            String cur = cm.getCookie("https://www.youtube.com"), ck = cookie(c);
+            if (ck.isEmpty() || (cur != null && cur.contains("SAPISID"))) return;
+            for (String kv : ck.split(";\\s*"))
+                if (kv.contains("=")) cm.setCookie("https://www.youtube.com", kv + "; Domain=.youtube.com; Path=/; Secure");
+            cm.flush();
+        } catch (Throwable ignored) { }
+    }
+
+    /** Saran + riwayat pencarian akun lewat WebView (InnerTube, same-origin). q kosong = riwayat pencarian akun. {teks, "1" bila dari riwayat}. */
+    public static List<String[]> suggest(Context c, String q) throws Exception {
+        String s = raw(c, "search/get_search_suggestions", new JSONObject().put("input", q), false);
+        List<String[]> out = new ArrayList<>();
+        collectSugg(new JSONObject(s), out, new HashSet<>());
+        return out;
+    }
+
+    private static void collectSugg(Object o, List<String[]> out, Set<String> seen) {
+        if (o instanceof JSONObject) {
+            JSONObject j = (JSONObject) o;
+            JSONObject r = j.optJSONObject("searchSuggestionRenderer");
+            if (r != null) {
+                String t = txt(r.optJSONObject("suggestion")).trim();
+                if (!t.isEmpty() && seen.add(t.toLowerCase())) out.add(new String[]{t, r.toString().contains("feedbackToken") ? "1" : "0"});
+                return;
+            }
+            Iterator<String> k = j.keys();
+            while (k.hasNext()) collectSugg(j.opt(k.next()), out, seen);
+        } else if (o instanceof JSONArray) {
+            JSONArray a = (JSONArray) o;
+            for (int i = 0; i < a.length(); i++) collectSugg(a.opt(i), out, seen);
+        }
     }
 
     /** Saran/riwayat pencarian personal dari akun Google (endpoint yang dipakai kotak cari youtube.com). */

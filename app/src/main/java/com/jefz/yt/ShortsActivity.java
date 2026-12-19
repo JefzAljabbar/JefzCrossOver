@@ -104,14 +104,47 @@ public class ShortsActivity extends Activity {
         loading = true;
         new Thread(() -> {
             try {
-                Auth.Page p = token == null ? Auth.page(this, "search", new JSONObject().put("query", "#shorts"))
-                        : Auth.page(this, "search", new JSONObject().put("continuation", token));
+                final boolean acct = Auth.loggedIn(this);
                 final List<Video> add = new ArrayList<>();
-                for (Video v : p.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
-                if (add.isEmpty()) for (Video v : p.items) if (v.type.equals("v") && seen.add(v.id)) add.add(v);
-                final String nt = p.next;
+                String nt;
+                if (!acct) {   // tamu: pencarian umum
+                    Auth.Page p = token == null ? Auth.page(this, "search", new JSONObject().put("query", "#shorts"))
+                            : Auth.page(this, "search", new JSONObject().put("continuation", token));
+                    for (Video v : p.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
+                    if (add.isEmpty()) for (Video v : p.items) if (v.type.equals("v") && seen.add(v.id)) add.add(v);
+                    nt = p.next;
+                } else {   // login: Shorts dari feed akun (rekomendasi personal), bukan pencarian umum
+                    String tk = token;
+                    if (tk == null) {   // halaman Shorts akun, lalu beranda akun (rak Shorts personal)
+                        for (String id : new String[]{"FEshorts", "FEwhat_to_watch"}) {
+                            Auth.Page p = null;
+                            try { p = Auth.browse(this, id); } catch (Throwable ignored) { }
+                            if (p == null) continue;
+                            for (Video v : p.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
+                            tk = p.next;
+                            for (int n = 0; n < 4 && add.isEmpty() && tk != null; n++) {   // rak Shorts bisa ada di halaman lanjutan
+                                Auth.Page q = Auth.page(this, "browse", new JSONObject().put("continuation", tk));
+                                for (Video v : q.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
+                                tk = q.next;
+                            }
+                            if (!add.isEmpty()) break;
+                        }
+                        if (add.isEmpty()) throw new java.io.IOException("Shorts akun belum termuat, coba lagi");
+                        nt = tk;
+                    } else {
+                        Auth.Page p = Auth.page(this, "browse", new JSONObject().put("continuation", tk));
+                        for (Video v : p.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
+                        nt = p.next;
+                        for (int n = 0; n < 4 && add.isEmpty() && nt != null; n++) {
+                            Auth.Page q = Auth.page(this, "browse", new JSONObject().put("continuation", nt));
+                            for (Video v : q.items) if (v.type.equals("s") && seen.add(v.id)) add.add(v);
+                            nt = q.next;
+                        }
+                    }
+                }
+                final String ntf = nt;
                 runOnUiThread(() -> {
-                    token = nt; list.addAll(add); loading = false;
+                    token = ntf; list.addAll(add); loading = false;
                     if (cur < 0 && !list.isEmpty()) show(0);
                 });
             } catch (Throwable e) { runOnUiThread(() -> { loading = false; if (cur < 0) cap.setText("Failed to load: " + e.getMessage()); }); }

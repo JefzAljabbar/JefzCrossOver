@@ -284,7 +284,7 @@ public class MainActivity extends Activity {
     private void loadHome() {
         ambTop = ""; ambBot = "";
         String c = CHIPS[chip];
-        if (chip == 0) home.load(Auth.loggedIn(this) ? homeLoader() : FeedList.search(this, "trending", null), "home:" + Auth.loggedIn(this));
+        if (chip == 0) home.load(Auth.loggedIn(this) ? homeLoader() : FeedList.search(this, "trending", null), "home2:" + Auth.loggedIn(this));
         else if (c.equals("Mix")) home.load(FeedList.search(this, "mix", "EgIQAw=="));
         else if (c.equals("Live")) home.load(FeedList.search(this, "live", "EgJAAQ=="));
         else home.load(FeedList.search(this, c.toLowerCase(), null));
@@ -298,13 +298,14 @@ public class MainActivity extends Activity {
             if (tk != null) return Auth.page(this, homeEp, new org.json.JSONObject().put("continuation", tk));
             homeEp = "browse";
             Auth.Page p = null;
-            for (int i = 0; i < 3; i++) {
-                try { p = Auth.browse(this, "FEwhat_to_watch"); } catch (Throwable e) { p = null; }
+            Throwable last = null;
+            for (int i = 0; i < 5; i++) {
+                try { p = Auth.browse(this, "FEwhat_to_watch"); last = null; } catch (Throwable e) { p = null; last = e; }
                 if (p != null && !p.items.isEmpty()) return p;
-                try { Thread.sleep(900); } catch (InterruptedException ignored) { }
+                try { Thread.sleep(1200); } catch (InterruptedException ignored) { }
             }
-            homeEp = "search";   // tetap tampilkan video walau beranda akun kosong
-            return Auth.page(this, "search", new org.json.JSONObject().put("query", "trending"));
+            // rekomendasi WAJIB dari akun: tidak ada cadangan 'trending' yang bukan milik akun
+            throw new java.io.IOException(last != null ? String.valueOf(last.getMessage()) : "Beranda akun belum termuat, tarik untuk muat ulang");
         };
     }
 
