@@ -10,6 +10,7 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.media.AudioManager
 import android.net.Uri
@@ -34,12 +35,15 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import java.io.ByteArrayInputStream
+import java.net.HttpURLConnection
+import java.net.URL
 
 // WebView yang tidak ikut "disembunyikan" saat app ke background, jadi YouTube tidak berhenti.
 class BgWebView(c: Context) : WebView(c) {
@@ -51,11 +55,13 @@ class BgWebView(c: Context) : WebView(c) {
 class MainActivity : AppCompatActivity() {
     private lateinit var root: FrameLayout
     private lateinit var web: WebView
-    private lateinit var water: WaterView
+    private lateinit var bgView: BgView
+    private var bgUrl = ""
+    private var insT = 0
+    private var insB = 0
     private var cv: View? = null
     private var cvCb: WebChromeClient.CustomViewCallback? = null
     private var docStart = false
-    private var waterOn = true          // halaman feed = animasi air jalan; halaman video = berhenti
     private var curBright = -1f         // kecerahan hasil gestur (pecahan 0..1)
     private var volAcc = 0f             // volume hasil gestur (pecahan 0..1)
     private val am by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
@@ -108,14 +114,69 @@ class MainActivity : AppCompatActivity() {
             return Math.round(v * 100)
         }
 
-        /** "feed" = animasi latar air jalan; selain itu (watch/shorts/search) berhenti. */
+        /** Gambar latar (thumbnail) dari halaman; "" = kembali hitam. Hanya host gambar YouTube/Google yang diterima. */
         @JavascriptInterface
-        fun page(kind: String) {
-            runOnUiThread { waterOn = kind == "feed"; applyWater() }
+        fun bg(url: String) { runOnUiThread { loadBg(url) } }
+    }
+
+    private fun loadBg(url: String) {
+        if (url == bgUrl) return
+        bgUrl = url
+        if (url.isEmpty()) { bgView.set(null); return }
+        val ok = runCatching {
+            val u = URL(url)
+            val h = u.host ?: ""
+            u.protocol == "https" && (h.endsWith("ytimg.com") || h.endsWith("ggpht.com") || h.endsWith("googleusercontent.com"))
+        }.getOrDefault(false)
+        if (!ok) return
+        Thread {
+            val bmp = runCatching { fetchBlur(url) }.getOrNull()
+            runOnUiThread { if (url == bgUrl) bgView.set(bmp) }
+        }.start()
+    }
+
+    /** Unduh gambar -> kecilkan -> kaburkan (kecil lalu diperbesar halus = blur kuat, murah). */
+    private fun fetchBlur(url: String): Bitmap? {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 8000; c.readTimeout = 8000
+        val raw = try { c.inputStream.use { it.readBytes() } } finally { c.disconnect() }
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(raw, 0, raw.size, o)
+        var sz = 1
+        while (o.outWidth / sz > 400) sz *= 2
+        val d = BitmapFactory.decodeByteArray(raw, 0, raw.size, BitmapFactory.Options().apply { inSampleSize = sz }) ?: return null
+        val w = 56
+        val h = Math.max(2, d.height * w / d.width)
+        val sm = Bitmap.createScaledBitmap(d, w, h, true)
+        val a = IntArray(w * h); val t = IntArray(w * h)
+        sm.getPixels(a, 0, w, 0, 0, w, h)
+        for (i in 0 until 2) { boxPass(a, t, w, h, 3, true); boxPass(t, a, w, h, 3, false) }
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(a, 0, w, 0, 0, w, h)
+        return out
+    }
+
+    private fun boxPass(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int, horiz: Boolean) {
+        val lines = if (horiz) h else w
+        val len = if (horiz) w else h
+        for (line in 0 until lines) for (i in 0 until len) {
+            var rr = 0; var g = 0; var bb = 0; var n = 0
+            for (k in -r..r) {
+                val j = i + k
+                if (j < 0 || j >= len) continue
+                val px = if (horiz) src[line * w + j] else src[j * w + line]
+                rr += (px shr 16) and 255; g += (px shr 8) and 255; bb += px and 255; n++
+            }
+            val o = (0xFF shl 24) or ((rr / n) shl 16) or ((g / n) shl 8) or (bb / n)
+            if (horiz) dst[line * w + i] = o else dst[i * w + line] = o
         }
     }
 
-    private fun applyWater() { if (waterOn && cv == null) water.resumeAnim() else water.pauseAnim() }
+    private fun applyInsets() {
+        val lp = web.layoutParams as FrameLayout.LayoutParams
+        lp.topMargin = insT; lp.bottomMargin = insB
+        web.layoutParams = lp
+    }
 
     private fun pushVolume() {
         if (!::web.isInitialized) return
@@ -127,16 +188,27 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        window.statusBarColor = 0xFF04141F.toInt()
-        window.navigationBarColor = 0xFF04141F.toInt()
+        // Edge-to-edge: status bar & navigation bar transparan, latar blur tembus sampai ke belakangnya.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= 29) { window.isNavigationBarContrastEnforced = false; window.isStatusBarContrastEnforced = false }
+        WindowInsetsControllerCompat(window, window.decorView).apply { isAppearanceLightStatusBars = false; isAppearanceLightNavigationBars = false }
 
-        root = FrameLayout(this).apply { setBackgroundColor(0xFF04141F.toInt()) }
-        water = WaterView(this)
-        root.addView(water, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        bgView = BgView(this)
+        root.addView(bgView, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         web = BgWebView(this)
-        web.setBackgroundColor(Color.TRANSPARENT)   // latar air tembus lewat halaman YouTube
-        root.addView(web, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        web.setBackgroundColor(Color.TRANSPARENT)   // latar blur tembus lewat halaman YouTube
+        root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, ins ->
+            val sb = ins.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val ime = ins.getInsets(WindowInsetsCompat.Type.ime())
+            insT = sb.top; insB = Math.max(sb.bottom, ime.bottom)
+            applyInsets()
+            ins
+        }
 
         WebView.setWebContentsDebuggingEnabled(true)
         web.settings.apply {
@@ -185,7 +257,6 @@ class MainActivity : AppCompatActivity() {
                 web.visibility = View.GONE
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 bars(false)
-                applyWater()
             }
 
             override fun onHideCustomView() {
@@ -195,7 +266,6 @@ class MainActivity : AppCompatActivity() {
                 web.visibility = View.VISIBLE
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 bars(true)
-                applyWater()
             }
 
             override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
@@ -235,7 +305,6 @@ class MainActivity : AppCompatActivity() {
         web.onResume()
         runCatching { contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, volObs) }
         pushVolume()
-        applyWater()
     }
 
     // Saat keluar dari app / layar mati, pastikan WebView (JS timer + audio) tetap hidup.
@@ -246,7 +315,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop(); web.onResume(); web.resumeTimers()
-        water.pauseAnim()   // layar mati / app di latar: berhenti menggambar
     }
 
     override fun onDestroy() {
@@ -263,7 +331,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun bars(show: Boolean) {
-        WindowCompat.setDecorFitsSystemWindows(window, show)
         WindowInsetsControllerCompat(window, window.decorView).apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             if (show) show(WindowInsetsCompat.Type.systemBars()) else hide(WindowInsetsCompat.Type.systemBars())
