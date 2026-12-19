@@ -264,6 +264,13 @@
   var CARD_SEL = 'ytm-media-item,ytm-compact-video-renderer,ytm-video-with-context-renderer,ytm-playlist-video-renderer,ytm-playlist-panel-video-renderer,ytm-compact-playlist-renderer,ytm-compact-radio-renderer';
   var SHEET_SEL = 'ytm-bottom-sheet-renderer,.bottom-sheet-renderer,ytm-menu,ytm-engagement-panel,ytm-engagement-panel-section-list-renderer,ytm-comments-sheet,.engagement-panel,ytm-dialog,.dialog-container';
 
+  // Gradasi tepi bawah bar atas: penuh sampai 45% tinggi, lalu memudar halus (smoothstep) ke transparan - sama dengan Blur.bitmap(fade=true) JefzYT.
+  var FADE = (function () {
+    var st = [], i, t, u, f;
+    for (i = 0; i <= 8; i++) { t = 0.45 + 0.55 * i / 8; u = 1 - (t - 0.45) / 0.55; f = u * u * (3 - 2 * u); st.push('rgba(0,0,0,' + f.toFixed(3) + ') ' + (t * 100).toFixed(1) + '%'); }
+    return 'linear-gradient(#000 0,#000 45%,' + st.join(',') + ')';
+  })();
+
   var THEME_CSS = [
     'html,html[dark],html:not([dark]),:root,body,ytm-app{color-scheme:dark!important;',
     '--yt-spec-base-background:transparent!important;--yt-spec-general-background-a:transparent!important;--yt-spec-general-background-b:transparent!important;--yt-spec-general-background-c:transparent!important;',
@@ -274,12 +281,16 @@
     '--yt-spec-text-primary:#fff!important;--yt-spec-text-secondary:#D6D6D6!important;--yt-spec-icon-active-other:#fff!important;--yt-spec-icon-inactive:#D6D6D6!important}',
     PAGE_SEL, '{background:transparent!important;background-color:transparent!important}',
     // tab bawah bawaan YouTube disembunyikan (diganti navigasi kaca)
-    'ytm-pivot-bar-renderer{background:transparent!important;border:0!important;pointer-events:none!important}',
-    'ytm-pivot-bar-item-renderer,ytm-pivot-bar-renderer .pivot-bar-item-tab{visibility:hidden!important}',
+    'ytm-pivot-bar-renderer,.pivot-bar-renderer{display:none!important;background:transparent!important;border:0!important;box-shadow:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}',
     // bilah atas: satu pita kaca blur yang ikut menutupi status bar, tepi bawah digradasi (tanpa garis/tepi solid, seperti JefzYT)
     'ytm-mobile-topbar-renderer,header.mobile-topbar-header{background:transparent!important;border:0!important;box-shadow:none!important}',
     '.jc-hdr{box-sizing:border-box!important;padding-top:var(--jc-top,0px)!important;height:calc(var(--jc-h0,48px) + var(--jc-top,0px))!important;isolation:isolate}',
-    '.jc-hdr::before{content:"";position:absolute;left:0;right:0;top:0;bottom:-22px;z-index:-1;pointer-events:none;background:rgba(0,0,0,.33);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);-webkit-mask-image:linear-gradient(#000 calc(100% - 22px),transparent);mask-image:linear-gradient(#000 calc(100% - 22px),transparent)}',
+    '.jc-hdr::before{content:"";position:absolute;left:0;right:0;top:0;bottom:0;z-index:-1;pointer-events:none;background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);-webkit-mask-image:' + FADE + ';mask-image:' + FADE + '}',
+    // beranda: bar atas YouTube disembunyikan (diganti header JefzYT di lapisan sendiri); ruangnya tetap ada supaya isi tidak bergeser
+    'html.jc-home ytm-mobile-topbar-renderer,html.jc-home header.mobile-topbar-header,html.jc-home ytm-feed-filter-chip-bar-renderer,html.jc-home ytm-chip-cloud-renderer{opacity:0!important;pointer-events:none!important}',
+    'html.jc-home .jc-hdr::before{display:none!important}',
+    // tarik ke bawah (mini player): isi di bawah video memudar, video tetap jelas
+    'html.jc-drag .watch-below-the-player,html.jc-drag .single-column-watch-next-modern-panels,html.jc-drag ytm-single-column-watch-next-results-renderer,html.jc-drag .slim-video-metadata-header{opacity:var(--jc-fade,1)!important}',
     'html.jc-hfix{padding-top:var(--jc-top,0px)!important}',
     'html.jc-hfix ytm-feed-filter-chip-bar-renderer,html.jc-hfix ytm-chip-cloud-renderer{top:calc(var(--jc-h0,48px) + var(--jc-top,0px))!important}',
     // halaman video: pemutar turun sebesar status bar (area di belakang status bar = latar blur)
@@ -296,7 +307,7 @@
     SHEET_SEL, '{background:rgba(8,8,8,.82)!important;-webkit-backdrop-filter:blur(22px);backdrop-filter:blur(22px)}',
     // area pemutar: sentuhan ditangani gestur sendiri (tanpa scroll bawaan), latar video tetap hitam
     'html.jc-watch #player-container-id,html.jc-watch .player-container,html.jc-watch .html5-video-player,html.jc-watch ytm-custom-control{touch-action:none!important}',
-    'html.jc-feed body::after{content:"";display:block;height:calc(84px + var(--jc-bot,0px))}',
+    'html.jc-feed body::after{content:"";display:block;height:calc(70px + var(--jc-bot,0px) + var(--jc-mini,0px))}',
     // halaman J\'EQ terbuka: sembunyikan halaman YouTube (audio/video tetap jalan)
     'html.jc-jeq ytm-app{visibility:hidden!important}'
   ].join('');
@@ -366,14 +377,35 @@
     if (jeqOpen) { var v = vid(); return (v && !v.paused && lastWatchBg) ? lastWatchBg : ''; }
     return u;
   }
+  // Ambient beranda (seperti JefzYT): thumbnail video teratas & terbawah yang tampak, di-blur sebagai latar
+  function ambient() {
+    var imgs = document.querySelectorAll('ytm-app img'), H = window.innerHeight, a = '', b = '', ty = 1e9, by = -1e9;
+    for (var i = 0; i < imgs.length; i++) {
+      var im = imgs[i], src = im.currentSrc || im.src || '';
+      if (!/ytimg\.com\/vi/.test(src)) continue;
+      var r = im.getBoundingClientRect();
+      if (r.width < 100 || r.bottom <= 0 || r.top >= H) continue;
+      if (r.top < ty) { ty = r.top; a = src; }
+      if (r.top > by) { by = r.top; b = src; }
+    }
+    return [a, b];
+  }
   function pushBg() {
+    var n = nat(); if (!n) return;
+    if (!jeqOpen && isHome()) {
+      var am = ambient(), key = 'A|' + am[0] + '|' + am[1];
+      if (key === curBg) return;
+      curBg = key;
+      try { n.bg2(am[0], am[1]); } catch (e) {}
+      return;
+    }
     var u = wantBg();
     if (u === curBg) return;
     curBg = u;
-    try { var n = nat(); if (n) n.bg(u); } catch (e) {}
+    try { n.bg(u); } catch (e) {}
   }
   setInterval(pushBg, 700);
-  window.__jcShow = function () { curBg = null; pushBg(); pullInset(); try { sync(); } catch (e) {} };
+  window.__jcShow = function () { curBg = null; lastShow = null; pushBg(); pullInset(); try { sync(); } catch (e) {} };
 
   /* ===== 7. UI: navigasi kaca + halaman J'EQ + HUD (tanpa innerHTML, aman Trusted Types) ===== */
   function h(tag, p, kids) {
@@ -396,6 +428,7 @@
     home: 'M10,20v-6h4v6h5v-8h3L12,3 2,12h3v8z',
     shorts: 'M10,14.65v-5.3L15,12l-5,2.65zM17.77,10.32l-1.2,-0.5L18,9.06c1.84,-0.96 2.53,-3.23 1.56,-5.06s-3.24,-2.53 -5.07,-1.56L6,6.94c-1.29,0.68 -2.07,2.04 -2,3.49 0.07,1.42 0.93,2.67 2.22,3.25 0.03,0.01 1.2,0.5 1.2,0.5L6,14.93c-1.83,0.97 -2.53,3.24 -1.56,5.07 0.97,1.83 3.24,2.53 5.07,1.56l8.5,-4.5c1.29,-0.68 2.06,-2.04 1.99,-3.49 -0.07,-1.42 -0.94,-2.68 -2.23,-3.25z',
     you: 'M12,12c2.21,0 4,-1.79 4,-4s-1.79,-4 -4,-4 -4,1.79 -4,4 1.79,4 4,4zm0,2c-2.67,0 -8,1.34 -8,4v2h16v-2c0,-2.66 -5.33,-4 -8,-4z',
+    search: 'M15.5,14h-0.79l-0.28,-0.27C15.41,12.59 16,11.11 16,9.5 16,5.91 13.09,3 9.5,3S3,5.91 3,9.5 5.91,16 9.5,16c1.61,0 3.09,-0.59 4.23,-1.57l0.27,0.28v0.79l5,4.99L20.49,19l-4.99,-5zM9.5,14C7.01,14 5,11.99 5,9.5S7.01,5 9.5,5 14,7.01 14,9.5 11.99,14 9.5,14z',
     jeq: 'M10,20h4V4h-4v16zM4,20h4v-8H4v8zM16,9v11h4V9h-4z',
     subs: 'M20,8H4V6h16v2zm-2.99,-4H6.99v2h10.02V4zM22,12v8c0,1.1 -0.9,2 -2,2H4c-1.1,0 -2,-0.9 -2,-2v-8c0,-1.1 0.9,-2 2,-2h16c1.1,0 2,0.9 2,2zm-6,4l-6,-3.27v6.53L16,16z'
   };
@@ -411,15 +444,16 @@
 
   var PANEL_CSS =
     ':host{all:initial}*{box-sizing:border-box;font-family:system-ui,-apple-system,Roboto,sans-serif;-webkit-tap-highlight-color:transparent}' +
-    '.nav{position:fixed;left:8px;right:8px;bottom:calc(6px + var(--jc-bot,0px));height:58px;display:flex;gap:6px;z-index:2147483646;transition:transform .22s ease,opacity .22s ease}' +
-    '.nav.hide{transform:translateY(140%);opacity:0;pointer-events:none}' +
-    '.t{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:22px;background:rgba(0,0,0,.33);border:1px solid rgba(255,255,255,.33);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);color:#fff;font-size:10px;user-select:none;-webkit-user-select:none}' +
+    '.nav{position:fixed;left:0;right:0;bottom:0;box-sizing:border-box;height:calc(58px + var(--jc-bot,0px));padding:4px 8px calc(4px + var(--jc-bot,0px));display:flex;z-index:2147483646;pointer-events:none;transition:transform .14s cubic-bezier(0,0,.2,1)}' +
+    '.nav.hide{transform:translateY(calc(66px + var(--jc-bot,0px)))}' +
+    '.t{flex:1;min-width:0;margin:0 3px;pointer-events:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:22px;background:rgba(0,0,0,.33);border:1px solid rgba(255,255,255,.33);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);color:#fff;font-size:10px;user-select:none;-webkit-user-select:none}' +
+    '.nav.hide .t{pointer-events:none}' +
     '.t.on{background:rgba(255,255,255,.4);border-color:rgba(255,255,255,.67)}' +
     '.t svg{width:22px;height:22px}.t span{padding-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}' +
     // halaman J'EQ: TRANSPARAN (latar hitam / blur thumbnail dari aplikasi tembus), tanpa warna biru
     '.jeq{position:fixed;left:0;right:0;top:0;bottom:0;display:none;background:transparent;overflow:hidden;color:#fff;z-index:2147483645}' +
     '.jeq.open{display:block}' +
-    '.wrap{position:relative;height:100%;overflow:auto;padding:0 14px 96px;-webkit-overflow-scrolling:touch}' +
+    '.wrap{position:relative;height:100%;box-sizing:border-box;overflow:auto;padding:var(--jc-top,0px) 14px 96px;-webkit-overflow-scrolling:touch}' +
     '.hd{display:flex;align-items:center;gap:8px;height:54px;font-size:21px;font-weight:700}.hd svg{width:26px;height:26px}' +
     '.pane{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.3);border-radius:26px;padding:18px;margin-top:12px;-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}' +
     '.ptl{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#D6D6D6;margin-bottom:10px}' +
@@ -438,6 +472,16 @@
     '.sl input[type=range]{flex:1;width:auto}' +
     'input[type=range]::-webkit-slider-runnable-track{height:10px;border-radius:6px;background:linear-gradient(to right,#fff 0,#fff var(--p,50%),rgba(255,255,255,.25) var(--p,50%),rgba(255,255,255,.25) 100%)}' +
     'input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;margin-top:-9px;border-radius:50%;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.4)}' +
+    '.scrim{position:fixed;left:0;right:0;top:0;height:calc(var(--jc-top,0px) + var(--sh,44px));z-index:2147483644;pointer-events:none;display:none;background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);-webkit-mask-image:' + FADE + ';mask-image:' + FADE + ';transform-origin:0 0;transition:transform .14s cubic-bezier(0,0,.2,1)}' +
+    '.scrim.on{display:block}.scrim.sm{transform:scaleY(var(--ssc,.7))}' +
+    '.hdr{position:fixed;left:0;right:0;top:0;box-sizing:border-box;padding-top:var(--jc-top,0px);z-index:2147483644;display:none}.hdr.on{display:block}' +
+    '.hr1{display:flex;align-items:center;height:54px;padding:0 12px 0 14px}.hr1 .lg{width:34px;height:34px;flex:none}' +
+    '.hr1 .nm{flex:1;min-width:0;font-size:21px;font-weight:700;color:#fff;padding-left:6px}' +
+    '.sbtn{flex:none;width:46px;height:46px;box-sizing:border-box;padding:10px;border-radius:26px;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.33)}.sbtn svg{width:100%;height:100%;display:block}' +
+    '.chips{display:flex;align-items:flex-start;overflow-x:auto;overflow-y:hidden;height:46px;box-sizing:border-box;padding:2px 10px 8px;scrollbar-width:none;transition:opacity .14s,transform .14s}.chips::-webkit-scrollbar{display:none}' +
+    '.chip{flex:none;margin-right:8px;font-size:13px;line-height:18px;padding:7px 14px;border-radius:30px;box-sizing:border-box;background:rgba(0,0,0,.33);border:1px solid rgba(255,255,255,.4);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);color:#fff;white-space:nowrap}' +
+    '.chip.on{background:#fff;border-color:#fff;color:#0f0f0f}' +
+    '.hdr.hs .chips{opacity:0;transform:translateY(-14px);pointer-events:none}' +
     '.hud{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,.6);color:#fff;font:600 16px system-ui,sans-serif;padding:8px 16px;border-radius:14px;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap;z-index:2147483647}';
 
   var host = null, navEl = null, jeqEl = null, tabEls = [], jeqOpen = false, pathTab = 0, scrollHidden = false;
@@ -488,21 +532,28 @@
     location.assign(t.path);
   }
 
+  // Id tab milik WebView ini (0 Beranda, 1 Shorts, 2 You, 4 Subscriptions; -1 = pemutar video). Sama dengan indeks TABS.
+  function myTab() { try { var n = nat(); return n ? n.tabId() : 0; } catch (e) { return 0; } }
+
   function openTab(i) {
     if (i < 0 || i >= TABS.length) return;
     if (i === JEQ) { showJeq(true); return; }
     var wasJeq = jeqOpen;
     if (jeqOpen) showJeq(false);
-    var t = TABS[i];
-    if (i === 0 && location.pathname === '/' && !wasJeq) {
-      try { (document.scrollingElement || document.documentElement).scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
-      scrollHidden = false; sync(); return;
+    var t = TABS[i], mt = myTab();
+    // tab lain = WebView lain yang sudah dimuat: aplikasi tinggal menampilkannya (tanpa loading ulang)
+    if (mt !== i) { try { var n = nat(); if (n) { n.tab(i); return; } } catch (e) {} go(t); return; }
+    if (tabFromPath() === i) {
+      if (!wasJeq) {
+        try { (document.scrollingElement || document.documentElement).scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
+        scrollHidden = false; sync();
+      }
+      return;
     }
-    if (i === pathTab && !wasJeq && tabFromPath() === i) return;
-    go(t);
+    go(t);   // sudah masuk halaman dalam di tab ini: kembali ke halaman utamanya
   }
 
-  function activeTab() { return jeqOpen ? JEQ : tabFromPath(); }
+  function activeTab() { if (jeqOpen) return JEQ; var m = myTab(); return m >= 0 ? m : tabFromPath(); }
   function tabFromPath() {
     var p = location.pathname;
     if (p === '/' || p === '') return pathTab = 0;
@@ -516,7 +567,7 @@
     var p = location.pathname;
     if (p.indexOf('/watch') === 0) return 'watch';
     if (p.indexOf('/shorts') === 0) return 'shorts';
-    if (p.indexOf('/results') === 0) return 'search';
+    if (p.indexOf('/results') === 0) return /[?&]jc=1/.test(location.search) ? 'feed' : 'search';
     return 'feed';
   }
   function fsEl() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
@@ -525,7 +576,18 @@
     return !!(a && ((a.tagName === 'INPUT' && a.type !== 'range') || a.tagName === 'TEXTAREA' || a.isContentEditable));
   }
 
-  var lastPath = '', lastKind = '';
+  var lastPath = '', lastKind = '', lastShow = null;
+  function isHome() {
+    var p = location.pathname;
+    return myTab() === 0 && kindOf() === 'feed' && (p === '/' || p === '' || p.indexOf('/results') === 0);
+  }
+  function selChip() {
+    var p = location.pathname;
+    if (p === '/' || p === '') return 0;
+    var q = ''; try { q = (new URLSearchParams(location.search).get('search_query') || '').toLowerCase(); } catch (e) {}
+    for (var i = 1; i < CHIPS.length; i++) if (CHIPS[i].toLowerCase() === q) return i;
+    return -1;
+  }
   function sync() {
     if (!host) return;
     var k = kindOf();
@@ -537,6 +599,22 @@
     lastKind = k;
     var show = (k === 'feed' || jeqOpen) && !typing() && !fsEl() && (!scrollHidden || jeqOpen);
     navEl.classList.toggle('hide', !show);
+    if (show !== lastShow) { lastShow = show; try { var nv = nat(); if (nv) nv.navVisible(show); } catch (e) {} }
+    // header JefzYT (logo + nama + cari + chip) & gradasi status bar di beranda
+    var home = isHome(), hdrOn = home && !jeqOpen;
+    H.classList.toggle('jc-home', home);
+    if (scrimEl) {
+      var st = document.documentElement.style;
+      scrimEl.classList.toggle('on', hdrOn || jeqOpen);
+      scrimEl.classList.toggle('sm', hdrOn && scrollHidden);
+      st.setProperty('--jc-sh', hdrOn ? '100px' : '44px');
+      scrimEl.style.setProperty('--sh', hdrOn ? '100px' : '44px');
+      scrimEl.style.setProperty('--ssc', String((54 + insT) / (100 + insT)));
+      hdrBox.classList.toggle('on', hdrOn);
+      hdrBox.classList.toggle('hs', scrollHidden);
+      var sc = selChip();
+      for (var c = 0; c < chipEls.length; c++) chipEls[c].classList.toggle('on', c === sc);
+    }
     fitHdr();
     var at = activeTab();
     for (var i = 0; i < tabEls.length; i++) tabEls[i].classList.toggle('on', i === at);
@@ -562,9 +640,11 @@
 
   window.__jcBack = function () {
     if (jeqOpen) { showJeq(false); return true; }
-    if (kindOf() === 'watch' && !fsEl()) return minimize();   // Back di halaman video = jadi mini player (seperti JefzYT)
+    if (myTab() < 0 && kindOf() === 'watch' && !fsEl()) return minimize();   // Back di halaman video = jadi mini player (seperti JefzYT)
     return false;
   };
+  window.__jcCloseJeq = function () { if (jeqOpen) showJeq(false); };
+  window.__jcMini = function (on) { document.documentElement.style.setProperty('--jc-mini', on ? '70px' : '0px'); };
 
   // Sembunyi saat scroll ke bawah, muncul saat scroll ke atas (seperti JefzYT)
   var lastS = new WeakMap();
@@ -578,6 +658,20 @@
     if (d > 8 && !scrollHidden) { scrollHidden = true; sync(); }
     else if (d < -8 && scrollHidden) { scrollHidden = false; sync(); }
   }, { capture: true, passive: true });
+
+  // Video / Short yang diketuk di halaman tab dibuka di WebView pemutar / tab Shorts (halaman tab tetap utuh di belakangnya)
+  document.addEventListener('click', function (e) {
+    var n = nat(); if (!n) return;
+    var mt = myTab();
+    if (mt < 0 || kindOf() === 'watch' || jeqOpen) return;
+    var path = e.composedPath ? e.composedPath() : [e.target], a = null, i;
+    for (i = 0; i < path.length; i++) { var el = path[i]; if (el && el.tagName === 'A' && el.getAttribute && el.getAttribute('href')) { a = el; break; } }
+    if (!a) return;
+    var u; try { u = new URL(a.getAttribute('href'), location.href); } catch (x) { return; }
+    if (!/(^|\.)youtube\.com$/.test(u.hostname)) return;
+    if (u.pathname === '/watch' || u.pathname.indexOf('/live/') === 0) { e.preventDefault(); e.stopImmediatePropagation(); try { n.openVideo(u.href); } catch (x) {} }
+    else if (u.pathname.indexOf('/shorts/') === 0 && mt !== 1) { e.preventDefault(); e.stopImmediatePropagation(); try { n.openShort(u.href); } catch (x) {} }
+  }, true);
 
   // ---- komponen halaman J'EQ ----
   function api() { return window.__jcApi; }
@@ -601,6 +695,67 @@
     var c = { el: el, draw: draw }; jeqCtl.push(c); return c;
   }
   function pane(title, kids) { return h('div', { class: 'pane' }, [h('div', { class: 'ptl', text: title })].concat(kids)); }
+
+  // ---- header beranda ala JefzYT: logo + nama + tombol cari + chip kategori ----
+  var CHIPS = ['All', 'Music', 'Mix', 'Gaming', 'News', 'Live', 'Podcasts', 'Comedy', 'Sports', 'Learning'];
+  var SPS = { Mix: 'EgIQAw==', Live: 'EgJAAQ==' };
+  var scrimEl = null, hdrBox = null, chipEls = [];
+  function svgLogo() {
+    var s = document.createElementNS(NS, 'svg');
+    s.setAttribute('viewBox', '12 12 84 84'); s.setAttribute('class', 'lg');
+    function path(par, d, stroke) {
+      var e = document.createElementNS(NS, 'path'); e.setAttribute('d', d); e.setAttribute('fill', '#000');
+      if (stroke) { e.setAttribute('stroke', stroke); e.setAttribute('stroke-width', '2.3'); e.setAttribute('stroke-linejoin', 'round'); }
+      par.appendChild(e);
+    }
+    path(s, 'M32,12 h44 a20,20 0 0 1 20,20 v44 a20,20 0 0 1 -20,20 h-44 a20,20 0 0 1 -20,-20 v-44 a20,20 0 0 1 20,-20 z');
+    var g = document.createElementNS(NS, 'g'); g.setAttribute('transform', 'translate(54 54) scale(1.25) translate(-54 -54)');
+    path(g, 'M58.53,38.77 Q55.85,36.69 55.85,40.09 L55.85,68.01 Q55.85,71.41 58.53,69.31 L75.40,56.10 Q78.07,54.00 75.39,51.91 Z', '#3B82F6');
+    path(g, 'M45.57,40.62 Q42.89,38.54 42.89,41.94 L42.89,65.69 Q42.89,69.09 45.60,67.04 L60.09,56.05 Q62.80,54.00 60.11,51.91 Z', '#00C8FF');
+    path(g, 'M32.67,43.79 Q29.93,41.78 29.93,45.18 L29.93,62.91 Q29.93,66.31 32.66,64.29 L43.86,56.02 Q46.59,54.00 43.85,51.99 Z', '#E6FFFF');
+    s.appendChild(g);
+    return s;
+  }
+  // Pindah halaman lewat router YouTube (tanpa muat ulang); kalau tidak berhasil, muat biasa.
+  function navTo(url, ok) {
+    try {
+      var a = document.createElement('a'); a.href = url;
+      (document.querySelector('ytm-app') || document.body).appendChild(a); a.click(); a.remove();
+    } catch (e) { location.assign(url); return; }
+    setTimeout(function () { if (!ok()) location.assign(url); }, 900);
+  }
+  function chipGo(i) {
+    var home = location.pathname === '/';
+    if (i === 0) {
+      if (home) { try { (document.scrollingElement || document.documentElement).scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {} return; }
+      navTo('/', function () { return location.pathname === '/'; }); return;
+    }
+    var c = CHIPS[i], q = c.toLowerCase();
+    var url = '/results?search_query=' + encodeURIComponent(q) + (SPS[c] ? '&sp=' + encodeURIComponent(SPS[c]) : '') + '&jc=1';
+    navTo(url, function () { return location.pathname === '/results' && selChip() === i; });
+  }
+  function openSearch() {
+    var tb = document.querySelector('ytm-mobile-topbar-renderer') || document.body;
+    var el = tb.querySelector('button[aria-label*="earch" i],a[aria-label*="earch" i],[class*="search" i] button');
+    if (el) { try { el.click(); return; } catch (e) {} }
+    location.assign('/results');
+  }
+  function buildHdr(sh) {
+    scrimEl = h('div', { class: 'scrim' });
+    var sb = h('div', { class: 'sbtn' }, [svg(ICON.search)]);
+    sb.addEventListener('click', openSearch);
+    var chips = h('div', { class: 'chips' });
+    CHIPS.forEach(function (c, i) {
+      var el = h('div', { class: 'chip', text: c });
+      el.addEventListener('click', function () { chipGo(i); });
+      chipEls.push(el); chips.appendChild(el);
+    });
+    hdrBox = h('div', { class: 'hdr' }, [
+      h('div', { class: 'hr1' }, [svgLogo(), h('div', { class: 'nm', text: 'JefzYT' }), sb]),
+      chips
+    ]);
+    sh.appendChild(scrimEl); sh.appendChild(hdrBox);
+  }
 
   function build() {
     host = document.createElement('div');
@@ -649,6 +804,7 @@
       el.addEventListener('click', function () { openTab(i); });
       tabEls.push(el); navEl.appendChild(el);
     });
+    buildHdr(sh);
     sh.appendChild(jeqEl); sh.appendChild(navEl);
     host.style.setProperty('all', 'initial');
 
@@ -733,8 +889,8 @@
 
   // Kecilkan ke mini player = tombol "Minimize" milik YouTube (dicari lewat label, lalu lewat posisi di pojok kiri-atas video).
   // Tidak ada fallback ke "kembali" supaya tidak pindah halaman tanpa mini player.
-  function minimize() {
-    var b = boxRect(), n = nat();
+  function minimize(b0) {
+    var b = b0 || boxRect(), n = nat();
     if (!n || !b || fsEl()) { hud('Mini player tidak tersedia'); return false; }
     try { n.minimize(b.l, b.t, b.r, b.b); return true; } catch (e) { hud('Mini player tidak tersedia'); return false; }
   }
@@ -743,36 +899,43 @@
   var D = null;
   function appRoot() { return document.body || document.documentElement; }   // body = semua (video bisa di luar ytm-app)
   function dragBegin() {
-    var el = appRoot(); if (!el) return false;
-    D = { el: el, p: 0, den: Math.max(200, innerHeight * 0.6) };
+    var el = appRoot(), b = boxRect(), n = nat(); if (!el || !b) return false;
+    var g = null; try { if (n) g = String(n.miniGeo()).split(',').map(Number); } catch (e) {}
+    if (!g || g.length < 3 || !isFinite(g[0] + g[1] + g[2])) g = [14, innerHeight - 130, 96];
+    var sm = g[2] / b.w;   // seluruh halaman mengecil tepat ke kotak video di mini player (seperti JefzYT)
+    D = { el: el, p: 0, b: b, sm: sm, tx: g[0] - sm * b.l, ty: g[1] - sm * b.t, den: Math.max(60, g[1] - b.t) };
     el.style.setProperty('transform-origin', '0 0', 'important');
     el.style.setProperty('will-change', 'transform');
     el.style.setProperty('transition', 'none', 'important');
+    document.documentElement.classList.add('jc-drag');
+    try { if (n) n.dragStart(); } catch (e) {}
     return true;
   }
   function dragApply(p) {
     if (!D) return;
     D.p = p;
-    var s = 1 - p * 0.73;
-    D.el.style.setProperty('transform', 'translate(' + (p * 14) + 'px,' + (p * (innerHeight - 160)) + 'px) scale(' + s + ')', 'important');
-    D.el.style.setProperty('opacity', String(1 - p * 0.35), 'important');
+    var s = 1 - p * (1 - D.sm);
+    D.el.style.setProperty('transform', 'translate(' + (p * D.tx) + 'px,' + (p * D.ty) + 'px) scale(' + s + ')', 'important');
+    document.documentElement.style.setProperty('--jc-fade', String(Math.max(0, 1 - p * 1.6)));
   }
   function dragClear(el) {
     ['transform', 'transform-origin', 'will-change', 'transition', 'opacity'].forEach(function (k) { el.style.removeProperty(k); });
+    document.documentElement.classList.remove('jc-drag');
+    document.documentElement.style.removeProperty('--jc-fade');
   }
   function dragEnd(vy) {
     if (!D) return;
     var d = D; D = null;
-    d.el.style.setProperty('transition', 'transform .18s ease-out,opacity .18s', 'important');
+    d.el.style.setProperty('transition', 'transform .18s ease-out', 'important');
     if (d.p > 0.35 || vy > 1500) {
-      D = { el: d.el, p: d.p, den: d.den }; dragApply(1); D = null;
+      D = d; dragApply(1); D = null;
       setTimeout(function () {
-        dragClear(d.el);            // pulihkan halaman, lalu serahkan ke aplikasi (rect video diukur saat minimize)
-        if (!minimize()) { d.el.style.setProperty('transition', 'none'); }
+        dragClear(d.el);
+        if (!minimize(d.b)) { try { var n = nat(); if (n) n.dragCancel(); } catch (e) {} }
       }, 200);
     } else {
-      D = { el: d.el, p: d.p, den: d.den }; dragApply(0); D = null;
-      setTimeout(function () { dragClear(d.el); }, 200);
+      D = d; dragApply(0); D = null;
+      setTimeout(function () { dragClear(d.el); try { var n = nat(); if (n) n.dragCancel(); } catch (e) {} }, 200);
     }
   }
 
@@ -822,7 +985,7 @@
         // di luar video: kalau halaman sudah di paling atas, tarik ke bawah tetap mengecilkan ke mini player
         G.kind = 'page'; G.box = b;
       }
-    } else if ((k === 'feed' || jeqOpen) && !fsEl() && activeTab() >= 0) {
+    } else if ((k === 'feed' || k === 'shorts' || jeqOpen) && !fsEl() && activeTab() >= 0) {
       if (!skipTab(path)) G.kind = 'tab';
     }
   }
@@ -839,7 +1002,17 @@
     if (G) G.hold = false;
   }
 
+  function tabMove(e) {
+    if (e.touches.length > 1) return;
+    var t = e.touches[0], dx = t.clientX - G.x, dy = t.clientY - G.y;
+    if (!G.axis && (Math.abs(dx) > 14 || Math.abs(dy) > 14)) G.axis = Math.abs(dx) > Math.abs(dy) * 1.5 ? 'h' : 'v';
+    if (G.axis !== 'h' || Math.abs(dx) < 24) return;
+    stop(e); G.sw = true;
+    try { var n = nat(); if (n) n.swipeMove(activeTab(), dx); } catch (x) {}
+  }
+
   function onMove(e) {
+    if (G && G.kind === 'tab') { tabMove(e); return; }
     if (!G || (G.kind !== 'player' && G.kind !== 'page')) return;
     if (e.touches.length >= 2 && G.pinch) {
       stop(e);
@@ -910,11 +1083,9 @@
       }
       if (g.done) stop(e);
     } else if (g.kind === 'tab' && e.changedTouches && e.changedTouches.length) {
-      var c = e.changedTouches[0], dx = c.clientX - g.x, dy = c.clientY - g.y;
-      if (Math.abs(dx) > 90 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-        var at = activeTab();
-        if (at >= 0) openTab(at + (dx < 0 ? 1 : -1));
-      }
+      var c = e.changedTouches[0], dx = c.clientX - g.x, dy = c.clientY - g.y, at = activeTab(), handled = false;
+      if (g.sw) { try { var n2 = nat(); if (n2) handled = n2.swipeEnd(at, dx); } catch (x) {} stop(e); }
+      if (!handled && Math.abs(dx) > 90 && Math.abs(dx) > Math.abs(dy) * 1.5 && at >= 0) openTab(at + (dx < 0 ? 1 : -1));
     }
     G = null;
   }
@@ -923,7 +1094,10 @@
   document.addEventListener('touchmove', onMove, { capture: true, passive: false });
   document.addEventListener('touchend', onEnd, { capture: true, passive: false });
   document.addEventListener('touchcancel', function () {
-    if (G) { clearTimeout(G.holdTimer); if (G.hold) endHold(); if (G.drag) dragEnd(0); }
+    if (G) {
+      clearTimeout(G.holdTimer); if (G.hold) endHold(); if (G.drag) dragEnd(0);
+      if (G.sw) { try { var n = nat(); if (n) n.swipeEnd(activeTab(), 0); } catch (x) {} }
+    }
     G = null;
   }, { capture: true, passive: true });
 })();

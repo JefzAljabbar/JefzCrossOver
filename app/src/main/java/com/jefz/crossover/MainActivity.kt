@@ -1,6 +1,9 @@
 package com.jefz.crossover
 
 import android.Manifest
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -11,7 +14,10 @@ import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Outline
+import android.graphics.PorterDuff
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
@@ -25,6 +31,8 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.view.animation.DecelerateInterpolator
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
@@ -35,6 +43,8 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -46,43 +56,74 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.io.ByteArrayInputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
 // WebView yang tidak ikut "disembunyikan" saat app ke background, jadi YouTube tidak berhenti.
 // inert = true: sentuhan diteruskan ke view di bawahnya (dipakai saat WebView ini jadi mini player).
+// tabId: 0 Beranda, 1 Shorts, 2 You, 4 Subscriptions, -1 = pemutar video.
 class BgWebView(c: Context) : WebView(c) {
     var inert = false
+    var tabId = -1
     override fun onWindowVisibilityChanged(v: Int) {
         if (v != View.GONE) super.onWindowVisibilityChanged(View.VISIBLE)
     }
     override fun dispatchTouchEvent(e: MotionEvent): Boolean = if (inert) false else super.dispatchTouchEvent(e)
 }
 
+/**
+ * Susunan (meniru JefzYT):
+ *  - Tiap tab (Beranda / Shorts / You / Subscriptions) = satu WebView sendiri yang dimuat lebih dulu & tetap hidup,
+ *    jadi pindah tab hanya menampilkan/menyembunyikan (tidak memuat ulang).
+ *  - Video dibuka di WebView pemutar terpisah (seperti PlayerActivity). Tarik ke bawah / Back = mini player (pill),
+ *    halaman tab di belakangnya langsung tampil apa adanya.
+ */
 class MainActivity : AppCompatActivity() {
     private lateinit var root: FrameLayout
-    private lateinit var web: BgWebView          // WebView yang sedang di depan (penjelajahan / pemutar layar penuh)
-    private var mini: BgWebView? = null          // WebView pemutar yang sedang jadi mini player (video tetap jalan)
-    private var other: BgWebView? = null         // WebView penjelajahan yang disimpan saat pemutar sedang layar penuh
-    private lateinit var miniBar: FrameLayout
-    private lateinit var miniPlay: TextView
-    private val miniClip = Rect()
+    private val tabs = arrayOfNulls<BgWebView>(5)
+    private var cur = 0
+    private var player: BgWebView? = null
+    private var playerMini = false
     private lateinit var bgView: BgView
-    private var bgUrl = ""
+    private lateinit var dim: View
+    private lateinit var miniBg: ImageView
+    private lateinit var miniBar: LinearLayout
+    private lateinit var miniTitle: TextView
+    private lateinit var miniPlayIv: ImageView
+    private lateinit var peek: FrameLayout
+    private val miniClip = Rect()
+    private var miniOff = 0f
+    private var navShown = true
+    private var expOn = false
+    private var expL0 = 0f
+    private var expT0 = 0f
+    private var swNb = -1
+    @Volatile private var swActive = false
+    private var shortsLoaded = false
+    private var bgA = ""
+    private var bgB = ""
     private var insT = 0
     private var insB = 0
     private var imeB = 0
     private var cv: View? = null
     private var cvCb: WebChromeClient.CustomViewCallback? = null
+    private var cvOwner: BgWebView? = null
+    private val ui = Handler(Looper.getMainLooper())
     private val docStart by lazy { WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) }
     private var curBright = -1f         // kecerahan hasil gestur (pecahan 0..1)
     private var volAcc = 0f             // volume hasil gestur (pecahan 0..1)
     private val am by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     private val js by lazy { assets.open("inject.js").bufferedReader().use { it.readText() } }
 
-    private fun allWebs(): List<BgWebView> = listOfNotNull(web, mini, other)
+    private fun dens() = resources.displayMetrics.density
+    private fun dp(v: Int) = Math.round(v * dens())
+
+    private fun front(): BgWebView? = if (player != null && !playerMini) player else tabs[cur]
+    private fun allWebs(): List<BgWebView> = listOfNotNull(tabs[0], tabs[1], tabs[2], tabs[4], player)
 
     private val closeRx = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) { finishAndRemoveTask() }
@@ -134,9 +175,63 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun getInsets(): String = insetStr()
 
-        /** Gambar latar (thumbnail) dari halaman di depan; "" = kembali hitam. */
+        /** Id tab milik WebView ini (0 Beranda, 1 Shorts, 2 You, 4 Subscriptions; -1 = pemutar). */
         @JavascriptInterface
-        fun bg(url: String) { runOnUiThread { if (owner === web) loadBg(url) } }
+        fun tabId(): Int = owner.tabId
+
+        /** Nav bubble ditekan: pindah tab (WebView tab lain hanya ditampilkan, tidak dimuat ulang). */
+        @JavascriptInterface
+        fun tab(id: Int) { runOnUiThread { requestTab(id) } }
+
+        /** Video diketuk di halaman tab -> dibuka di WebView pemutar terpisah. */
+        @JavascriptInterface
+        fun openVideo(url: String) { runOnUiThread { if (owner.tabId >= 0 && isYt(url)) openPlayer(url) } }
+
+        /** Short diketuk -> buka di tab Shorts. */
+        @JavascriptInterface
+        fun openShort(url: String) { runOnUiThread { if (isYt(url)) openShorts(url) } }
+
+        /** Nav bubble tampil/sembunyi (scroll) -> mini player ikut turun/naik. */
+        @JavascriptInterface
+        fun navVisible(show: Boolean) { runOnUiThread { if (owner === tabs[cur]) setNav(show) } }
+
+        /** Posisi video mini player (px CSS): "x,y,lebar" - dipakai animasi mengecil agar tepat mendarat di sana. */
+        @JavascriptInterface
+        fun miniGeo(): String {
+            val d = dens()
+            val y = root.height / d - (64f + insB / d) - 66f + 6f + (if (navShown) 0f else 58f)
+            return "14,$y,96"
+        }
+
+        /** Halaman video mulai ditarik ke bawah: tampilkan halaman tab di belakangnya. */
+        @JavascriptInterface
+        fun dragStart() { runOnUiThread { if (owner === player && !playerMini) tabs[cur]?.visibility = View.VISIBLE } }
+
+        @JavascriptInterface
+        fun dragCancel() { runOnUiThread { if (owner === player && !playerMini) tabs[cur]?.visibility = View.INVISIBLE } }
+
+        /** Geser horizontal antar tab: halaman mengikuti jari. */
+        @JavascriptInterface
+        fun swipeMove(from: Int, dx: Double) {
+            if (nextTab(from, dx.toFloat()) >= 0) swActive = true
+            runOnUiThread { followSwipe(from, dx.toFloat() * dens()) }
+        }
+
+        /** true = swipe ditangani aplikasi (animasi selesai/batal); false = JS yang memindahkan tab. */
+        @JavascriptInterface
+        fun swipeEnd(from: Int, dx: Double): Boolean {
+            val handled = swActive
+            runOnUiThread { endSwipe(from, dx.toFloat() * dens()) }
+            return handled
+        }
+
+        /** Gambar latar (thumbnail) dari halaman di depan; "" = hanya air. */
+        @JavascriptInterface
+        fun bg(url: String) { runOnUiThread { if (owner === front()) { loadBg(url, false); loadBg("", true) } } }
+
+        /** Ambient beranda: thumbnail teratas & terbawah yang tampak (seperti JefzYT). */
+        @JavascriptInterface
+        fun bg2(a: String, b: String) { runOnUiThread { if (owner === front()) { loadBg(a, false); loadBg(b, true) } } }
 
         /** Pengaturan J'EQ berubah di satu WebView -> teruskan ke WebView lain (pemutar bisa ada di WebView berbeda dengan halaman J'EQ). */
         @JavascriptInterface
@@ -147,22 +242,26 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        /** Video ditarik ke bawah: jadikan WebView ini mini player (rect video dalam px CSS). */
+        /** Video ditarik ke bawah: jadikan WebView pemutar ini mini player (rect video dalam px CSS). */
         @JavascriptInterface
         fun minimize(l: Double, t: Double, r: Double, b: Double) {
-            runOnUiThread { if (owner === web) minimizeToMini(l, t, r, b) }
+            runOnUiThread { if (owner === player) minimizeToMini(l, t, r, b) }
         }
 
-        /** Halaman di depan masuk ke /watch: mini player lama ditutup (hanya satu pemutar). */
+        /** Halaman tab ternyata masuk ke /watch (tanpa lewat klik yang dicegat): jadikan WebView itu pemutar. */
         @JavascriptInterface
-        fun onWatch() { runOnUiThread { if (owner === web && mini != null) closeMini() } }
+        fun onWatch() { runOnUiThread { if (owner.tabId >= 0 && owner === tabs[owner.tabId]) adoptAsPlayer(owner) } }
     }
 
+    private fun isYt(u: String): Boolean = runCatching {
+        val h = Uri.parse(u).host ?: ""
+        h.endsWith("youtube.com") || h == "youtu.be"
+    }.getOrDefault(false)
+
     // ---------------- latar blur ----------------
-    private fun loadBg(url: String) {
-        if (url == bgUrl) return
-        bgUrl = url
-        if (url.isEmpty()) { bgView.set(null); return }
+    private fun loadBg(url: String, second: Boolean) {
+        if (second) { if (url == bgB) return; bgB = url } else { if (url == bgA) return; bgA = url }
+        if (url.isEmpty()) { if (second) bgView.setB(null) else bgView.set(null); return }
         val ok = runCatching {
             val u = URL(url)
             val h = u.host ?: ""
@@ -171,7 +270,9 @@ class MainActivity : AppCompatActivity() {
         if (!ok) return
         Thread {
             val bmp = runCatching { fetchBlur(url) }.getOrNull()
-            runOnUiThread { if (url == bgUrl) bgView.set(bmp) }
+            runOnUiThread {
+                if (second) { if (url == bgB) bgView.setB(bmp) } else { if (url == bgA) bgView.set(bmp) }
+            }
         }.start()
     }
 
@@ -219,11 +320,13 @@ class MainActivity : AppCompatActivity() {
             val lp = w.layoutParams as FrameLayout.LayoutParams
             if (lp.topMargin != 0 || lp.bottomMargin != imeB) { lp.topMargin = 0; lp.bottomMargin = imeB; w.layoutParams = lp }
         }
+        layoutMiniBars()
+        if (playerMini && !expOn) layoutMini()
         pushInsets()
     }
 
     private fun insetStr(): String {
-        val d = resources.displayMetrics.density
+        val d = dens()
         val b = if (imeB > 0) 0 else insB
         return "${insT / d},${b / d}"
     }
@@ -233,13 +336,166 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun pushVolume() {
-        if (!::web.isInitialized) return
+        val f = front() ?: return
         val c = am.getStreamVolume(AudioManager.STREAM_MUSIC)
         val m = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        web.evaluateJavascript("window.__jcVol&&window.__jcVol($c,$m)", null)
+        f.evaluateJavascript("window.__jcVol&&window.__jcVol($c,$m)", null)
     }
 
-    // ---------------- mini player ----------------
+    /** Beri tahu halaman tab: mini player tampil (ruang ekstra di dasar daftar). */
+    private fun pushMiniFlag(show: Boolean) {
+        for (i in intArrayOf(0, 1, 2, 4)) tabs[i]?.evaluateJavascript("window.__jcMini&&window.__jcMini(${if (show) 1 else 0})", null)
+    }
+
+    // ---------------- tab ----------------
+    private fun ensureTab(id: Int): BgWebView {
+        tabs[id]?.let { return it }
+        val w = makeWeb(id)
+        root.addView(w, root.indexOfChild(dim), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { bottomMargin = imeB })
+        w.visibility = if (id == cur && !(player != null && !playerMini)) View.VISIBLE else View.INVISIBLE
+        tabs[id] = w
+        w.loadUrl(TAB_URL[id])
+        return w
+    }
+
+    /** Permintaan dari nav bubble di halaman. */
+    private fun requestTab(id: Int) {
+        if (player != null && !playerMini) {          // dari halaman non-video di dalam pemutar: tutup pemutar
+            killPlayer(false)
+            tabs[cur]?.visibility = View.VISIBLE
+            bgView.waterOn = true
+        }
+        selectTab(id, true)
+    }
+
+    private fun selectTab(id: Int, animate: Boolean) {
+        if (id == 3 || id !in 0..4) return
+        val old = cur
+        if (old == id) { tabs[id]?.let { it.visibility = View.VISIBLE; it.translationX = 0f; it.alpha = 1f }; return }
+        tabs[old]?.evaluateJavascript("window.__jcCloseJeq&&window.__jcCloseJeq()", null)
+        if (old == 1) tabs[1]?.evaluateJavascript(PAUSE_JS, null)
+        val nw = ensureTab(id)
+        cur = id
+        for (i in intArrayOf(0, 1, 2, 4)) tabs[i]?.let { it.visibility = if (i == id) View.VISIBLE else View.INVISIBLE; it.translationX = 0f }
+        nw.alpha = 1f
+        if (id == 1) {
+            nw.evaluateJavascript(PLAY_JS, null)
+            if (playerMini) player?.evaluateJavascript(PAUSE_JS, null)   // seperti JefzYT: Shorts menjeda pemutar utama
+        }
+        applyInsets()
+        nw.evaluateJavascript(SHOW_JS, null)
+        navShown = true; miniOff = 0f; applyMiniOff()
+        updateMiniUi()
+        pushVolume()
+        if (animate) {
+            nw.alpha = 0f; nw.translationX = if (id > old) dp(60).toFloat() else -dp(60).toFloat()
+            nw.animate().alpha(1f).translationX(0f).setDuration(220).setInterpolator(DecelerateInterpolator()).start()
+        }
+    }
+
+    private fun openShorts(url: String) {
+        if (player != null && !playerMini) killPlayer(false)
+        val w = ensureTab(1)
+        if (url.contains("/shorts/")) w.loadUrl(url)
+        selectTab(1, true)
+    }
+
+    // ---- geser antar tab mengikuti jari ----
+    private fun nextTab(from: Int, dx: Float): Int {
+        if (from == 3 || from !in 0..4) return -1
+        val np = if (dx < 0) from + 1 else from - 1
+        return if (np < 0 || np > 4 || np == 3) -1 else np
+    }
+
+    private fun followSwipe(from: Int, dx: Float) {
+        if (from != cur || (player != null && !playerMini) || expOn) return
+        val np = nextTab(from, dx)
+        if (np < 0) return
+        val w = root.width.toFloat()
+        if (np == 1) {                                   // menuju Shorts: panel hitam berikon Shorts meluncur masuk
+            if (swNb != 1) { swNb = 1; peek.translationX = if (dx < 0) w else -w; peek.visibility = View.VISIBLE }
+            peek.translationX = if (dx < 0) w + dx else -w + dx
+            return
+        }
+        if (swNb == 1) { peek.visibility = View.GONE; swNb = -1 }
+        val c = tabs[from] ?: return
+        val nb = ensureTab(np)
+        if (swNb != np) { swNb = np; nb.visibility = View.VISIBLE; applyInsets() }
+        c.translationX = dx
+        nb.translationX = if (dx < 0) w + dx else -w + dx
+    }
+
+    private fun endSwipe(from: Int, dx: Float) {
+        swActive = false
+        val np = swNb
+        swNb = -1
+        if (np < 0) return
+        val w = root.width.toFloat()
+        val ip = DecelerateInterpolator()
+        val commit = Math.abs(dx) > w * 0.25f
+        if (np == 1) {
+            if (commit) {
+                peek.animate().translationX(0f).setDuration(160).setInterpolator(ip).withEndAction {
+                    selectTab(1, false)
+                    ui.postDelayed({ peek.visibility = View.GONE }, if (shortsLoaded) 250L else 1600L)
+                }.start()
+            } else {
+                peek.animate().translationX(if (dx < 0) w else -w).setDuration(170).setInterpolator(ip).withEndAction { peek.visibility = View.GONE }.start()
+            }
+            return
+        }
+        val c = tabs[from] ?: return
+        val nb = tabs[np] ?: return
+        if (commit) {
+            c.animate().translationX(if (dx < 0) -w else w).setDuration(180).setInterpolator(ip).start()
+            nb.animate().translationX(0f).setDuration(180).setInterpolator(ip).withEndAction {
+                c.translationX = 0f; selectTab(np, false)
+            }.start()
+        } else {
+            c.animate().translationX(0f).setDuration(170).setInterpolator(ip).start()
+            nb.animate().translationX(if (dx < 0) w else -w).setDuration(170).setInterpolator(ip).withEndAction {
+                if (cur != np) nb.visibility = View.INVISIBLE
+                nb.translationX = 0f
+            }.start()
+        }
+    }
+
+    // ---------------- pemutar video ----------------
+    private fun openPlayer(url: String) {
+        killPlayer(false)
+        val p = makeWeb(-1)
+        root.addView(p, root.indexOfChild(miniBar), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { bottomMargin = imeB })
+        player = p; playerMini = false
+        tabs[cur]?.visibility = View.INVISIBLE
+        bgView.waterOn = false
+        updateMiniUi()
+        p.alpha = 0f; p.animate().alpha(1f).setDuration(160).start()
+        p.loadUrl(url)
+        pushInsets()
+        pushVolume()
+    }
+
+    /** Halaman tab masuk ke /watch sendiri: WebView itu jadi pemutar, tab-nya diganti halaman baru (kembali ke halaman sebelumnya). */
+    private fun adoptAsPlayer(w: BgWebView) {
+        val id = w.tabId
+        if (id < 0 || cv != null) return
+        killPlayer(false)
+        val prev = prevUrl(w)
+        val idx = root.indexOfChild(w)
+        val nw = makeWeb(id)
+        tabs[id] = nw
+        root.addView(nw, idx, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { bottomMargin = imeB })
+        nw.visibility = View.INVISIBLE
+        nw.loadUrl(prev)
+        root.removeView(w)
+        w.tabId = -1
+        root.addView(w, root.indexOfChild(miniBar), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { bottomMargin = imeB })
+        player = w; playerMini = false
+        bgView.waterOn = false
+        updateMiniUi()
+        applyInsets()
+    }
+
     private fun prevUrl(p: WebView): String {
         val l = p.copyBackForwardList()
         var i = l.currentIndex - 1
@@ -248,111 +504,299 @@ class MainActivity : AppCompatActivity() {
             if (u.contains("youtube.com") && !u.contains("/watch") && !u.contains("/shorts")) return u
             i--
         }
-        return "https://m.youtube.com/"
+        return TAB_URL[if (cur == 3) 0 else cur].ifEmpty { "https://m.youtube.com/" }
+    }
+
+    private fun killPlayer(restore: Boolean) {
+        val p = player ?: return
+        player = null; playerMini = false; expOn = false
+        p.evaluateJavascript(PAUSE_JS, null)
+        root.removeView(p)
+        p.destroy()
+        dim.visibility = View.GONE
+        if (restore) {
+            tabs[cur]?.let { it.visibility = View.VISIBLE; it.evaluateJavascript(SHOW_JS, null) }
+            bgView.waterOn = true
+        }
+        updateMiniUi()
+    }
+
+    // ---------------- mini player (pill seperti JefzYT) ----------------
+    private fun buildMiniBar() {
+        val d = dens()
+        miniBg = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_XY
+            setColorFilter(0xA6000000.toInt(), PorterDuff.Mode.SRC_OVER)
+            setBackgroundColor(0x66000000)
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, 16 * d) }
+            }
+            visibility = View.GONE
+        }
+        root.addView(miniBg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(66), Gravity.BOTTOM))
+
+        miniBar = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply { setColor(0); cornerRadius = 16 * d; setStroke(Math.max(1, Math.round(d)), 0x55FFFFFF) }
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            visibility = View.GONE
+        }
+        miniBar.addView(View(this), LinearLayout.LayoutParams(dp(96), dp(54)))    // tempat video (WebView pemutar di bawahnya)
+        miniTitle = TextView(this).apply {
+            setTextColor(Color.WHITE); textSize = 13f; maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(10), 0, dp(6), 0)
+        }
+        miniBar.addView(miniTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        miniPlayIv = ImageView(this).apply {
+            setImageResource(R.drawable.ic_pause); setPadding(dp(10), dp(10), dp(10), dp(10))
+            setOnClickListener { toggleMini() }
+        }
+        miniBar.addView(miniPlayIv, LinearLayout.LayoutParams(dp(44), dp(44)))
+        val close = ImageView(this).apply {
+            setImageResource(R.drawable.ic_close); setPadding(dp(10), dp(10), dp(10), dp(10))
+            setOnClickListener { killPlayer(true) }
+        }
+        miniBar.addView(close, LinearLayout.LayoutParams(dp(44), dp(44)))
+        miniBar.setOnClickListener { startExpand(); animateExpand(0f, 1f, true) }
+        miniBar.setOnTouchListener(object : View.OnTouchListener {   // video mini membesar mengikuti jari sampai penuh
+            var y0 = 0f; var pr = 0f; var drag = false
+            override fun onTouch(v: View, e: MotionEvent): Boolean {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { y0 = e.rawY; drag = false; return false }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dy = y0 - e.rawY
+                        if (!drag && dy > dp(8)) { drag = true; startExpand() }
+                        if (drag) { pr = (dy / expTravel()).coerceIn(0f, 1f); applyExpand(pr) }
+                        return drag
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        if (!drag) return false
+                        drag = false
+                        val open = e.actionMasked == MotionEvent.ACTION_UP && pr > 0.35f
+                        animateExpand(pr, if (open) 1f else 0f, open)
+                        return true
+                    }
+                }
+                return false
+            }
+        })
+        root.addView(miniBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(66), Gravity.BOTTOM))
+    }
+
+    /** Posisi pill: di atas nav (58dp + inset) + 6dp, margin 8dp - sama dengan JefzYT. */
+    private fun layoutMiniBars() {
+        val bm = dp(64) + insB
+        for (v in arrayOf<View>(miniBg, miniBar)) {
+            val lp = v.layoutParams as FrameLayout.LayoutParams
+            if (lp.bottomMargin != bm || lp.leftMargin != dp(8) || lp.rightMargin != dp(8)) {
+                lp.setMargins(dp(8), 0, dp(8), bm); v.layoutParams = lp
+            }
+        }
+    }
+
+    private fun miniTop(): Float = root.height - (dp(64) + insB).toFloat() - dp(66) + dp(6) + miniOff
+
+    private fun layoutMini() {
+        val p = player ?: return
+        if (!playerMini || root.width == 0 || miniClip.width() == 0) return
+        val s = dp(96).toFloat() / miniClip.width()
+        val maxH = (dp(54) / s).toInt()
+        p.pivotX = 0f; p.pivotY = 0f
+        p.scaleX = s; p.scaleY = s
+        p.translationX = dp(14) - s * miniClip.left
+        p.translationY = miniTop() - s * miniClip.top
+        p.clipBounds = Rect(miniClip.left, miniClip.top, miniClip.right, Math.min(miniClip.bottom, miniClip.top + maxH))
+    }
+
+    private fun applyMiniOff() {
+        miniBar.translationY = miniOff; miniBg.translationY = miniOff
+        if (playerMini && !expOn) layoutMini()
+    }
+
+    private fun setNav(show: Boolean) {
+        if (show == navShown) return
+        navShown = show
+        val to = if (show) 0f else dp(58).toFloat()
+        ValueAnimator.ofFloat(miniOff, to).apply {
+            duration = 140; interpolator = DecelerateInterpolator()
+            addUpdateListener { miniOff = it.animatedValue as Float; applyMiniOff() }
+            start()
+        }
+    }
+
+    private fun updateMiniUi() {
+        val show = player != null && playerMini && !expOn && cur != 1
+        val vis = if (show) View.VISIBLE else View.GONE
+        miniBar.visibility = vis; miniBg.visibility = vis
+        player?.let { if (playerMini) it.visibility = if (cur == 1) View.INVISIBLE else View.VISIBLE }
+        pushMiniFlag(show)
+        if (show) { layoutMiniBars(); layoutMini(); startMiniTick() }
+    }
+
+    private val miniTick = object : Runnable {
+        override fun run() {
+            if (player != null && playerMini && miniBar.visibility == View.VISIBLE) {
+                renderMiniBlur(); pollMini()
+                ui.postDelayed(this, 900)
+            }
+        }
+    }
+
+    private fun startMiniTick() { ui.removeCallbacks(miniTick); ui.post(miniTick) }
+
+    /** Judul & status putar/jeda dibaca dari halaman pemutar. */
+    private fun pollMini() {
+        val p = player ?: return
+        p.evaluateJavascript("(function(){var v=document.querySelector('video');return JSON.stringify([v?v.paused:true,document.title])})()") { r ->
+            runCatching {
+                val s = JSONTokener(r).nextValue() as? String
+                if (s != null) {
+                    val a = JSONArray(s)
+                    miniTitle.text = a.getString(1).removeSuffix(" - YouTube")
+                    miniPlayIv.setImageResource(if (a.getBoolean(0)) R.drawable.ic_play else R.drawable.ic_pause)
+                }
+            }
+        }
+    }
+
+    private fun toggleMini() {
+        player?.evaluateJavascript(
+            "(function(){var v=document.querySelector('video');if(!v)return 'x';if(v.paused){v.play();return 'p'}v.pause();return 'u'})()"
+        ) { r -> miniPlayIv.setImageResource(if (r != null && r.contains("\"u\"")) R.drawable.ic_play else R.drawable.ic_pause) }
+    }
+
+    /** Latar pill: isi di belakangnya digambar ke bitmap kecil lalu dikaburkan (seperti Blur.render JefzYT). */
+    private fun renderMiniBlur() {
+        val w = miniBar.width; val h = miniBar.height
+        if (w <= 0 || h <= 0) return
+        runCatching {
+            val bw = Math.max(2, w / 6); val bh = Math.max(2, h / 6)
+            val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            c.drawColor(0xFF0F0F0F.toInt())
+            c.scale(bw / w.toFloat(), bh / h.toFloat())
+            c.translate(-miniBar.left.toFloat(), -(miniBar.top + miniOff))
+            for (v in listOf<View?>(bgView, tabs[cur])) {
+                if (v == null || v.visibility != View.VISIBLE) continue
+                val sv = c.save()
+                c.translate(v.left.toFloat(), v.top.toFloat())
+                runCatching { v.draw(c) }
+                c.restoreToCount(sv)
+            }
+            val a = IntArray(bw * bh); val t = IntArray(bw * bh)
+            bmp.getPixels(a, 0, bw, 0, 0, bw, bh)
+            for (i in 0 until 2) { boxPass(a, t, bw, bh, 2, true); boxPass(t, a, bw, bh, 2, false) }
+            bmp.setPixels(a, 0, bw, 0, 0, bw, bh)
+            miniBg.setImageBitmap(bmp)
+        }
     }
 
     /**
      * Pemutar (WebView yang sedang di depan) mengecil jadi mini player: WebView-nya TETAP hidup & memutar,
-     * hanya digeser/diskala/dipotong ke area video. WebView penjelajahan (beranda / halaman sebelumnya) tampil di depan.
+     * hanya digeser/diskala/dipotong ke kotak video 96x54dp di dalam pill. Halaman tab di belakangnya tampil apa adanya.
      */
     private fun minimizeToMini(l: Double, t: Double, r: Double, b: Double) {
-        if (cv != null || mini != null) return
-        val d = resources.displayMetrics.density
+        val p = player ?: return
+        if (cv != null || playerMini) return
+        val d = dens()
         val rect = Rect((l * d).toInt(), (t * d).toInt(), (r * d).toInt(), (b * d).toInt())
         if (rect.width() < 50 || rect.height() < 30) return
-        val p = web
         p.evaluateJavascript("window.scrollTo(0,0)", null)
-        var br = other
-        other = null
-        if (br == null) {
-            br = makeWeb()
-            root.addView(br, 1, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            br.loadUrl(prevUrl(p))
-        } else br.visibility = View.VISIBLE
-        web = br
-        mini = p
         miniClip.set(rect)
+        playerMini = true
         p.inert = true
-        p.bringToFront()
-        miniBar.bringToFront()
-        miniBar.visibility = View.VISIBLE
-        miniPlay.text = "❚❚"
-        layoutMini()
-        applyInsets()
-        miniBar.alpha = 0f; miniBar.animate().alpha(1f).setDuration(160).start()
-        br.evaluateJavascript("window.__jcShow&&window.__jcShow()", null)
+        p.alpha = 1f
+        tabs[cur]?.let { it.visibility = View.VISIBLE; it.evaluateJavascript(SHOW_JS, null) }
+        bgView.waterOn = true
+        updateMiniUi()
+        miniBar.alpha = 0f; miniBg.alpha = 0f
+        miniBar.animate().alpha(1f).setDuration(160).start(); miniBg.animate().alpha(1f).setDuration(160).start()
         pushVolume()
     }
 
-    private fun layoutMini() {
-        val p = mini ?: return
-        if (root.width == 0 || miniClip.width() == 0) return
-        val d = resources.displayMetrics.density
-        val mw = root.width * 0.46f
-        val s = mw / miniClip.width()
-        val mh = miniClip.height() * s
-        val left = 12f * d
-        val bottom = insB + (6 + 58 + 10) * d
-        val top = root.height - bottom - mh
+    // ---- mini -> pemutar: video di mini membesar mengikuti jari (lalu halaman penuh terbuka) ----
+    private fun expTravel(): Float = Math.max(1f, expT0 - miniClip.top)
+
+    private fun startExpand() {
+        val p = player ?: return
+        if (expOn) return
+        expOn = true
+        expL0 = dp(14).toFloat(); expT0 = miniTop()
+        miniBar.visibility = View.INVISIBLE; miniBg.visibility = View.INVISIBLE
+        dim.alpha = 0f; dim.visibility = View.VISIBLE
         p.pivotX = 0f; p.pivotY = 0f
+        applyExpand(0f)
+    }
+
+    private fun applyExpand(pp: Float) {
+        val p = player ?: return
+        val s0 = dp(96).toFloat() / Math.max(1, miniClip.width())
+        val s = s0 + pp * (1f - s0)
+        val maxH = (dp(54) / s0).toInt()
+        val bot = (miniClip.top + maxH + pp * (miniClip.bottom - (miniClip.top + maxH))).toInt()
+        p.clipBounds = Rect(miniClip.left, miniClip.top, miniClip.right, Math.min(miniClip.bottom, Math.max(bot, miniClip.top + 1)))
+        val lx = (1f - pp) * expL0 + pp * miniClip.left
+        val ty = expT0 + pp * (miniClip.top - expT0)
         p.scaleX = s; p.scaleY = s
-        p.translationX = left - s * miniClip.left
-        p.translationY = top - s * miniClip.top
-        p.clipBounds = Rect(miniClip)
-        val lp = miniBar.layoutParams as FrameLayout.LayoutParams
-        val nw = mw.toInt(); val nh = mh.toInt(); val nl = left.toInt(); val nt = top.toInt()
-        if (lp.width != nw || lp.height != nh || lp.leftMargin != nl || lp.topMargin != nt) {
-            lp.width = nw; lp.height = nh; lp.leftMargin = nl; lp.topMargin = nt
-            lp.gravity = Gravity.TOP or Gravity.START
-            miniBar.layoutParams = lp
+        p.translationX = lx - s * miniClip.left
+        p.translationY = ty - s * miniClip.top
+        dim.alpha = pp
+    }
+
+    private fun animateExpand(from: Float, to: Float, open: Boolean) {
+        if (!expOn) startExpand()
+        ValueAnimator.ofFloat(from, to).apply {
+            duration = if (open) 180 else 160
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { applyExpand(it.animatedValue as Float) }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: Animator) { if (open) finishExpand() else cancelExpand() }
+            })
+            start()
         }
     }
 
-    /** Ketuk mini player: pemutar kembali ke layar penuh, halaman penjelajahan disimpan. */
-    private fun expandMini() {
-        val p = mini ?: return
-        mini = null
-        miniBar.visibility = View.GONE
+    private fun cancelExpand() {
+        expOn = false
+        dim.visibility = View.GONE
+        updateMiniUi()
+        layoutMini()
+    }
+
+    private fun finishExpand() {
+        val p = player ?: return
+        playerMini = false; expOn = false
         p.inert = false
-        p.clipBounds = null
+        miniBar.visibility = View.GONE; miniBg.visibility = View.GONE
+        pushMiniFlag(false)
         p.scaleX = 1f; p.scaleY = 1f; p.translationX = 0f; p.translationY = 0f
-        web.visibility = View.INVISIBLE
-        other = web
-        web = p
-        p.visibility = View.VISIBLE
-        p.bringToFront()
-        p.alpha = 0f; p.animate().alpha(1f).setDuration(180).start()
-        applyInsets()
-        p.evaluateJavascript("window.__jcShow&&window.__jcShow()", null)
+        val from = Rect(miniClip.left, miniClip.top, miniClip.right, miniClip.bottom)
+        ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 160
+            addUpdateListener {
+                val f = it.animatedValue as Float
+                val w = Math.max(p.width, from.right); val h = Math.max(p.height, from.bottom)
+                p.clipBounds = Rect((from.left * (1 - f)).toInt(), (from.top * (1 - f)).toInt(), (from.right + (w - from.right) * f).toInt(), (from.bottom + (h - from.bottom) * f).toInt())
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: Animator) { p.clipBounds = null; dim.visibility = View.GONE }
+            })
+            start()
+        }
+        tabs[cur]?.visibility = View.INVISIBLE
+        bgView.waterOn = false
+        p.evaluateJavascript(SHOW_JS, null)
         pushVolume()
-    }
-
-    private fun closeMini() {
-        val p = mini ?: return
-        mini = null
-        miniBar.visibility = View.GONE
-        p.evaluateJavascript("(function(){var v=document.querySelector('video');if(v)v.pause()})()", null)
-        root.removeView(p)
-        p.destroy()
-    }
-
-    private fun toggleMini() {
-        mini?.evaluateJavascript(
-            "(function(){var v=document.querySelector('video');if(!v)return 'x';if(v.paused){v.play();return 'p'}v.pause();return 'u'})()"
-        ) { r -> miniPlay.text = if (r != null && r.contains("\"u\"")) "▶" else "❚❚" }
-    }
-
-    private fun circle(txt: String, onClick: () -> Unit, d: Float): TextView = TextView(this).apply {
-        text = txt; textSize = 13f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x99000000.toInt()); setStroke(Math.max(1, d.toInt()), 0x66FFFFFF) }
-        setOnClickListener { onClick() }
     }
 
     // ---------------- WebView ----------------
     @SuppressLint("SetJavaScriptEnabled")
-    private fun makeWeb(): BgWebView {
+    private fun makeWeb(tabId: Int): BgWebView {
         val w = BgWebView(this)
-        w.setBackgroundColor(Color.TRANSPARENT)   // latar blur tembus lewat halaman YouTube
+        w.tabId = tabId
+        w.setBackgroundColor(Color.TRANSPARENT)   // latar air/blur tembus lewat halaman YouTube
         w.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -385,6 +829,9 @@ class MainActivity : AppCompatActivity() {
             override fun onPageFinished(v: WebView, url: String?) {
                 CookieManager.getInstance().flush()
                 v.evaluateJavascript("window.__jcInset&&window.__jcInset(${insetStr()})", null)
+                if ((v as? BgWebView)?.tabId == 1) shortsLoaded = true
+                // Tab lain dimuat berurutan di latar supaya saat dibuka sudah siap (tidak loading lagi)
+                if ((v as? BgWebView)?.tabId == 0) ui.postDelayed({ if (!isDestroyed) { ensureTab(2); ui.postDelayed({ if (!isDestroyed) ensureTab(4) }, 1200) } }, 600)
             }
 
             override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail): Boolean { recreate(); return true }
@@ -393,9 +840,9 @@ class MainActivity : AppCompatActivity() {
         w.webChromeClient = object : WebChromeClient() {
             override fun onShowCustomView(v: View, cb: CustomViewCallback) {
                 if (cv != null) { cb.onCustomViewHidden(); return }
-                cv = v; cvCb = cb
+                cv = v; cvCb = cb; cvOwner = w
                 root.addView(v, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                web.visibility = View.GONE
+                w.visibility = View.GONE
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 bars(false)
             }
@@ -404,7 +851,7 @@ class MainActivity : AppCompatActivity() {
                 cv?.let { root.removeView(it) }
                 cv = null
                 cvCb?.onCustomViewHidden(); cvCb = null
-                web.visibility = View.VISIBLE
+                cvOwner?.visibility = View.VISIBLE; cvOwner = null
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 bars(true)
             }
@@ -416,53 +863,53 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        // Edge-to-edge: status bar & navigation bar transparan, latar blur tembus sampai ke belakangnya.
+        // Edge-to-edge: status bar & navigation bar transparan, latar tembus sampai ke belakangnya.
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
         if (Build.VERSION.SDK_INT >= 29) { window.isNavigationBarContrastEnforced = false; window.isStatusBarContrastEnforced = false }
         WindowInsetsControllerCompat(window, window.decorView).apply { isAppearanceLightStatusBars = false; isAppearanceLightNavigationBars = false }
 
-        root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        root = FrameLayout(this).apply { setBackgroundColor(0xFF0F0F0F.toInt()) }
         bgView = BgView(this)
         root.addView(bgView, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        dim = View(this).apply { setBackgroundColor(0xFF0F0F0F.toInt()); visibility = View.GONE }
+        root.addView(dim, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        buildMiniBar()
+        // panel hitam berikon Shorts yang meluncur mengikuti jari saat menggeser menuju Shorts
+        peek = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK); visibility = View.GONE
+            addView(ImageView(this@MainActivity).apply { setImageResource(R.drawable.ic_shorts); setColorFilter(Color.WHITE) },
+                FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER))
+        }
+        root.addView(peek, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        setContentView(root)
 
         CookieManager.getInstance().setAcceptCookie(true)
         WebView.setWebContentsDebuggingEnabled(true)
-        web = makeWeb()
-        root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-
-        // bilah mini player (di atas WebView mini): bingkai + tombol putar/jeda + tutup; ketuk = buka kembali
-        val d = resources.displayMetrics.density
-        miniBar = FrameLayout(this).apply {
-            visibility = View.GONE
-            background = GradientDrawable().apply { cornerRadius = 12 * d; setStroke(Math.max(1, d.toInt()), 0x66FFFFFF); setColor(0) }
-            setOnClickListener { expandMini() }
-        }
-        miniPlay = circle("❚❚", { toggleMini() }, d)
-        val bs = (34 * d).toInt()
-        miniBar.addView(miniPlay, FrameLayout.LayoutParams(bs, bs, Gravity.END or Gravity.BOTTOM).apply { rightMargin = (46 * d).toInt(); bottomMargin = (6 * d).toInt() })
-        miniBar.addView(circle("✕", { closeMini() }, d), FrameLayout.LayoutParams(bs, bs, Gravity.END or Gravity.BOTTOM).apply { rightMargin = (6 * d).toInt(); bottomMargin = (6 * d).toInt() })
-        root.addView(miniBar, FrameLayout.LayoutParams(1, 1))
-        setContentView(root)
+        ensureTab(0)
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, ins ->
             val sb = ins.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val ime = ins.getInsets(WindowInsetsCompat.Type.ime())
             insT = sb.top; insB = sb.bottom; imeB = ime.bottom
             applyInsets()
-            if (mini != null) layoutMini()
             ins
         }
-        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (mini != null) layoutMini() }
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (playerMini && !expOn) layoutMini() }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (cv != null) { web.webChromeClient?.onHideCustomView(); return }
+                if (cv != null) { cvOwner?.webChromeClient?.onHideCustomView(); return }
+                if (expOn) return
+                val f = front() ?: return
                 // J'EQ terbuka -> tutup; halaman video -> jadi mini player; selain itu mundur seperti biasa.
-                web.evaluateJavascript("(window.__jcBack&&window.__jcBack())||false") { r ->
+                f.evaluateJavascript("(window.__jcBack&&window.__jcBack())||false") { r ->
                     if (r == "true") return@evaluateJavascript
-                    if (web.canGoBack()) web.goBack() else moveTaskToBack(true)
+                    if (f === player) { if (f.canGoBack()) f.goBack() else killPlayer(true) }
+                    else if (f.canGoBack()) f.goBack()
+                    else if (cur != 0) selectTab(0, true)
+                    else moveTaskToBack(true)
                 }
             }
         })
@@ -473,16 +920,25 @@ class MainActivity : AppCompatActivity() {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         ContextCompat.startForegroundService(this, Intent(this, PlaybackService::class.java))
 
-        if (b == null) web.loadUrl(urlFrom(intent))
-        else web.restoreState(b)
+        if (b == null) handleIntent(intent)
+    }
+
+    private fun handleIntent(i: Intent?) {
+        val d: Uri = i?.data ?: return
+        val h = d.host ?: return
+        if (!(h.endsWith("youtube.com") || h == "youtu.be")) return
+        val u = d.toString()
+        when {
+            u.contains("/shorts/") -> openShorts(u)
+            u.contains("/watch") || h == "youtu.be" || u.contains("/live/") -> openPlayer(u)
+            else -> { ensureTab(0).loadUrl(u); if (cur != 0) selectTab(0, false) }
+        }
     }
 
     override fun onNewIntent(i: Intent) {
         super.onNewIntent(i)
-        if (i.data != null) web.loadUrl(urlFrom(i))
+        handleIntent(i)
     }
-
-    override fun onSaveInstanceState(o: Bundle) { super.onSaveInstanceState(o); web.saveState(o) }
 
     // Sengaja TIDAK memanggil onPause() agar audio tetap jalan saat layar mati / app di background.
     override fun onResume() {
@@ -505,15 +961,11 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         runCatching { unregisterReceiver(closeRx) }
         stopService(Intent(this, PlaybackService::class.java))
+        ui.removeCallbacksAndMessages(null)
         val ws = allWebs()
         root.removeAllViews()
         ws.forEach { it.destroy() }
         super.onDestroy()
-    }
-
-    private fun urlFrom(i: Intent?): String {
-        val d: Uri? = i?.data
-        return if (d != null && (d.host ?: "").let { it.endsWith("youtube.com") || it == "youtu.be" }) d.toString() else "https://m.youtube.com/"
     }
 
     private fun bars(show: Boolean) {
@@ -536,5 +988,10 @@ class MainActivity : AppCompatActivity() {
     companion object {
         val HOSTS = listOf("doubleclick.net", "googleadservices.com", "googlesyndication.com", "adservice.google.com")
         val PATHS = listOf("/pagead/", "/api/stats/ads", "/ptracking", "/get_midroll_info")
+        // indeks = id tab: 0 Beranda, 1 Shorts, 2 You, (3 = J'EQ, tanpa WebView), 4 Subscriptions
+        val TAB_URL = arrayOf("https://m.youtube.com/", "https://m.youtube.com/shorts", "https://m.youtube.com/feed/you", "", "https://m.youtube.com/feed/subscriptions")
+        const val PAUSE_JS = "(function(){var v=document.querySelectorAll('video');for(var i=0;i<v.length;i++)v[i].pause()})()"
+        const val PLAY_JS = "(function(){var v=document.querySelector('video');if(v)v.play()})()"
+        const val SHOW_JS = "window.__jcShow&&window.__jcShow()"
     }
 }
