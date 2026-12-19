@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#04141F</color>
+    <color name="ic_launcher_background">#050507</color>
     <color name="jc_bg">#04141F</color>
 
     <!-- Hitam + bar sistem transparan: latar blur aplikasi tembus sampai ke belakang status bar & navigation bar -->

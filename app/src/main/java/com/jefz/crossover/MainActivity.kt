@@ -109,6 +109,12 @@ class MainActivity : AppCompatActivity() {
     private var expL0 = 0f
     private var expT0 = 0f
     private var swNb = -1
+    @Volatile private var swHandled = false
+    private var nsw = false
+    private var nsFrom = 0
+    private var nsx = 0f
+    private var lastRawX = 0f
+    private var touching = false
     @Volatile private var swActive = false
     private var shortsLoaded = false
     private var bgA = ""
@@ -226,16 +232,24 @@ class MainActivity : AppCompatActivity() {
 
         /** Geser horizontal antar tab: halaman mengikuti jari. */
         @JavascriptInterface
-        fun swipeMove(from: Int, dx: Double) {
-            if (nextTab(from, dx.toFloat()) >= 0) swActive = true
-            runOnUiThread { followSwipe(from, dx.toFloat() * dens()) }
+        fun swipeMove(from: Int, dx: Double) { }
+
+        /** JS memutuskan geser horizontal dimulai; setelah itu gerak jari dibaca NATIVE (halus, tanpa jembatan JS). */
+        @JavascriptInterface
+        fun swipeBegin(from: Int, dx: Double) {
+            runOnUiThread {
+                if (!touching || from != cur || nextTab(from, dx.toFloat()) < 0) return@runOnUiThread
+                nsw = true; swHandled = true; nsFrom = from
+                nsx = lastRawX - dx.toFloat() * dens()
+                followSwipe(from, dx.toFloat() * dens())
+            }
         }
 
         /** true = swipe ditangani aplikasi (animasi selesai/batal); false = JS yang memindahkan tab. */
         @JavascriptInterface
         fun swipeEnd(from: Int, dx: Double): Boolean {
-            val handled = swActive
-            runOnUiThread { endSwipe(from, dx.toFloat() * dens()) }
+            val handled = swHandled
+            swHandled = false
             return handled
         }
 
@@ -765,7 +779,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateMiniUi() {
         val show = player != null && playerMini && !expOn && cur != 1
         val vis = if (show) View.VISIBLE else View.GONE
-        miniBar.visibility = vis; miniBg.visibility = vis
+        miniBar.visibility = vis; miniBg.visibility = View.GONE   // blur mini = elemen kaca live di dalam halaman (sama dengan bubble nav)
         player?.let { if (playerMini) it.visibility = if (cur == 1) View.INVISIBLE else View.VISIBLE }
         pushMiniFlag(show)
         if (show) { layoutMiniBars(); layoutMini(); startMiniTick() }
@@ -789,7 +803,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun startMiniTick() { ui.removeCallbacks(miniTick); ui.post(miniTick); ui.removeCallbacks(blurTick); ui.post(blurTick) }
+    private fun startMiniTick() { ui.removeCallbacks(miniTick); ui.post(miniTick); }
 
     /** Judul & status putar/jeda dibaca dari halaman pemutar. */
     private fun pollMini() {
@@ -1042,7 +1056,7 @@ class MainActivity : AppCompatActivity() {
         buildSkeleton()
         // splash: logo ikon + outline persegi bersudut (mengisi layar saat aplikasi baru dibuka, seperti YouTube)
         splash = FrameLayout(this).apply {
-            setBackgroundColor(0xFF04141F.toInt()); isClickable = true
+            setBackgroundColor(0xFF050507.toInt()); isClickable = true
             addView(ImageView(this@MainActivity).apply { setImageResource(R.drawable.ic_splash) },
                 FrameLayout.LayoutParams(resources.displayMetrics.widthPixels / 2, resources.displayMetrics.widthPixels / 2, Gravity.CENTER))
         }
@@ -1087,6 +1101,19 @@ class MainActivity : AppCompatActivity() {
         ContextCompat.startForegroundService(this, Intent(this, PlaybackService::class.java))
 
         if (b == null) handleIntent(intent)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        lastRawX = ev.rawX
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> touching = true
+            MotionEvent.ACTION_MOVE -> if (nsw) followSwipe(nsFrom, ev.rawX - nsx)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                touching = false
+                if (nsw) { nsw = false; endSwipe(nsFrom, ev.rawX - nsx) }
+            }
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     private fun hideSplash() {

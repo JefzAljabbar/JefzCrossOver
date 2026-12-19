@@ -20,7 +20,7 @@ class BgView(c: Context) : View(c) {
     private var fade = 1f
     private var an: ValueAnimator? = null
     private val p = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val tint = PorterDuffColorFilter(0x99000000.toInt(), PorterDuff.Mode.SRC_OVER)
+    private val tint = PorterDuffColorFilter(0x88000000.toInt(), PorterDuff.Mode.SRC_OVER)
     private val src = Rect()
     private val dst = Rect()
 
@@ -37,13 +37,13 @@ class BgView(c: Context) : View(c) {
         floatArrayOf(.15f, .12f, .75f, 0f, 1f), floatArrayOf(.85f, .35f, .70f, .3f, 2f),
         floatArrayOf(.40f, .90f, .80f, .6f, 1f), floatArrayOf(.90f, .85f, .60f, .15f, 2f),
         floatArrayOf(.10f, .60f, .55f, .8f, 1f))
-    private val cols = intArrayOf(0x6639B7FF, 0x5500E5FF, 0x553D5AFE.toInt(), 0x4480DEEA, 0x5526C6DA)
+    private val cols = intArrayOf(0x20FFFFFF, 0x30909090, 0x40303030, 0x20C8C8C8, 0x30505050)
     private val wp = Array(5) { Paint(Paint.ANTI_ALIAS_FLAG) }
     private var wt = 0f
     private var wan: ValueAnimator? = null
 
     private fun syncAnim() {
-        if (waterOn && isAttachedToWindow) {
+        if (false) {  // animasi dimatikan: membuat scroll WebView patah di HP lemah
             if (wan == null) wan = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = 60000; interpolator = LinearInterpolator(); repeatCount = ValueAnimator.INFINITE
                 addUpdateListener { wt = it.animatedValue as Float; invalidate() }
@@ -55,6 +55,7 @@ class BgView(c: Context) : View(c) {
     override fun onDetachedFromWindow() { wan?.cancel(); wan = null; super.onDetachedFromWindow() }
     override fun onSizeChanged(nw: Int, nh: Int, ow: Int, oh: Int) {
         val m = Math.max(nw, nh).toFloat()
+        gp.shader = android.graphics.LinearGradient(0f, 0f, 0f, nh.toFloat(), intArrayOf(0, 0, 0xFF000000.toInt()), floatArrayOf(0f, .3f, .75f), Shader.TileMode.CLAMP)
         for (i in 0 until 5) wp[i].shader = RadialGradient(0f, 0f, bl[i][2] * m, cols[i], cols[i] and 0x00FFFFFF, Shader.TileMode.CLAMP)
     }
 
@@ -69,7 +70,9 @@ class BgView(c: Context) : View(c) {
         }
     }
 
-    fun setB(b: Bitmap?) { /* ambient dihapus */ }
+    private var bmpB: Bitmap? = null
+    private val gp = Paint().apply { xfermode = android.graphics.PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+    fun setB(b: Bitmap?) { bmpB = b; invalidate() }
 
     private fun drawBmp(c: Canvas, b: Bitmap, alpha: Float) {
         if (width == 0 || height == 0 || alpha <= 0f) return
@@ -83,7 +86,7 @@ class BgView(c: Context) : View(c) {
     }
 
     override fun onDraw(c: Canvas) {
-        c.drawColor(0xFF04141F.toInt())
+        c.drawColor(0xFF050507.toInt())
         val w = width.toFloat(); val h = height.toFloat()
         for (i in 0 until 5) {
             val a = 2 * Math.PI * (wt * bl[i][4] + bl[i][3])
@@ -92,5 +95,11 @@ class BgView(c: Context) : View(c) {
         }
         old?.let { drawBmp(c, it, (1f - fade) * aA) }
         cur?.let { drawBmp(c, it, fade * aA) }
+        bmpB?.let { b ->
+            val sc = c.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
+            drawBmp(c, b, aA)
+            c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), gp)
+            c.restoreToCount(sc)
+        }
     }
 }
