@@ -208,6 +208,9 @@ public final class Web {
             "jz.pause=function(){jz.want=false;var v=V();if(v)jz.rp(v)};" +
             "jz.standby=function(){jz.hold=1;jz.want=false;var v=V();if(v){v.muted=true;jz.rp(v);try{v.currentTime=0}catch(e){}}};" +
             "jz.rel=function(){jz.hold=0;jz.want=true;jz.t0=Date.now();var v=V();if(v){v.loop=false;v.muted=false}jz.play()};" +
+            "jz.sw=function(id,t,h){var p=P();if(!p||!p.loadVideoById)return;jz.vid=id;jz.hold=0;jz.want=true;jz.lo=1;jz.wq=h;jz.t0=Date.now();jz.ln=0;jz.lm=240;jz.qt=0;jz.qn=0;jz.swp=1;jz.swt=Date.now();jz.swS=t||0;" +
+            "try{history.replaceState(history.state,'','/watch?v='+id)}catch(e){}" +
+            "try{p.loadVideoById({videoId:id,startSeconds:t||0})}catch(e){}};" +
             "jz.go=function(){jz.hold=0;jz.want=true;var v=V();if(v){v.loop=true;v.muted=false}jz.play()};" +
             "jz.seek=function(t){var v=V();if(v)v.currentTime=t};" +
             "jz.rate=function(r){var v=V();if(v)v.playbackRate=r;jz.sp=r};" +
@@ -218,6 +221,7 @@ public final class Web {
             "if(jz.hold){v.muted=true;v.loop=true;if(!v.paused)jz.rp(v)}" +
             "var m=(location.href.match(/[?&]v=([\\w-]{11})/)||[])[1];" +
             "if(jz.vid&&m&&m!==jz.vid){if(!v.paused)jz.rp(v);return}" +
+            "if(jz.swp){var vd=null;try{vd=P().getVideoData()}catch(e){}if((vd&&vd.video_id===jz.vid)||(Date.now()-jz.swt>2500&&v.readyState>=3&&v.currentTime<jz.swS+4))jz.swp=0;else return}" +
             "if(!v.classList.contains('jz-k'))v.classList.add('jz-k');" +
             "var pr=['transform','contain','filter','perspective','backdrop-filter','clip-path'];" +
             "for(var e=v.parentElement;e;e=e.parentElement){if(!e.__jz){e.__jz=1;for(var i=0;i<pr.length;i++)e.style.setProperty(pr[i],'none','important');e.style.setProperty('will-change','auto','important')}}" +
@@ -261,6 +265,8 @@ public final class Web {
     }
     private static String curVid = "";
     static boolean docStart;
+    /** WebView pemutar sedang di halaman watch yang sudah hidup: video berikutnya cukup diganti di halaman itu (jauh lebih cepat dari memuat ulang). */
+    private static boolean pageWatch;
 
     /** WebView yang tidak ikut "disembunyikan" saat app ke latar, supaya YouTube tidak berhenti. */
     public static final class HostView extends WebView {
@@ -324,10 +330,11 @@ public final class Web {
                 v.evaluateJavascript(script(), null);
                 v.evaluateJavascript(Eq.syncJs(app), null);
                 v.evaluateJavascript("window.jz&&(jz.vid=" + JSONObject.quote(br.adopted ? curVid : br.id) + ")", null);
+                if (v == pl) pageWatch = url != null && url.contains("/watch");
                 CookieManager.getInstance().flush();
             }
             @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
-                if (v == pl) WebPlayer.get(app).onCrash(); else VideoPool.dropView(v);
+                if (v == pl) { pageWatch = false; WebPlayer.get(app).onCrash(); } else VideoPool.dropView(v);
                 return true;
             }
         });
@@ -342,7 +349,7 @@ public final class Web {
         HostView o = pl;
         pl = w; curVid = vid;
         Object t = w.getTag();
-        if (t instanceof StBridge) ((StBridge) t).adopted = true;
+        if (t instanceof StBridge) { ((StBridge) t).adopted = true; pageWatch = ((StBridge) t).ready; }
         if (o != null && o != w) {
             try {
                 if (o.getParent() instanceof ViewGroup) ((ViewGroup) o.getParent()).removeView(o);
@@ -362,11 +369,17 @@ public final class Web {
     }
 
     /** Muat video (di thread utama). */
-    static void loadVideo(Context c, String vid, long startMs, int quality) {
+    static void loadVideo(Context c, final String vid, long startMs, int quality) {
         player(c);
         curVid = vid;
         String t = startMs > 1500 ? "&t=" + (startMs / 1000) + "s" : "";
-        pl.loadUrl("https://m.youtube.com/watch?v=" + vid + t + "&jzq=" + Math.max(0, quality));
+        final String url = "https://m.youtube.com/watch?v=" + vid + t + "&jzq=" + Math.max(0, quality);
+        if (pageWatch) {   // halaman sudah hidup: ganti video lewat pemutar YouTube di halaman yang sama
+            pl.evaluateJavascript("window.jz&&jz.sw(" + JSONObject.quote(vid) + "," + (startMs > 1500 ? startMs / 1000 : 0) + "," + Math.max(0, quality) + ")", null);
+            ui.postDelayed(() -> {   // cadangan: bila video baru tak kunjung siap, muat ulang halaman seperti biasa
+                if (vid.equals(curVid) && pl != null && !WebPlayer.get(app).ready()) { pageWatch = false; pl.loadUrl(url); }
+            }, 3500);
+        } else pl.loadUrl(url);
     }
 
     static void js(final String code) {
@@ -374,7 +387,7 @@ public final class Web {
     }
 
     static void stop() {
-        ui.post(() -> { if (pl != null) { pl.evaluateJavascript("window.jz&&jz.pause()", null); pl.loadUrl("about:blank"); } curVid = ""; });
+        ui.post(() -> { pageWatch = false; if (pl != null) { pl.evaluateJavascript("window.jz&&jz.pause()", null); pl.loadUrl("about:blank"); } curVid = ""; });
     }
 
     /** Setelah WebView dipindah induk, Chromium bisa menjeda video sesaat: bangunkan & putar lagi segera (bukan menunggu 2 detik). */

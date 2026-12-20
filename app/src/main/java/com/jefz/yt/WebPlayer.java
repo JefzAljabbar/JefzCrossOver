@@ -52,6 +52,8 @@ public final class WebPlayer extends SimpleBasePlayer {
     public boolean idle() { return !loaded || st == Player.STATE_IDLE; }
     public List<Integer> heights() { return new ArrayList<>(heights); }
     public String videoId() { return vid; }
+    /** Video yang diminta sudah melapor durasinya (halaman sudah memuatnya). */
+    boolean ready() { return loaded && dur != C.TIME_UNSET; }
 
     /** Muat video baru (thread utama). quality 0 = auto. */
     public void load(String id, long startMs, int quality, float rate) {
