@@ -50,7 +50,7 @@ final class ShortsPool {
     private static final Map<String, Slot> slots = new LinkedHashMap<>();
 
     static final class Slot {
-        final String vid; final Web.HostView wv; volatile boolean ready, playing; volatile String title = ""; Runnable onReady, onPlaying;
+        final String vid; final Web.HostView wv; volatile boolean ready, playing, wantFrames; volatile String title = ""; Runnable onReady, onPlaying;
         Slot(String vid, Web.HostView wv) { this.vid = vid; this.wv = wv; }
         void js(String code) { wv.evaluateJavascript("window.jz&&" + code, null); }
     }
@@ -58,6 +58,17 @@ final class ShortsPool {
     private static final class Bridge {
         final Slot s;
         Bridge(Slot s) { this.s = s; }
+        @JavascriptInterface public boolean fm() { return s.wantFrames && Web.frameCb != null; }
+        @JavascriptInterface public void fr(String str) {
+            final Web.FrameCb cb = Web.frameCb;
+            if (!s.wantFrames || cb == null) return;
+            try {
+                String[] t = str.split(",");
+                final int[] px = new int[t.length];
+                for (int i = 0; i < t.length; i++) px[i] = Integer.parseInt(t[i]);
+                ui.post(() -> { Web.FrameCb c2 = Web.frameCb; if (c2 != null) c2.on(px); });
+            } catch (Throwable ignored) { }
+        }
         @JavascriptInterface public void st(String json) {
             try {
                 JSONObject j = new JSONObject(json);

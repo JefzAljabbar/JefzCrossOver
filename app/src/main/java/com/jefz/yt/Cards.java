@@ -153,6 +153,7 @@ public final class Cards {
         c.addView(tf, new LinearLayout.LayoutParams(-1, w * 9 / 16 + (isP ? Math.round(12 * d) : 0)));
         TextView t = new TextView(a);
         t.setText(it.title); t.setTextColor(JTheme.text()); t.setTextSize(15);
+        t.setTypeface(null, android.graphics.Typeface.BOLD);
         t.setMaxLines(2); t.setPadding(p / 2, p, p / 2, 0);
         c.addView(t);
         TextView s = new TextView(a);

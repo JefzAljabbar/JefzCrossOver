@@ -327,9 +327,7 @@ public class MainActivity extends Activity {
     private void buildMini() {
         mini = new LinearLayout(this);
         mini.setGravity(Gravity.CENTER_VERTICAL);
-        GradientDrawable mg = new GradientDrawable();
-        mg.setColor(0x00000000); mg.setCornerRadius(16 * d); mg.setStroke(Math.max(1, Math.round(d)), 0x55FFFFFF);
-        mini.setBackground(mg);
+        mini.setBackground(Net.paneAccent(16, d));
         mini.setPadding(dp(6), dp(6), dp(6), dp(6));
         mini.setVisibility(View.GONE);
         miniPv = new FrameLayout(this);   // WebView pemutar dipasang di sini: mini menampilkan video

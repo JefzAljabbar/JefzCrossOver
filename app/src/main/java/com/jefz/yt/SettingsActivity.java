@@ -24,7 +24,7 @@ public class SettingsActivity extends Activity {
         top.addView(back, new LinearLayout.LayoutParams(Math.round(52 * d), Math.round(52 * d)));
         root.addView(top);
         TextView t = new TextView(this);
-        t.setText("Settings"); t.setTextColor(JTheme.text()); t.setTextSize(30);
+        t.setText("Settings"); t.setTextColor(JTheme.text()); t.setTextSize(30); t.setTypeface(null, android.graphics.Typeface.BOLD);
         t.setTypeface(null, android.graphics.Typeface.BOLD);
         t.setPadding(p + 4, 0, p, p);
         root.addView(t);
@@ -44,7 +44,7 @@ public class SettingsActivity extends Activity {
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
             TextView n = new TextView(this);
-            n.setText(jt.name); n.setTextColor(JTheme.text()); n.setTextSize(15);
+            n.setText(jt.name); n.setTextColor(JTheme.text()); n.setTextSize(15); n.setTypeface(null, android.graphics.Typeface.BOLD);
             n.setTypeface(null, android.graphics.Typeface.BOLD);
             TextView ds = new TextView(this);
             ds.setText(jt.desc); ds.setTextColor(JTheme.sub()); ds.setTextSize(12);
@@ -72,7 +72,7 @@ public class SettingsActivity extends Activity {
             row.setPadding(p + 4, p, p, p);
             row.setBackground(Net.paneAccent(18, d));
             TextView l = new TextView(this);
-            l.setText(it[1]); l.setTextColor(JTheme.text()); l.setTextSize(15);
+            l.setText(it[1]); l.setTextColor(JTheme.text()); l.setTextSize(15); l.setTypeface(null, android.graphics.Typeface.BOLD);
             row.addView(l, new LinearLayout.LayoutParams(0, -2, 1f));
             EqPanel.Tgl sw = new EqPanel.Tgl(this);
             sw.set(AppPrefs.on(this, it[0]), false);
@@ -112,10 +112,10 @@ public class SettingsActivity extends Activity {
         row.setPadding(p + 4, p, p, p);
         row.setBackground(Net.paneAccent(18, d));
         TextView l = new TextView(this);
-        l.setText(label); l.setTextColor(JTheme.text()); l.setTextSize(15);
+        l.setText(label); l.setTextColor(JTheme.text()); l.setTextSize(15); l.setTypeface(null, android.graphics.Typeface.BOLD);
         row.addView(l, new LinearLayout.LayoutParams(0, -2, 1f));
         final TextView val = new TextView(this);
-        val.setTextColor(JTheme.text()); val.setTextSize(15);
+        val.setTextColor(JTheme.text()); val.setTextSize(15); val.setTypeface(null, android.graphics.Typeface.BOLD);
         val.setTypeface(null, android.graphics.Typeface.BOLD);
         int cur = AppPrefs.num(this, key, def), ci = 0;
         for (int i = 0; i < vals.length; i++) if (vals[i] == cur) ci = i;

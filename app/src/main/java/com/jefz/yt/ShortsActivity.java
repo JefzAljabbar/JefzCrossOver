@@ -40,6 +40,12 @@ public class ShortsActivity extends Activity {
     private float d, dx0, dy0, off;
     private int mode;
     private LiveAmbient live;
+    private final Blur.Src shSrc = new Blur.Src();
+    private final java.util.List<View> glassViews = new java.util.ArrayList<>();
+    private boolean unFs, blurPend;
+    private TextView chBubble;
+    private final java.util.Map<String, String[]> oembed = new java.util.HashMap<>();
+    private long lastBlur;
     private Web.FrameCb frameCb;
     private boolean liked;
     private ImageView likeBtn;
@@ -84,7 +90,7 @@ public class ShortsActivity extends Activity {
         live = new LiveAmbient(this);
         live.setAlpha(0.9f);
         box.addView(live, new FrameLayout.LayoutParams(-1, -1));
-        frameCb = px -> live.setFrame(px);
+        frameCb = px -> { live.setFrame(px); Ambient.accentFromPx(px); scheduleBlur(); };
         holder = new FrameLayout(this);   // WebView siaga yang belum tampil
         box.addView(holder, new FrameLayout.LayoutParams(-1, -1));
         for (int i = 0; i < 3; i++) { pg[i] = new Pg(); box.addView(pg[i].root, new FrameLayout.LayoutParams(-1, -1)); }
@@ -94,26 +100,19 @@ public class ShortsActivity extends Activity {
         View touch = new View(this);
         touch.setOnTouchListener((v, e) -> onTouchPage(e));
         box.addView(touch, new FrameLayout.LayoutParams(-1, -1));
-        ImageView back = new ImageView(this);
-        back.setImageResource(R.drawable.ic_back);
-        back.setPadding(Math.round(14 * d), Math.round(14 * d), Math.round(14 * d), Math.round(14 * d));
-        back.setOnClickListener(v -> finish());
         int sbH = 0, rid = getResources().getIdentifier("status_bar_height", "dimen", "android");
         if (rid > 0) sbH = getResources().getDimensionPixelSize(rid);
-        FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(Math.round(52 * d), Math.round(52 * d), Gravity.TOP | Gravity.START);
-        bl.topMargin = sbH;
-        box.addView(back, bl);
+        sbH = Math.max(sbH, Math.round(24 * d));
         buildActions();
         qChip = new TextView(this);
         qChip.setTextColor(0xFFFFFFFF); qChip.setTextSize(12);
         qChip.setPadding(Math.round(12 * d), Math.round(6 * d), Math.round(12 * d), Math.round(6 * d));
-        android.graphics.drawable.GradientDrawable qg = new android.graphics.drawable.GradientDrawable();
-        qg.setColor(0x551C1C1C); qg.setStroke(Math.round(d), 0x66FFFFFF); qg.setCornerRadius(20 * d);
-        qChip.setBackground(qg);
+        qChip.setBackground(new Blur.Glass(qChip, shSrc, 20 * d, 0x55000000, 0x66FFFFFF, d));
+        glassViews.add(qChip);
         qChip.setText(qLabel());
         qChip.setOnClickListener(v -> pickQuality());
         FrameLayout.LayoutParams ql = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
-        ql.topMargin = sbH + Math.round(10 * d); ql.rightMargin = Math.round(14 * d);
+        ql.topMargin = sbH + Math.round(14 * d); ql.rightMargin = Math.round(14 * d);
         box.addView(qChip, ql);
         setContentView(box);
         getWindow().setStatusBarColor(0); getWindow().setNavigationBarColor(0);
@@ -124,23 +123,44 @@ public class ShortsActivity extends Activity {
         else { msg.setText("Loading…"); ShortsPool.fill(this, 6, this::start); }
     }
 
-    private Video curVideo() { return cur >= 0 && cur < list.size() ? list.get(cur) : null; }
 
-    /** Bubble aksi di kanan bawah (seperti contoh): suka, komentar, bagikan; kaca bening beraksen. */
+    private void scheduleBlur() {
+        if (blurPend) return;
+        blurPend = true;
+        box.postDelayed(() -> { blurPend = false; renderBlur(); }, 160);
+    }
+
+    /** Blur live di belakang semua bubble: latar (live + thumbnail blur) dikaburkan lalu dipotong per bubble. */
+    private void renderBlur() {
+        int w = box.getWidth(), h = box.getHeight();
+        if (w <= 0 || h <= 0 || isDestroyed()) return;
+        java.util.List<View> src = new java.util.ArrayList<>();
+        src.add(live); src.add(pg[1].bgBlur);
+        shSrc.set(Blur.bitmap(src, 0, h, w, false), 0, w, h);
+        for (View v : glassViews) v.invalidate();
+    }
+
     private ImageView actBtn(int res, android.view.View.OnClickListener l) {
         ImageView iv = new ImageView(this);
         iv.setImageResource(res);
         int p = Math.round(13 * d);
         iv.setPadding(p, p, p, p);
         iv.setColorFilter(0xFFFFFFFF, android.graphics.PorterDuff.Mode.SRC_IN);
-        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
-        g.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-        g.setColor(0x59000000);
-        g.setStroke(Math.max(1, Math.round(d)), (Ambient.accent() & 0xFFFFFF) | 0xAA000000);
-        iv.setBackground(g);
-        iv.setElevation(4 * d);
+        iv.setBackground(new Blur.Glass(iv, shSrc, 26 * d, 0x40000000, 0x66FFFFFF, d));
+        glassViews.add(iv);
         iv.setOnClickListener(l);
         return iv;
+    }
+
+    private Video curVideo() { return cur >= 0 && cur < list.size() ? list.get(cur) : null; }
+
+    private void setUnFs(boolean on) {
+        unFs = on;
+        for (Pg p : pg) {
+            float sc = on ? 0.78f : 1f;
+            p.host.animate().scaleX(sc).scaleY(sc).setDuration(200).start();
+            p.thumb.animate().scaleX(sc).scaleY(sc).setDuration(200).start();
+        }
     }
 
     private void buildActions() {
@@ -154,8 +174,7 @@ public class ShortsActivity extends Activity {
         ImageView cm = actBtn(R.drawable.ic_comment, v -> {
             Video v0 = curVideo();
             if (v0 == null) return;
-            Intent i = new Intent(this, PlayerActivity.class).setData(android.net.Uri.parse(v0.url()));
-            startActivity(i);
+            startActivity(new Intent(this, PlayerActivity.class).setData(android.net.Uri.parse(v0.url())));
         });
         ImageView sh = actBtn(R.drawable.ic_share, v -> {
             Video v0 = curVideo();
@@ -164,7 +183,9 @@ public class ShortsActivity extends Activity {
                     .putExtra(Intent.EXTRA_TEXT, "https://www.youtube.com/shorts/" + v0.id);
             startActivity(Intent.createChooser(i, null));
         });
-        for (ImageView b : new ImageView[]{likeBtn, cm, sh}) {
+        final ImageView fs = actBtn(R.drawable.ic_fullscreen, null);
+        fs.setOnClickListener(v -> { setUnFs(!unFs); fs.setImageResource(unFs ? R.drawable.ic_fullscreen : R.drawable.ic_fullscreen_exit); });
+        for (ImageView b : new ImageView[]{likeBtn, cm, sh, fs}) {
             android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(sz, sz);
             lp.topMargin = gap;
             col.addView(b, lp);
@@ -172,6 +193,48 @@ public class ShortsActivity extends Activity {
         FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
         cl.rightMargin = Math.round(12 * d); cl.bottomMargin = Math.round(90 * d);
         box.addView(col, cl);
+
+        chBubble = new TextView(this);
+        chBubble.setTextColor(0xFFFFFFFF); chBubble.setTextSize(14);
+        chBubble.setTypeface(null, android.graphics.Typeface.BOLD);
+        chBubble.setSingleLine(true);
+        int pp = Math.round(12 * d);
+        chBubble.setPadding(pp, Math.round(7 * d), pp, Math.round(7 * d));
+        chBubble.setBackground(new Blur.Glass(chBubble, shSrc, 20 * d, 0x40000000, 0x66FFFFFF, d));
+        glassViews.add(chBubble);
+        chBubble.setVisibility(View.GONE);
+        FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
+        bl.leftMargin = Math.round(14 * d); bl.bottomMargin = Math.round(96 * d);
+        box.addView(chBubble, bl);
+    }
+
+    /** Nama channel: dari oEmbed (judul & channel), ditampilkan di bubble kiri bawah. */
+    private void loadChannel(final Video v) {
+        if (v == null) return;
+        String[] c = oembed.get(v.id);
+        if (c != null) { showChannel(v.id, c); return; }
+        new Thread(() -> {
+            try {
+                java.net.HttpURLConnection u = (java.net.HttpURLConnection) new java.net.URL(
+                        "https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v=" + v.id).openConnection();
+                u.setConnectTimeout(8000); u.setReadTimeout(8000);
+                java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+                try (java.io.InputStream in = u.getInputStream()) { byte[] b = new byte[4096]; int n; while ((n = in.read(b)) > 0) o.write(b, 0, n); }
+                org.json.JSONObject j = new org.json.JSONObject(o.toString("UTF-8"));
+                final String[] r = {j.optString("author_name"), j.optString("title")};
+                oembed.put(v.id, r);
+                runOnUiThread(() -> showChannel(v.id, r));
+            } catch (Throwable ignored) { }
+        }).start();
+    }
+
+    private void showChannel(String id, String[] c) {
+        Video cv = curVideo();
+        if (isDestroyed() || cv == null || !cv.id.equals(id) || c[0].isEmpty()) return;
+        chBubble.setText("@" + c[0].replace(" ", ""));
+        chBubble.setVisibility(View.VISIBLE);
+        if (pg[1].cap.getText().length() <= 1 && !c[1].isEmpty()) pg[1].cap.setText(c[1]);
+        scheduleBlur();
     }
 
     private void start() {
@@ -254,7 +317,15 @@ public class ShortsActivity extends Activity {
     private void activate() {
         paused = false;
         Pg p = pg[1];
+        for (Pg q : pg) if (q.slot != null) q.slot.wantFrames = (q == p);
         if (p.slot != null) p.slot.js("jz.go()");
+        Video v = curVideo();
+        if (v != null) {
+            if (!v.thumb.isEmpty()) Cards.blurAccent(this, v.thumb, new ImageView(this));
+            chBubble.setVisibility(View.GONE);
+            loadChannel(v);
+        }
+        scheduleBlur();
     }
 
     private void more() {

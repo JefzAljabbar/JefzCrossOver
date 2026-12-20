@@ -23,7 +23,7 @@ public class JApp extends Application {
             private final Map<Activity, String> seen = new WeakHashMap<>();
             private int started;
             private boolean skip(Activity a) { return a instanceof PlayerActivity || a instanceof ShortsActivity; }
-            @Override public void onActivityCreated(Activity a, Bundle b) { seen.put(a, JTheme.cur().id); JFont.attach(a); }
+            @Override public void onActivityCreated(Activity a, Bundle b) { seen.put(a, JTheme.cur().id); }
             @Override public void onActivityResumed(final Activity a) {
                 if (skip(a)) return;
                 String prev = seen.get(a);

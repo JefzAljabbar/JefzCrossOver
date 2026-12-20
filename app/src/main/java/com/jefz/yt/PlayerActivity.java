@@ -130,6 +130,7 @@ public class PlayerActivity extends Activity {
         frameCb = px -> {
             if (live == null) return;
             live.setFrame(px); liveStrip.setFrame(px);
+            Ambient.accentFromPx(px);
             schedulePage();
             h.postDelayed(this::schedulePage, 130);   // blur bubble mengikuti perpindahan warna antar frame
         };
@@ -196,7 +197,7 @@ public class PlayerActivity extends Activity {
         header.setOrientation(LinearLayout.VERTICAL);
         header.setPadding(dp(4), dp(10), dp(4), dp(10));
         title = new TextView(this);
-        title.setTextColor(0xFFFFFFFF); title.setTextSize(17); title.setText("Loading…");
+        title.setTextColor(0xFFFFFFFF); title.setTextSize(17); title.setTypeface(null, android.graphics.Typeface.BOLD); title.setText("Loading…");
         header.addView(title);
 
         // baris channel: logo + nama + subscriber + tombol berlangganan
@@ -210,7 +211,7 @@ public class PlayerActivity extends Activity {
         chTx.setOrientation(LinearLayout.VERTICAL);
         chTx.setPadding(dp(10), 0, dp(10), 0);
         chName = new TextView(this);
-        chName.setTextColor(0xFFFFFFFF); chName.setTextSize(15); chName.setSingleLine(true);
+        chName.setTextColor(0xFFFFFFFF); chName.setTextSize(15); chName.setTypeface(null, android.graphics.Typeface.BOLD); chName.setSingleLine(true);
         chSubs = new TextView(this);
         chSubs.setTextColor(0xFFD0D0D0); chSubs.setTextSize(11);
         chTx.addView(chName); chTx.addView(chSubs);
@@ -274,7 +275,7 @@ public class PlayerActivity extends Activity {
         cc.setPadding(dp(14), dp(12), dp(14), dp(12));
         glass(cc, 16, 0x44000000);
         cCount = new TextView(this);
-        cCount.setText("Comments"); cCount.setTextColor(0xFFFFFFFF); cCount.setTextSize(14);
+        cCount.setText("Comments"); cCount.setTextColor(0xFFFFFFFF); cCount.setTextSize(14); cCount.setTypeface(null, android.graphics.Typeface.BOLD);
         cPreview = new TextView(this);
         cPreview.setTextColor(0xFFD0D0D0); cPreview.setTextSize(13); cPreview.setMaxLines(2);
         cPreview.setPadding(0, dp(6), 0, 0);

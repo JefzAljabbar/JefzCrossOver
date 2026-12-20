@@ -141,6 +141,7 @@ public class EqPanel extends ScrollView {
     private TextView label(String s, int sp) {
         TextView t = new TextView(cx);
         t.setText(s); t.setTextColor(sp >= 15 ? JTheme.text() : JTheme.sub()); t.setTextSize(sp);
+        if (sp >= 14) t.setTypeface(null, android.graphics.Typeface.BOLD);
         return t;
     }
 

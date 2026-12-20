@@ -122,7 +122,7 @@ final class Blur {
             }
             c.drawRect(rf, tp);
             int ac = Ambient.accent() & 0xFFFFFF;
-            ap.setColor(ac | 0x30000000);
+            ap.setColor(ac | 0x40000000);
             c.drawRect(rf, ap);
             c.restore();
             int oc = sp.getColor();

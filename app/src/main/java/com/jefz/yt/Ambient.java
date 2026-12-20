@@ -14,6 +14,17 @@ final class Ambient {
     private static int accent = 0;   // 0 = pakai aksen tema
     private static final List<Runnable> ls = new ArrayList<>();
 
+    private static long lastPx;
+    /** Aksen dari frame video 16x9 (throttle ~1 dtk). */
+    static void accentFromPx(int[] px) {
+        long n = android.os.SystemClock.uptimeMillis();
+        if (px == null || px.length != 144 || n - lastPx < 900) return;
+        lastPx = n;
+        int[] a = new int[144];
+        for (int i = 0; i < 144; i++) a[i] = 0xFF000000 | px[i];
+        accentFrom(Bitmap.createBitmap(a, 16, 9, Bitmap.Config.ARGB_8888));
+    }
+
     static int accent() { return accent != 0 ? accent : JTheme.accent(); }
     static void listen(Runnable r) { if (!ls.contains(r)) ls.add(r); }
     static void unlisten(Runnable r) { ls.remove(r); }
