@@ -142,7 +142,8 @@ public final class Cards {
                     .transition(DrawableTransitionOptions.withCrossFade(250)).into(iv);
         if (isP) {
             TextView mb = new TextView(a);
-            mb.setText(it.meta.isEmpty() ? "Mix / Playlist" : "Mix • " + it.meta); mb.setTextColor(JTheme.text()); mb.setTextSize(11);
+            mb.setText(it.meta.isEmpty() ? (it.isAlbum() ? "Album" : "Mix / Playlist") : it.kind() + " • " + it.meta);
+            mb.setTextColor(JTheme.text()); mb.setTextSize(11);
             mb.setPadding(Math.round(7 * d), Math.round(2 * d), Math.round(7 * d), Math.round(2 * d));
             GradientDrawable g2 = new GradientDrawable();
             g2.setColor(0xCC000000); g2.setCornerRadius(6 * d);
@@ -208,7 +209,7 @@ public final class Cards {
         tf.addView(iv, new FrameLayout.LayoutParams(-1, -1));
         if (!it.thumb.isEmpty())
             Glide.with(a).load(it.thumb).transform(new RoundedCorners(Math.round(8 * d))).into(iv);
-        String bt = it.type.equals("p") ? "Mix/List" : it.dur;
+        String bt = it.isAlbum() ? "Album" : it.type.equals("p") ? "Mix/List" : it.dur;
         if (!bt.isEmpty()) {
             TextView b = new TextView(a);
             b.setText(bt); b.setTextColor(JTheme.text()); b.setTextSize(11);

@@ -73,3 +73,7 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 
 ### v2.1.42
 - Shorts: blur live tidak lagi berkedip — frame hitam pekat (video belum/sedang memuat) diabaikan, frame dirata-ratakan dengan sebelumnya, peralihan warna 800 ms dan blur lebih halus (mode "calm" khusus Shorts; pemutar biasa tidak berubah selain mengabaikan frame hitam pekat).
+
+### v2.1.49
+- Search: hasil tidak lagi tertimpa saran; tombol cari + Enter; X membersihkan & fokus kembali; Back dari hasil kembali ke saran; saran YouTube saat mengetik; riwayat digabung (tidak ditimpa) & langsung realtime.
+- Card Album ("Album - ...") bergaya sama dengan Mix.
