@@ -51,6 +51,29 @@ final class Blur {
         return bmp;
     }
 
+    /** Blur dari beberapa view yang anak langsung satu induk (posisi = left/top-nya, translasi induk diabaikan); tanpa penggelap. */
+    static Bitmap bitmapLocal(List<View> srcs, int w, int h) {
+        final int S = 6;
+        int bw = Math.max(2, w / S), bh = Math.max(2, h / S);
+        Bitmap bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        c.drawColor(0xFF101010);
+        c.scale(bw / (float) w, bh / (float) h);
+        for (View v : srcs) {
+            if (v == null || v.getVisibility() != View.VISIBLE || v.getWidth() == 0) continue;
+            int sc = c.save();
+            c.translate(v.getLeft(), v.getTop());
+            if (v.getAlpha() < 1f) c.saveLayerAlpha(null, (int) (v.getAlpha() * 255));
+            try { v.draw(c); } catch (Throwable ignored) { }
+            c.restoreToCount(sc);
+        }
+        int[] a = new int[bw * bh], b = new int[bw * bh];
+        bmp.getPixels(a, 0, bw, 0, 0, bw, bh);
+        for (int i = 0; i < 2; i++) { pass(a, b, bw, bh, 2, true); pass(b, a, bw, bh, 2, false); }
+        bmp.setPixels(a, 0, bw, 0, 0, bw, bh);
+        return bmp;
+    }
+
     /** Kaburkan bitmap kecil di tempat (box blur dua kali). */
     static void blurInPlace(Bitmap bmp, int r) {
         int bw = bmp.getWidth(), bh = bmp.getHeight();
@@ -89,21 +112,41 @@ final class Blur {
         void setRect(Bitmap b, int l, int t, int ww, int hh) { bmp = b; left = l; top = t; w = ww; h = hh; }
     }
 
-    /** Latar bubble: menampilkan bagian blur yang tepat di belakang view-nya, dipotong bentuk bubble. */
+    /** Latar bubble: menampilkan bagian blur yang tepat di belakang view-nya, dipotong bentuk bubble.
+     *  anchor != null: posisi dihitung relatif ke anchor (induk halaman yang ikut bergeser), bukan ke layar.
+     *  plain: hanya blur + kilap tipis (tanpa penggelap dan tanpa warna aksen). */
     static final class Glass extends android.graphics.drawable.Drawable {
-        private final View v; private final Src s; private final float r; private final int tint;
+        private final View v, anchor; private final Src s; private final float r; private final int tint; private final boolean plain;
         private final Paint bp = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
-        private final Paint tp = new Paint(), ap = new Paint(), sp = new Paint(Paint.ANTI_ALIAS_FLAG), dim = new Paint();
+        private final Paint tp = new Paint(), ap = new Paint(), sp = new Paint(Paint.ANTI_ALIAS_FLAG), dim = new Paint(), xp = new Paint();
         private final Path path = new Path();
         private final RectF rf = new RectF();
         private final Rect src = new Rect();
         private final int[] loc = new int[2];
+        /** Warna isian tambahan di atas blur (0 = tidak ada); dipakai mis. untuk tombol suka yang aktif. */
+        int extra;
 
         Glass(View view, Src source, float radius, int tintColor, int strokeColor, float strokeW) {
-            v = view; s = source; r = radius; tint = tintColor;
+            this(view, source, radius, tintColor, strokeColor, strokeW, null, false);
+        }
+
+        Glass(View view, Src source, float radius, int tintColor, int strokeColor, float strokeW, View anchorView, boolean plainStyle) {
+            v = view; s = source; r = radius; tint = tintColor; anchor = anchorView; plain = plainStyle;
             tp.setColor(tintColor);
             dim.setColor(0x38000000);
             sp.setStyle(Paint.Style.STROKE); sp.setColor(strokeColor); sp.setStrokeWidth(Math.max(1f, strokeW));
+        }
+
+        private void where() {
+            if (anchor == null) { v.getLocationOnScreen(loc); return; }
+            int x = 0, y = 0;
+            View cur = v;
+            while (cur != null && cur != anchor) {
+                x += cur.getLeft(); y += cur.getTop();
+                android.view.ViewParent pr = cur.getParent();
+                cur = pr instanceof View ? (View) pr : null;
+            }
+            loc[0] = x; loc[1] = y;
         }
 
         @Override public void draw(Canvas c) {
@@ -114,7 +157,7 @@ final class Blur {
             c.clipPath(path);
             Bitmap bm = s.bmp;
             if (enabled && bm != null && s.w > 0 && s.h > 0) {
-                v.getLocationOnScreen(loc);
+                where();
                 float sx = bm.getWidth() / (float) s.w, sy = bm.getHeight() / (float) s.h;
                 int l = Math.max(0, (int) ((loc[0] - s.left) * sx)), t = Math.max(0, (int) ((loc[1] - s.top) * sy));
                 int rr = Math.min(bm.getWidth(), Math.max(l + 1, (int) ((loc[0] - s.left + b.width()) * sx)));
@@ -122,13 +165,17 @@ final class Blur {
                 if (t < bm.getHeight() && l < bm.getWidth()) { src.set(l, t, rr, bb); c.drawBitmap(bm, src, b, bp); }
             }
             c.drawRect(rf, tp);
-            c.drawRect(rf, dim);   // peredam: bubble tidak ikut menyala bila latarnya terang
-            int ac = Ambient.accent() & 0xFFFFFF;
-            ap.setColor(ac | 0x14000000);
-            c.drawRect(rf, ap);
+            if (extra != 0) { xp.setColor(extra); c.drawRect(rf, xp); }
+            int ac = 0;
+            if (!plain) {
+                c.drawRect(rf, dim);   // peredam: bubble tidak ikut menyala bila latarnya terang
+                ac = Ambient.accent() & 0xFFFFFF;
+                ap.setColor(ac | 0x14000000);
+                c.drawRect(rf, ap);
+            }
             c.restore();
             int oc = sp.getColor();
-            sp.setColor(ac | 0x4D000000);
+            if (!plain) sp.setColor(ac | 0x4D000000);
             c.drawRoundRect(rf, r, r, sp);
             sp.setColor(oc);
         }

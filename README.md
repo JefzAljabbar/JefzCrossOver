@@ -59,3 +59,10 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 - Shorts: ikon channel (avatar) + nama di bubble (ketuk = buka channel); tata letak caption/bubble/tombol dirapikan mengikuti tinggi status bar & bilah navigasi.
 - Like: status suka & berlangganan diambil dari akun (bukan selalu "belum"), jumlah suka ikut berubah, gagal = dikembalikan; antrean tunggal supaya ketukan cepat tidak saling menimpa; Shorts kini benar-benar mengirim like ke akun (sebelumnya hanya lokal) dan sinkron dengan halaman video.
 - Komentar Shorts: dropdown dari bawah ke atas (`CommentSheet.java`); tutup dengan geser ke bawah, ketuk area kosong, tombol X, atau Back.
+
+### v2.1.40
+- Shorts: semua elemen kini milik halamannya sendiri dan ikut ter-slide bersama videonya — tombol suka/komentar/bagikan, bubble channel, caption, dan slider durasi. Yang diam hanya baris atas (Back, kualitas, fullscreen).
+- Shorts: tata letak mengikuti contoh — Back di kiri atas; Quality + Fullscreen di kanan atas; bubble channel di atas caption (kiri bawah); suka/komentar/bagikan di kanan bawah; slider durasi tipis di dasar (ketuk/seret untuk loncat posisi).
+- Shorts: blur live kini terlihat juga di mode utuh (WebView & halaman video dibuat transparan; latar = thumbnail kabur → blur live per halaman).
+- Shorts: ikon/bubble hanya diblur (tidak digelapkan, tidak ikut warna aksen); tombol suka aktif = bulat putih berikon gelap. Blur dihitung per halaman, tetap pas saat halaman bergeser.
+- Shorts: thumbnail horizontal di depan video dihapus; saat buka/pindah video yang terlihat hanya latar kabur lalu video langsung main.

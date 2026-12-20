@@ -51,6 +51,8 @@ final class ShortsPool {
 
     static final class Slot {
         final String vid; final Web.HostView wv; volatile boolean ready, playing, wantFrames; volatile String title = ""; Runnable onReady, onPlaying;
+        /** Posisi/durasi terakhir dari halaman (detik), kapan diterima, dan apakah sedang jalan: untuk slider durasi. */
+        volatile double cur, dur; volatile boolean pl; volatile long stAt;
         Slot(String vid, Web.HostView wv) { this.vid = vid; this.wv = wv; }
         void js(String code) { wv.evaluateJavascript("window.jz&&" + code, null); }
     }
@@ -72,6 +74,7 @@ final class ShortsPool {
         @JavascriptInterface public void st(String json) {
             try {
                 JSONObject j = new JSONObject(json);
+                s.cur = j.optDouble("c", 0); s.dur = j.optDouble("d", 0); s.pl = j.optBoolean("p"); s.stAt = android.os.SystemClock.uptimeMillis();
                 String tt = j.optString("t", "").replace(" - YouTube", "").trim();
                 if (!tt.isEmpty() && !tt.equals("YouTube")) s.title = tt;
                 if (!s.playing && j.optBoolean("p") && j.optDouble("c", 0) > 0.12) {   // frame pertama benar-benar sudah tampil
@@ -94,7 +97,7 @@ final class ShortsPool {
         final Context app = c.getApplicationContext();
         final Web.HostView w = new Web.HostView(app);
         final Slot s = new Slot(v.id, w);
-        w.setBackgroundColor(0xFF000000);
+        w.setBackgroundColor(0);   // transparan: latar blur live di belakang video (mode utuh) ikut terlihat
         w.setOverScrollMode(View.OVER_SCROLL_NEVER);
         w.setFocusable(false); w.setFocusableInTouchMode(false);
         WebSettings st = w.getSettings();
@@ -109,7 +112,7 @@ final class ShortsPool {
         boolean doc = false;
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                WebViewCompat.addDocumentStartJavaScript(w, pre + Web.script(),
+                WebViewCompat.addDocumentStartJavaScript(w, pre + Web.script() + "\n;" + TR,
                         new HashSet<>(Arrays.asList("https://m.youtube.com", "https://www.youtube.com")));
                 doc = true;
             }
@@ -126,10 +129,11 @@ final class ShortsPool {
                         : null;
             }
             @Override public void onPageStarted(WebView view, String url, Bitmap f) {
-                if (!docF) view.evaluateJavascript(pre + Web.script(), null);
+                if (!docF) view.evaluateJavascript(pre + Web.script() + "\n;" + TR, null);
             }
             @Override public void onPageFinished(WebView view, String url) {
                 view.evaluateJavascript(Web.script(), null);
+                view.evaluateJavascript(TR, null);
                 view.evaluateJavascript(Eq.syncJs(app) + ";window.jz&&(jz.vid=" + JSONObject.quote(s.vid) + ");window.jz&&" + qjs(app) + ";window.jz&&" + fitJs(), null);
             }
             @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail d) {
@@ -144,6 +148,11 @@ final class ShortsPool {
         if (parkRoot != null) { w.setAlpha(0.01f); parkRoot.addView(w, 0, new ViewGroup.LayoutParams(-1, -1)); }
         return s;
     }
+
+    /** Halaman & video transparan (latar hitam bawaan dibuang) supaya blur live native terlihat di balik video utuh. Aman dijalankan berulang. */
+    private static final String TR = "(function(){if(window.__jzTr)return;var S=document.createElement('style');"
+            + "S.textContent='html,html body,body{background:transparent!important;background-color:transparent!important}video.jz-k,html body video.jz-k{background:transparent!important;background-color:transparent!important}';"
+            + "(document.head||document.documentElement).appendChild(S);window.__jzTr=1})()";
 
     /** Kualitas Shorts: auto = adaptif dengan batas bawah 480p (bukan tebakan awal YouTube yang rendah), angka = tetap. */
     static String qjs(Context c) {

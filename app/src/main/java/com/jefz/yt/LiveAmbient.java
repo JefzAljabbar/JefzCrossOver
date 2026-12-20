@@ -17,6 +17,8 @@ final class LiveAmbient extends View {
     private boolean has;
     private ValueAnimator an, fadeAn;
     Runnable onFaded;
+    /** false = tanpa penggelap (dipakai Shorts: gelap diberikan lapisan terpisah, supaya sumber blur bubble tetap terang). */
+    boolean shade = true;
 
     LiveAmbient(Context c) { super(c); }
 
@@ -26,6 +28,14 @@ final class LiveAmbient extends View {
     private void push() {
         bmp.setPixels(cur, 0, W, 0, 0, W, H);
         Blur.blurInPlace(bmp, 1);
+        invalidate();
+    }
+
+    /** Lupakan frame lama (halaman dipakai ulang untuk video lain). */
+    void clear() {
+        if (an != null) an.cancel();
+        if (fadeAn != null) fadeAn.cancel();
+        has = false; fade = 0f;
         invalidate();
     }
 
@@ -71,7 +81,7 @@ final class LiveAmbient extends View {
         dst.set(0, 0, getWidth(), getHeight());
         int sc = c.saveLayerAlpha(0, 0, getWidth(), getHeight(), (int) (fade * 255));
         c.drawBitmap(bmp, src, dst, p);
-        c.drawColor(0x880A0A0A);   // gelapkan seperti ambient thumbnail
+        if (shade) c.drawColor(0x880A0A0A);   // gelapkan seperti ambient thumbnail
         c.restoreToCount(sc);
     }
 }
