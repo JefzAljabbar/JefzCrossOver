@@ -21,6 +21,9 @@ public final class PlayerHolder {
     public static boolean miniNavShown = true;
     /** Diisi PlayerActivity selagi hidup: dir = +1 berikutnya, -1 sebelumnya. */
     public static java.util.function.IntConsumer handler;
+    /** Mini -> pemutar: PlayerActivity dibangun dulu TANPA WebView (video tetap jalan di MainActivity); Main memanggil takeOver saat animasi selesai. */
+    public static Runnable takeOver, onTaken;
+    public static boolean released;
 
     public static void skip(final Context ctx, final int dir) {
         if (handler != null) { handler.accept(dir); return; }

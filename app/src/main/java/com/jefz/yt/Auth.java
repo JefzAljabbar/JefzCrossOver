@@ -401,6 +401,36 @@ public final class Auth {
         }
     }
 
+    /** Saran server sesi akun dengan penanda: {teks, "1" bila entri RIWAYAT akun (tipe 143)}. Entri non-riwayat tetap dikembalikan agar pemanggil menyaring. */
+    public static List<String[]> suggestFlagged(Context c, String q) throws Exception {
+        String[] variants = {
+            "https://suggestqueries-clients6.youtube.com/complete/search?client=youtube&hl=id&gl=ID&gs_rn=64&gs_ri=youtube&ds=yt&cp=0&gs_id=3&xhr=t&xssi=t&q=",
+            "https://suggestqueries-clients6.youtube.com/complete/search?client=youtube&hl=id&gl=ID&gs_ri=youtube&ds=yt&q="
+        };
+        String body = null, lastErr = "";
+        for (String base : variants) {
+            try { body = Web.fetchPlain(base + java.net.URLEncoder.encode(q, "UTF-8")); break; }
+            catch (IOException e) { lastErr = String.valueOf(e.getMessage()); }
+        }
+        if (body == null) throw new IOException(lastErr);
+        int a = body.indexOf('['), b = body.lastIndexOf(']');
+        if (a < 0 || b <= a) throw new IOException("format tak dikenal");
+        JSONArray items = new JSONArray(body.substring(a, b + 1)).optJSONArray(1);
+        List<String[]> out = new ArrayList<>();
+        if (items != null) for (int i = 0; i < items.length(); i++) {
+            Object x = items.opt(i);
+            if (!(x instanceof JSONArray)) continue;
+            JSONArray it = (JSONArray) x;
+            String t = it.optString(0).replaceAll("<[^>]+>", "").trim();
+            if (t.isEmpty()) continue;
+            boolean hist = false;
+            JSONArray types = it.optJSONArray(2);
+            if (types != null) for (int k = 0; k < types.length(); k++) if (types.optInt(k) == 143) hist = true;
+            out.add(new String[]{t, hist ? "1" : "0"});
+        }
+        return out;
+    }
+
     /** Saran/riwayat pencarian personal dari akun Google (endpoint yang dipakai kotak cari youtube.com). */
     public static List<String> accountSuggest(Context c, String q) throws Exception {
         String[] variants = {

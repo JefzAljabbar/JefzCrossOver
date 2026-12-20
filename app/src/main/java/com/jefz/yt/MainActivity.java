@@ -424,14 +424,21 @@ public class MainActivity extends Activity {
         an.setDuration(open ? 180 : 160);
         an.setInterpolator(new DecelerateInterpolator());
         an.addUpdateListener(x -> applyExpand((float) x.getAnimatedValue()));
+        if (open) {   // PlayerActivity dibangun SELAGI animasi jalan, tanpa WebView: video tetap diputar di sini (tidak tersendat oleh pembuatan layar)
+            PlayerHolder.released = false; PlayerHolder.takeOver = null;
+            PlayerHolder.onTaken = () -> expand.postDelayed(MainActivity.this::endExpand, 350);
+            Intent i = new Intent(MainActivity.this, PlayerActivity.class).putExtra("noIntro", true).putExtra("defer", true);
+            if (!PlayerHolder.url.isEmpty()) i.setData(android.net.Uri.parse(PlayerHolder.url)); else i.putExtra("keep", true);
+            startActivity(i);
+            overridePendingTransition(0, 0);
+        }
         an.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(android.animation.Animator a) {
                 if (open) {
-                    Intent i = new Intent(MainActivity.this, PlayerActivity.class).putExtra("noIntro", true);
-                    if (!PlayerHolder.url.isEmpty()) i.setData(android.net.Uri.parse(PlayerHolder.url)); else i.putExtra("keep", true);
-                    startActivity(i);
-                    overridePendingTransition(0, 0);
-                    expand.postDelayed(MainActivity.this::endExpand, 500);
+                    PlayerHolder.released = true;
+                    Runnable t = PlayerHolder.takeOver;
+                    if (t != null) t.run();   // belum dibangun? PlayerActivity memeriksa `released` sendiri di akhir onCreate
+                    expand.postDelayed(MainActivity.this::endExpand, 3000);   // pengaman; normalnya endExpand dipanggil setelah pemindahan
                 } else endExpand();
             }
         });

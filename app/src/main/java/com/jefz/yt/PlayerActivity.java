@@ -129,7 +129,8 @@ public class PlayerActivity extends Activity {
 
         // ---- video + kontrol ----
         pv = new FrameLayout(this);   // wadah WebView pemutar (video YouTube)
-        Web.attach(pv);
+        deferAttach = getIntent().getBooleanExtra("defer", false);
+        if (!deferAttach) Web.attach(pv);
         box = new FrameLayout(this);
         box.setBackgroundColor(0xFF000000);
         box.addView(pv, new FrameLayout.LayoutParams(-1, -1));
@@ -370,6 +371,11 @@ public class PlayerActivity extends Activity {
         stack.addView(col, new FrameLayout.LayoutParams(-1, -1));
         setContentView(stack);
         stack.setAlpha(1f);
+        if (deferAttach) {   // dari mini: biarkan video tetap di MainActivity (tidak tersendat selagi halaman ini dibangun), pindahkan sekali di akhir
+            stack.setVisibility(View.INVISIBLE);
+            PlayerHolder.takeOver = () -> runOnUiThread(this::takeOverNow);
+            if (PlayerHolder.released) stack.post(this::takeOverNow);
+        }
 
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
         if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) setFs(true);
@@ -385,6 +391,19 @@ public class PlayerActivity extends Activity {
                 if (ok) animateP(1f, 0f, 240, () -> fromY = -1); else fromY = -1;
             });
         } else fromY = -1;
+    }
+
+    private boolean deferAttach;
+
+    /** Pindahkan WebView pemutar ke halaman ini (sekali), setelah halaman siap & animasi mini selesai. */
+    private void takeOverNow() {
+        if (!deferAttach) return;
+        deferAttach = false;
+        PlayerHolder.takeOver = null; PlayerHolder.released = false;
+        Web.attach(pv);
+        stack.setVisibility(View.VISIBLE);
+        Runnable t = PlayerHolder.onTaken; PlayerHolder.onTaken = null;
+        if (t != null) t.run();
     }
 
     private TextView likeP, disP;
@@ -645,7 +664,7 @@ public class PlayerActivity extends Activity {
     }
 
     // ================= muat & putar =================
-    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); forcePortrait(); wantQueue = true; wantComments = false; handle(i); }
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (deferAttach) takeOverNow(); setIntent(i); forcePortrait(); wantQueue = true; wantComments = false; handle(i); }
 
     private void open(String url) {
         Intent i = new Intent(this, PlayerActivity.class).setData(Uri.parse(url));
@@ -943,7 +962,7 @@ public class PlayerActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        Web.attach(pv);   // pasang ulang WebView pemutar (pulang dari mini player / layar lain)
+        if (!deferAttach) Web.attach(pv);   // pasang ulang WebView pemutar (pulang dari mini player / layar lain)
     }
 
     @Override protected void onDestroy() {

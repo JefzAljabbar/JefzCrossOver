@@ -70,7 +70,7 @@ final class SuggestScraper {
             + "if(i.value!==q){var st=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;st.call(i,q);i.dispatchEvent(new Event('input',{bubbles:true}))}"
             + "var out=[],seen={},W=innerWidth,rb=i.getBoundingClientRect();"
             + "function add(r){var t=(r.innerText||r.textContent||'').trim().split('\\n')[0].trim();if(t.length<2||t.length>120||seen[t])return;seen[t]=1;"
-            + "var hs=/history|riwayat|recent|terakhir|clock/i.test((r.outerHTML||'').slice(0,800))?1:0;out.push({t:t,h:hs})}"
+            + "var hs=/history|riwayat|recent|terakhir|clock|remove|hapus/i.test(r.outerHTML||'')?1:0;out.push({t:t,h:hs})}"
             + "var c=document.querySelector('ytm-search-suggestions');"
             + "if(c){var rows=c.querySelectorAll('ytm-search-suggestion,[role=\"option\"],li');for(var k=0;k<rows.length;k++)add(rows[k])}"
             + "if(!out.length){for(var y=Math.max(rb.bottom+8,60);y<innerHeight-4;y+=22){var e=document.elementFromPoint(W/2,y),d=0;"

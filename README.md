@@ -32,3 +32,7 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 ### v2.1.8
 - Search: riwayat akun (kotak kosong) kini dicoba lewat jalur akun langsung (InnerTube → WebView → OkHttp), baru overlay pencarian YouTube sebagai cadangan; bila semua gagal, alasannya tampil di bawah kotak cari.
 - Video player: saat mini player ditarik jadi pemutar penuh, video langsung dibangunkan & diputar ulang setelah WebView dipindah (tidak lagi menunggu ±2 detik).
+
+### v2.1.9
+- Search: hanya riwayat pencarian akun (entri bertanda riwayat dari YouTube); saran umum, riwayat lokal & jalur tak bertanda dihapus saat login. Yang diketik menyaring riwayat akun.
+- Mini → pemutar: PlayerActivity dibangun SELAGI animasi berjalan tanpa WebView (video tetap diputar di layar utama), lalu WebView dipindah sekali saat halaman siap.
