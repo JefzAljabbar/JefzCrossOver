@@ -38,6 +38,7 @@ public class SearchActivity extends Activity {
     private TextView note;
     private final Handler h = new Handler(Looper.getMainLooper());
     private Runnable pending;
+    private SuggestScraper scraper;
     private float d;
 
     @Override protected void onCreate(Bundle b) {
@@ -111,6 +112,7 @@ public class SearchActivity extends Activity {
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
         stack.addView(root, new FrameLayout.LayoutParams(-1, -1));
         setContentView(Net.wrap(this, stack));
+        if (Auth.loggedIn(this)) scraper = new SuggestScraper(this, stack);   // halaman cari YouTube sungguhan (tersembunyi): saran + riwayat akun
 
         q.setOnEditorActionListener((v, id, e) -> { go(q.getText().toString()); return true; });
         q.addTextChangedListener(new TextWatcher() {
@@ -145,6 +147,26 @@ public class SearchActivity extends Activity {
         note.setVisibility(View.GONE);
         final boolean empty = s.isEmpty();
         if (empty && !in) return;
+        if (scraper != null) {   // sumber utama: tampilan pencarian YouTube di WebView
+            pending = () -> scraper.query(s, rows -> {
+                if (!q.getText().toString().trim().equals(s)) return;
+                final List<String> acct = new ArrayList<>(); final Set<String> hh = new HashSet<>();
+                for (String[] x : rows) { acct.add(x[0]); if (empty || x[1].equals("1")) hh.add(x[0]); }
+                if (acct.isEmpty() && !empty) { fallbackSuggest(s, local); return; }
+                acctHist = hh;
+                applySuggest(acct, local, new ArrayList<String>(), empty);
+                note.setVisibility(View.GONE);
+            });
+            h.postDelayed(pending, empty ? 0 : 120);
+            return;
+        }
+        if (empty) return;
+        fallbackSuggest(s, local);
+    }
+
+    /** Cadangan bila halaman cari YouTube tidak memberi baris: jalur API lama. */
+    private void fallbackSuggest(final String s, final List<String> local) {
+        final boolean empty = s.isEmpty();
         pending = () -> new Thread(() -> {
             final List<String> acct = new ArrayList<>(), pub = new ArrayList<>();
             final Set<String> hh = new HashSet<>();
@@ -215,4 +237,6 @@ public class SearchActivity extends Activity {
             for (int i = 0; i < a.length(); i++) collect(a.opt(i), out);
         }
     }
+
+    @Override protected void onDestroy() { if (scraper != null) scraper.destroy(); super.onDestroy(); }
 }

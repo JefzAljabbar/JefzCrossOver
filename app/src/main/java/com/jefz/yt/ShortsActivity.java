@@ -149,7 +149,7 @@ public class ShortsActivity extends Activity {
             return;
         }
         Video v = list.get(idx);
-        p.cap.setText(v.title + "\n" + v.channel);
+        p.cap.setText(v.title.isEmpty() ? "" : v.title + "\n" + v.channel);
         p.thumb.setImageDrawable(null);
         p.thumb.setAlpha(1f); p.thumb.setVisibility(View.VISIBLE);
         try { Glide.with(this).load(v.thumb).into(p.thumb); } catch (Throwable ignored) { }
@@ -162,6 +162,7 @@ public class ShortsActivity extends Activity {
 
     private void readyCb(final Pg p, final ShortsPool.Slot s) {
         if (p.slot != s) return;
+        if (!s.title.isEmpty() && p.cap.getText().length() <= 1) p.cap.setText(s.title);
         p.thumb.animate().alpha(0f).setDuration(140).withEndAction(() -> { if (p.slot == s) p.thumb.setVisibility(View.GONE); }).start();
         if (p == pg[1] && !paused && active) s.js("jz.go()");
     }

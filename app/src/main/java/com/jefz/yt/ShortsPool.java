@@ -50,7 +50,7 @@ final class ShortsPool {
     private static final Map<String, Slot> slots = new LinkedHashMap<>();
 
     static final class Slot {
-        final String vid; final Web.HostView wv; volatile boolean ready; Runnable onReady;
+        final String vid; final Web.HostView wv; volatile boolean ready; volatile String title = ""; Runnable onReady;
         Slot(String vid, Web.HostView wv) { this.vid = vid; this.wv = wv; }
         void js(String code) { wv.evaluateJavascript("window.jz&&" + code, null); }
     }
@@ -61,6 +61,8 @@ final class ShortsPool {
         @JavascriptInterface public void st(String json) {
             try {
                 JSONObject j = new JSONObject(json);
+                String tt = j.optString("t", "").replace(" - YouTube", "").trim();
+                if (!tt.isEmpty() && !tt.equals("YouTube")) s.title = tt;
                 if (!s.ready && j.optInt("rs") >= 3 && j.optDouble("d", 0) > 0) {
                     s.ready = true;
                     ui.post(() -> { Runnable r = s.onReady; if (r != null) r.run(); });
@@ -211,7 +213,73 @@ final class ShortsPool {
     }
 
     /** Satu halaman Shorts: {List<Video>, tokenBerikutnya}. Login = feed akun, tamu = pencarian umum. */
+    private static void scanReel(Object o, List<String> ids, String[] sp, String[] tok) {
+        if (o instanceof JSONObject) {
+            JSONObject j = (JSONObject) o;
+            JSONObject r = j.optJSONObject("reelWatchEndpoint");
+            if (r != null) {
+                String id = r.optString("videoId");
+                if (!id.isEmpty() && !ids.contains(id)) ids.add(id);
+                if (sp[0] == null && !r.optString("sequenceParams").isEmpty()) sp[0] = r.optString("sequenceParams");
+            }
+            JSONObject cc = j.optJSONObject("continuationCommand");
+            if (cc != null && tok[0] == null && !cc.optString("token").isEmpty()) tok[0] = cc.optString("token");
+            java.util.Iterator<String> k = j.keys();
+            while (k.hasNext()) scanReel(j.opt(k.next()), ids, sp, tok);
+        } else if (o instanceof org.json.JSONArray) {
+            org.json.JSONArray a = (org.json.JSONArray) o;
+            for (int i = 0; i < a.length(); i++) scanReel(a.opt(i), ids, sp, tok);
+        }
+    }
+
+    private static Video shortOf(String id) {
+        return new Video(id, "", "", "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg", "", "", "s");
+    }
+
+    /** Shorts persis seperti halaman m.youtube.com/shorts (akun yang sama): id awal dari halaman, lanjutannya dari reel_watch_sequence. */
+    private static Object[] reelFeed(Context c, String token, Set<String> seen) throws Exception {
+        List<String> ids = new ArrayList<>();
+        String[] sp = new String[1], tok = new String[1];
+        if (token == null) {
+            scanReel(new JSONObject(Web.pageData("https://m.youtube.com/shorts", 15000, true)), ids, sp, tok);
+            if (ids.isEmpty() && sp[0] == null) throw new java.io.IOException("Halaman Shorts kosong");
+            if (sp[0] != null) {   // satu langkah lagi supaya daftar langsung beberapa video
+                String[] sp2 = new String[1], tok2 = new String[1];
+                Exception err = null;
+                for (String client : new String[]{"MWEB", "WEB"}) {
+                    try {
+                        scanReel(new JSONObject(Auth.raw(c, "reel/reel_watch_sequence", new JSONObject().put("sequenceParams", sp[0]), false, client)), ids, sp2, tok2);
+                        err = null; break;
+                    } catch (Exception e) { err = e; }
+                }
+                if (err != null && ids.isEmpty()) throw err;
+                tok[0] = tok2[0] != null ? tok2[0] : tok[0];
+            }
+        } else {
+            Exception err = null;
+            for (String client : new String[]{"MWEB", "WEB"}) {
+                try {
+                    scanReel(new JSONObject(Auth.raw(c, "reel/reel_watch_sequence", new JSONObject().put("continuation", token), false, client)), ids, sp, tok);
+                    err = null; break;
+                } catch (Exception e) { err = e; }
+            }
+            if (err != null) throw err;
+        }
+        List<Video> add = new ArrayList<>();
+        for (String id : ids) if (seen.add(id)) add.add(shortOf(id));
+        if (add.isEmpty() && token == null) throw new java.io.IOException("Shorts kosong");
+        return new Object[]{add, tok[0]};
+    }
+
     static Object[] feedPage(Context c, String token, Set<String> seen) throws Exception {
+        try {
+            Object[] r = reelFeed(c, token, seen);
+            if (!((List<?>) r[0]).isEmpty() || token != null) return r;
+        } catch (Exception ignored) { }
+        return feedPageOld(c, token, seen);
+    }
+
+    static Object[] feedPageOld(Context c, String token, Set<String> seen) throws Exception {
         final List<Video> add = new ArrayList<>();
         String nt;
         if (!Auth.loggedIn(c)) {

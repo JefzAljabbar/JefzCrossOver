@@ -687,10 +687,18 @@ public class PlayerActivity extends Activity {
         final int g = ++gen;
         title.setText("Loading…");
         ctl.setLoading(true);
+        // Halaman video langsung dimuat bersamaan dengan info (satu putaran loading, bukan dua berurutan)
+        final String vid0 = Streams.vid(u);
+        final boolean pre = !(vid0.equals(player.videoId()) && Web.isLoaded(vid0));
+        if (pre) {
+            PlayerHolder.url = u; PlayerHolder.info = null;
+            player.load(vid0, 0, Streams.quality(this), curSpeed);
+            startSvc();
+        }
         new Thread(() -> {
             try {
                 final Info si = Streams.info(this, u);
-                runOnUiThread(() -> { if (g != gen) return; PlayerHolder.url = u; PlayerHolder.info = si; bind(si, true); });
+                runOnUiThread(() -> { if (g != gen) return; PlayerHolder.url = u; PlayerHolder.info = si; bind(si, false); });
             } catch (Throwable e) {
                 runOnUiThread(() -> { ctl.setLoading(false);
                     title.setText("Failed to load: " + e); });

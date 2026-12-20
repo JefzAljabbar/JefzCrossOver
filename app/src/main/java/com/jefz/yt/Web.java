@@ -132,7 +132,12 @@ public final class Web {
 
     /** Muat halaman youtube.com di WebView tersembunyi (sesi login) dan ambil ytInitialData: persis isi yang ditampilkan YouTube untuk akun. */
     @SuppressLint("SetJavaScriptEnabled")
-    static String pageData(String url, long timeoutMs) throws Exception {
+    static String pageData(String url, long timeoutMs) throws Exception { return pageData(url, timeoutMs, false); }
+
+    static boolean isLoaded(String vid) { return vid != null && vid.equals(curVid); }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    static String pageData(String url, long timeoutMs, final boolean mobile) throws Exception {
         final CountDownLatch l = new CountDownLatch(1);
         final String[] res = new String[1];
         ui.post(() -> {
@@ -140,7 +145,7 @@ public final class Web {
             hv = new WebView(app);
             WebSettings s = hv.getSettings();
             s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setBlockNetworkImage(true);
-            s.setUserAgentString(DESK);
+            s.setUserAgentString(mobile ? s.getUserAgentString().replace("; wv", "").replace(" Version/4.0", "") : DESK);
             CookieManager.getInstance().setAcceptCookie(true);
             final int[] tries = {0};
             final Runnable[] poll = new Runnable[1];
@@ -224,7 +229,7 @@ public final class Web {
             "var bf=v.buffered.length?v.buffered.end(v.buffered.length-1):0;" +
             "var e2=v.ended&&!ad&&Date.now()-(jz.adT||0)>2500;" +
             "window.JP&&JP.st(JSON.stringify({p:!v.paused,c:ad?(jz.lc||0):v.currentTime,d:(ad||!isFinite(v.duration))?0:v.duration,b:bf,e:e2,r:v.playbackRate," +
-            "rs:v.readyState,w:v.videoWidth,h:v.videoHeight,s:(v.readyState<3&&!v.paused)||ad,q:qs()}))}," + "400)})();";
+            "t:document.title,rs:v.readyState,w:v.videoWidth,h:v.videoHeight,s:(v.readyState<3&&!v.paused)||ad,q:qs()}))}," + "400)})();";
 
     private static HostView pl;
     private static String eqJs;
