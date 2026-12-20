@@ -20,5 +20,7 @@ final class AppPrefs {
         {"video_prefetch", "Videos: preload top videos in list (uses data)"},
     };
     static boolean on(Context c, String k) { return c.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean(k, true); }
+    static int num(Context c, String k, int d) { return c.getSharedPreferences("settings", Context.MODE_PRIVATE).getInt(k, d); }
+    static void setNum(Context c, String k, int v) { c.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putInt(k, v).apply(); }
     static void set(Context c, String k, boolean v) { c.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean(k, v).apply(); }
 }

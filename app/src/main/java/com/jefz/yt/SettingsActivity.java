@@ -76,15 +76,59 @@ public class SettingsActivity extends Activity {
             row.addView(l, new LinearLayout.LayoutParams(0, -2, 1f));
             Switch sw = new Switch(this);
             sw.setChecked(AppPrefs.on(this, it[0]));
-            sw.setOnCheckedChangeListener((v, on) -> AppPrefs.set(this, it[0], on));
+            sw.setOnCheckedChangeListener((v, on) -> { AppPrefs.set(this, it[0], on); if (it[0].equals("video_prefetch")) VideoPool.refresh(this); });
             row.addView(sw);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.bottomMargin = p / 2;
             list.addView(row, lp);
         }
+        TextView vt = new TextView(this);
+        vt.setText("Video preload (when the switch above is on)"); vt.setTextColor(JTheme.sub()); vt.setTextSize(13);
+        vt.setPadding(p + 4, p, p, p / 2);
+        list.addView(vt);
+        int[] cn = VideoPool.COUNTS, rs = VideoPool.RES, gp = VideoPool.GAPS;
+        String[] cnN = new String[cn.length], rsN = new String[rs.length];
+        for (int i = 0; i < cn.length; i++) cnN[i] = cn[i] + " videos";
+        for (int i = 0; i < rs.length; i++) rsN[i] = rs[i] + "p";
+        list.addView(opt("Videos to preload", cnN, cn, "vp_count", 10, d, p), optLp(p));
+        list.addView(opt("Quality per video (lower = less data)", rsN, rs, "vp_res", 144, d, p), optLp(p));
+        list.addView(opt("Load speed (delay between videos)", new String[]{"Fast", "Normal", "Slow"}, gp, "vp_gap", 700, d, p), optLp(p));
         sv.addView(list);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         stack.addView(root, new FrameLayout.LayoutParams(-1, -1));
         setContentView(Net.wrap(this, stack));
+    }
+
+    private LinearLayout.LayoutParams optLp(int p) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = p / 2;
+        return lp;
+    }
+
+    /** Baris pilihan: ketuk untuk berganti ke nilai berikutnya, lalu video siaga disiapkan ulang. */
+    private LinearLayout opt(String label, final String[] names, final int[] vals, final String key, int def, float d, int p) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(p + 4, p, p, p);
+        row.setBackground(Net.pane(18, d));
+        TextView l = new TextView(this);
+        l.setText(label); l.setTextColor(JTheme.text()); l.setTextSize(15);
+        row.addView(l, new LinearLayout.LayoutParams(0, -2, 1f));
+        final TextView val = new TextView(this);
+        val.setTextColor(JTheme.text()); val.setTextSize(15);
+        val.setTypeface(null, android.graphics.Typeface.BOLD);
+        int cur = AppPrefs.num(this, key, def), ci = 0;
+        for (int i = 0; i < vals.length; i++) if (vals[i] == cur) ci = i;
+        val.setText(names[ci]);
+        row.addView(val);
+        row.setOnClickListener(v -> {
+            int c0 = AppPrefs.num(this, key, def), k = 0;
+            for (int i = 0; i < vals.length; i++) if (vals[i] == c0) k = i;
+            k = (k + 1) % vals.length;
+            AppPrefs.setNum(this, key, vals[k]);
+            val.setText(names[k]);
+            VideoPool.refresh(this);
+        });
+        return row;
     }
 }

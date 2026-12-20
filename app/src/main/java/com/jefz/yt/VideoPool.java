@@ -18,7 +18,19 @@ final class VideoPool {
     private VideoPool() { }
 
     /** Jumlah video siaga (dari yang terlihat ke bawah). Tiap video memakai satu WebView: kecilkan bila HP terasa berat. */
-    static final int N = 10;
+    static final int[] COUNTS = {3, 5, 10, 15, 20, 30}, RES = {144, 240, 360, 480}, GAPS = {250, 700, 1500};
+    static int count(Context c) { return AppPrefs.num(c, "vp_count", 10); }
+    static int res(Context c) { return AppPrefs.num(c, "vp_res", 144); }
+    static int gap(Context c) { return AppPrefs.num(c, "vp_gap", 700); }
+    private static List<Video> last;
+
+    /** Pengaturan berubah / saklar diubah: buang semua video siaga lalu siapkan ulang sesuai pengaturan. */
+    static void refresh(Context c) {
+        queue.clear();
+        for (Web.HostView w : new ArrayList<>(m.values())) destroy(w);
+        m.clear();
+        if (last != null) warm(c, last);
+    }
     private static final Map<String, Web.HostView> m = new LinkedHashMap<>();
     private static final List<String> queue = new ArrayList<>();
     private static Context appCtx;
@@ -26,11 +38,12 @@ final class VideoPool {
 
     /** Siapkan N video "v" dari daftar (thread utama): resolusi terendah (144p), cuma buffer sedikit. Yang tidak lagi diinginkan dibuang. */
     static void warm(Context c, List<Video> vs) {
+        last = new ArrayList<>(vs);
         if (ShortsPool.parkRoot == null || !AppPrefs.on(c, "video_prefetch")) return;
         appCtx = c.getApplicationContext();
         String cur = Streams.vid(PlayerHolder.url);
         List<String> want = new ArrayList<>();
-        for (Video v : vs) if ("v".equals(v.type) && want.size() < N && !v.id.equals(cur) && !want.contains(v.id)) want.add(v.id);
+        for (Video v : vs) if ("v".equals(v.type) && want.size() < count(c) && !v.id.equals(cur) && !want.contains(v.id)) want.add(v.id);
         for (Iterator<Map.Entry<String, Web.HostView>> it = m.entrySet().iterator(); it.hasNext(); ) {
             Map.Entry<String, Web.HostView> e = it.next();
             if (!want.contains(e.getKey())) { it.remove(); destroy(e.getValue()); }
@@ -50,10 +63,10 @@ final class VideoPool {
             w.setAlpha(0.01f);
             ShortsPool.parkRoot.addView(w, 0, new ViewGroup.LayoutParams(-1, -1));
             m.put(id, w);
-            w.loadUrl("https://m.youtube.com/watch?v=" + id + "&jzh=1&jzl=144&jzq=" + Streams.quality(app));
+            w.loadUrl("https://m.youtube.com/watch?v=" + id + "&jzh=1&jzl=" + res(app) + "&jzq=" + Streams.quality(app));
             new Thread(() -> { try { Streams.info(app, "https://www.youtube.com/watch?v=" + id); } catch (Throwable ignored) { } }).start();
         }
-        Web.ui.postDelayed(VideoPool::pump, 700);
+        Web.ui.postDelayed(VideoPool::pump, gap(app));
     }
 
     /** Ambil WebView siaga untuk video ini (null bila tidak ada). */
