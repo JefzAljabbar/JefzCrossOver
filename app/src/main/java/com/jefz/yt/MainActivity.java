@@ -196,6 +196,10 @@ public class MainActivity extends Activity {
             chipViews[i] = t;
         }
         chipScroll.addView(cr);
+        chipScroll.setOnScrollChangeListener((v, sx, sy, ox, oy) -> {   // geser chip ke samping: gambar ulang blur tiap bubble sesuai posisi barunya
+            for (TextView c : chipViews) if (c != null) c.invalidate();
+            scheduleBlur();
+        });
         header.addView(chipScroll, new LinearLayout.LayoutParams(-1, dp(46)));
         stack.addView(header, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
         header.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> {
@@ -234,6 +238,7 @@ public class MainActivity extends Activity {
         chList = new LinearLayout(this);
         chList.setPadding(dp(10), dp(4), dp(58), dp(4));
         chScroll.addView(chList);
+        chScroll.setOnScrollChangeListener((v, sx, sy, ox, oy) -> { subsAll.invalidate(); scheduleBlur(); });
         subsBar.addView(chScroll, new FrameLayout.LayoutParams(-1, dp(92), Gravity.TOP));
         subsAll = new ImageView(this);   // tombol di tepi kanan: semua channel (vertikal)
         subsAll.setImageResource(R.drawable.ic_playlist);
@@ -567,6 +572,7 @@ public class MainActivity extends Activity {
         if (animate && old != i) {   // halaman baru meluncur masuk
             View to = contentView(i);
             to.setAlpha(0f); to.setTranslationX(i > old ? dp(60) : -dp(60));
+            blurFor(280);
             to.animate().alpha(1f).translationX(0f).setDuration(220).setInterpolator(new DecelerateInterpolator()).start();
         }
     }
@@ -632,6 +638,7 @@ public class MainActivity extends Activity {
     private void setNav(boolean show) {
         if (show == hdrShown) return;
         hdrShown = show;
+        blurFor(200);
         DecelerateInterpolator ip = new DecelerateInterpolator();
         if (header.getHeight() > 0) bgHeader.animate().scaleY(show ? 1f : Math.max(0.3f, (header.getHeight() - dp(46)) / (float) header.getHeight())).setDuration(140).setInterpolator(ip).start();
         if (show) {
@@ -692,6 +699,7 @@ public class MainActivity extends Activity {
         if (shortsPair(np)) {
             if (swipeNb != 1) { swipeNb = 1; shortsPeek.setTranslationX(dx < 0 ? w : -w); shortsPeek.setVisibility(View.VISIBLE); }
             shortsPeek.setTranslationX(dx < 0 ? w + dx : -w + dx);
+            scheduleBlur();
             return;
         }
         if (!pairOk(np)) return;
@@ -705,6 +713,7 @@ public class MainActivity extends Activity {
         }
         cur.setTranslationX(dx);
         nb.setTranslationX(dx < 0 ? w + dx : -w + dx);
+        scheduleBlur();
     }
 
     /** true bila swipe ditangani (pindah antar You/Subscriptions mengikuti jari). */
@@ -723,6 +732,7 @@ public class MainActivity extends Activity {
             }
             return true;
         }
+        blurFor(300);
         boolean handled = swipeNb == np && pairOk(np);
         if (handled) {
             final View cur = contentView(tab), nb = contentView(np);
@@ -794,6 +804,17 @@ public class MainActivity extends Activity {
         else if (tab == 2) l.add(you);
         else if (tab == 4) l.add(eqPage);
         return l;
+    }
+
+    /** Render ulang blur tiap frame selama ms (animasi/slide), supaya bubble mengikuti isi halaman sama mulusnya seperti scroll vertikal. */
+    private void blurFor(long ms) {
+        final long end = android.os.SystemClock.uptimeMillis() + ms;
+        stack.postOnAnimation(new Runnable() {
+            @Override public void run() {
+                scheduleBlur();
+                if (android.os.SystemClock.uptimeMillis() < end) stack.postOnAnimation(this);
+            }
+        });
     }
 
     private void scheduleBlur() {
