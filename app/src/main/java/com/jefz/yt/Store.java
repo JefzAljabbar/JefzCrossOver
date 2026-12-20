@@ -15,8 +15,6 @@ final class Store {
 
     static String quality(Context c) { return sp(c).getString("quality", "auto"); }
     static void setQuality(Context c, String q) { sp(c).edit().putString("quality", q).apply(); }
-    static String shortsQuality(Context c) { return sp(c).getString("shorts_quality", "auto"); }
-    static void setShortsQuality(Context c, String q) { sp(c).edit().putString("shorts_quality", q).apply(); }
 
     static String shortsQuality(Context c) { return sp(c).getString("shorts_q", "auto"); }
     static void setShortsQuality(Context c, String q) { sp(c).edit().putString("shorts_q", q).apply(); }
