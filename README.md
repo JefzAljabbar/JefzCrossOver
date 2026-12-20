@@ -36,3 +36,6 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 ### v2.1.9
 - Search: hanya riwayat pencarian akun (entri bertanda riwayat dari YouTube); saran umum, riwayat lokal & jalur tak bertanda dihapus saat login. Yang diketik menyaring riwayat akun.
 - Mini → pemutar: PlayerActivity dibangun SELAGI animasi berjalan tanpa WebView (video tetap diputar di layar utama), lalu WebView dipindah sekali saat halaman siap.
+
+### v2.1.10
+- Search: riwayat akun diambil dari saran server untuk kotak kosong (jalur yang terbukti muncul); mengetik hanya menyaring riwayat akun itu (tanpa saran umum).

@@ -136,7 +136,7 @@ public class SearchActivity extends Activity {
         fl.load(FeedList.search(this, text, null));
     }
 
-    private List<String> histCache = new ArrayList<>();   // riwayat akun terakhir yang berhasil dimuat (kotak kosong)
+    private volatile List<String> histCache = new ArrayList<>();   // riwayat akun terakhir yang berhasil dimuat (kotak kosong)
 
     private void showSuggest() {
         sl.setVisibility(View.VISIBLE); fl.sr.setVisibility(View.GONE);
@@ -161,22 +161,39 @@ public class SearchActivity extends Activity {
         h.postDelayed(pending, s.isEmpty() ? 0 : 150);
     }
 
-    /** HANYA riwayat pencarian akun (tanpa saran umum, tanpa riwayat lokal). */
+    /** Riwayat akun (kotak kosong): saran server untuk query kosong = pencarian terakhir akun. Beberapa jalur, semua memakai sesi akun. */
+    private LinkedHashSet<String> histChain(StringBuilder err) {
+        LinkedHashSet<String> got = new LinkedHashSet<>();
+        try { for (String[] x : Auth.suggest(this, "")) if (x[1].equals("1")) got.add(x[0]); }
+        catch (Throwable e) { err.append("InnerTube: ").append(e.getMessage()); }
+        if (got.isEmpty()) try { got.addAll(Auth.accountSuggest(this, "")); }
+        catch (Throwable e) { err.append(" | WebView: ").append(e.getMessage()); }
+        if (got.isEmpty()) try { got.addAll(Auth.accountSuggestOk(this, "")); }
+        catch (Throwable e) { err.append(" | OkHttp: ").append(e.getMessage()); }
+        return got;
+    }
+
+    /** HANYA riwayat pencarian akun: kotak kosong = riwayat; mengetik = riwayat yang cocok (tanpa saran umum). */
     private void loadAccount(final String s) {
         new Thread(() -> {
             final LinkedHashSet<String> got = new LinkedHashSet<>();
             final StringBuilder err = new StringBuilder();
-            try { for (String[] x : Auth.suggest(this, s)) if (x[1].equals("1")) got.add(x[0]); }
-            catch (Throwable e) { err.append("InnerTube: ").append(e.getMessage()); }
-            if (got.isEmpty()) try { for (String[] x : Auth.suggestFlagged(this, s)) if (x[1].equals("1")) got.add(x[0]); }
-            catch (Throwable e) { err.append(" | Suggest: ").append(e.getMessage()); }
+            if (!s.isEmpty()) {   // entri yang ditandai riwayat oleh YouTube untuk teks ini
+                try { for (String[] x : Auth.suggest(this, s)) if (x[1].equals("1")) got.add(x[0]); } catch (Throwable ignored) { }
+                try { for (String[] x : Auth.suggestFlagged(this, s)) if (x[1].equals("1")) got.add(x[0]); } catch (Throwable ignored) { }
+            }
+            if (s.isEmpty() || histCache.isEmpty()) {
+                LinkedHashSet<String> hc = histChain(err);
+                if (!hc.isEmpty()) histCache = new ArrayList<>(hc);
+            }
+            if (s.isEmpty()) got.addAll(histCache);
             runOnUiThread(() -> {
                 if (!q.getText().toString().trim().equals(s)) return;
-                if (!got.isEmpty() || scraper == null) { showAccount(s, got, err.toString()); return; }
-                scraper.query(s, rows -> {   // cadangan: overlay pencarian YouTube, hanya baris bertanda riwayat
-                    if (!q.getText().toString().trim().equals(s)) return;
+                if (!got.isEmpty() || !s.isEmpty() || scraper == null) { showAccount(s, got, err.toString()); return; }
+                scraper.query(s, rows -> {   // cadangan terakhir untuk kotak kosong: overlay pencarian YouTube (hanya berisi riwayat)
+                    if (!q.getText().toString().trim().isEmpty()) return;
                     LinkedHashSet<String> g2 = new LinkedHashSet<>();
-                    for (String[] x : rows) if (s.isEmpty() || x[1].equals("1")) g2.add(x[0]);
+                    for (String[] x : rows) g2.add(x[0]);
                     showAccount(s, g2, err.toString());
                 });
             });
