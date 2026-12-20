@@ -198,6 +198,27 @@ public class SearchActivity extends Activity {
     /** Kotak kosong = riwayat akun. Mengetik = riwayat akun yang cocok dulu, lalu saran global YouTube. */
     private void loadAccount(final String s, final int attempt) {
         final int g = hgen;
+        if (scraper == null || !Auth.loggedIn(this)) { loadChain(s, attempt); return; }
+        // sumber utama: tampilan pencarian YouTube sendiri (riwayat akun + saran global, urutannya persis YouTube)
+        scraper.query(s, rows -> {
+            if (g != hgen || !q.getText().toString().trim().equals(s)) return;
+            List<String> r = new ArrayList<>(); Set<String> hh = new HashSet<>(); List<String> fl = new ArrayList<>();
+            for (String[] x : rows) { r.add(x[0]); if (s.isEmpty() || x[1].equals("1")) { hh.add(x[0]); fl.add(x[0]); } }
+            if (r.isEmpty()) {
+                if (s.isEmpty() && attempt < 2) h.postDelayed(() -> { if (g == hgen) loadAccount(s, attempt + 1); }, 1200);
+                else loadChain(s, attempt);
+                return;
+            }
+            if (!fl.isEmpty()) addHist(fl, false);
+            acctHist = hh;
+            applySuggest(r, new ArrayList<String>(), new ArrayList<String>(), s.isEmpty());
+            note.setVisibility(View.GONE);
+        });
+    }
+
+    /** Cadangan bila tampilan YouTube tak memberi baris: jalur server (riwayat akun + saran global). */
+    private void loadChain(final String s, final int attempt) {
+        final int g = hgen;
         final boolean in = Auth.loggedIn(this);
         new Thread(() -> {
             final LinkedHashSet<String> hist = new LinkedHashSet<>();
@@ -218,17 +239,7 @@ public class SearchActivity extends Activity {
             runOnUiThread(() -> {
                 if (g != hgen || !q.getText().toString().trim().equals(s)) return;
                 if (s.isEmpty() && in && histCache.isEmpty() && attempt < 3) {   // WebView data bisa belum siap saat halaman baru dibuka: coba lagi
-                    h.postDelayed(() -> { if (g == hgen) loadAccount(s, attempt + 1); }, 1500);
-                    return;
-                }
-                if (s.isEmpty() && in && histCache.isEmpty() && scraper != null) {   // cadangan terakhir: overlay pencarian YouTube
-                    scraper.query(s, rows -> {
-                        if (!q.getText().toString().trim().isEmpty()) return;
-                        List<String> r = new ArrayList<>();
-                        for (String[] x : rows) r.add(x[0]);
-                        if (!r.isEmpty()) addHist(r, false);
-                        showAccount(s, new LinkedHashSet<String>(), new ArrayList<String>(), err.toString());
-                    });
+                    h.postDelayed(() -> { if (g == hgen) loadChain(s, attempt + 1); }, 1500);
                     return;
                 }
                 showAccount(s, hist, glob, err.toString());

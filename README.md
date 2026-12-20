@@ -45,3 +45,6 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 
 ### v2.1.12
 - Search: jalur saran memakai 3 alamat server (termasuk yang terbukti jalan); riwayat dimuat ulang otomatis bila WebView data belum siap saat halaman dibuka; mengetik tetap memuat riwayat akun bila simpanan kosong.
+
+### v2.1.13
+- Search: sumber utama = tampilan pencarian YouTube sendiri (dibuka dari beranda seperti v1): kotak kosong = riwayat akun, mengetik = riwayat akun + saran global persis urutan YouTube. Jalur server hanya cadangan. Riwayat disimpan untuk tampil instan.
