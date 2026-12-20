@@ -121,6 +121,9 @@ final class ShortsPool {
                 drop(s.vid); return true;
             }
         });
+        w.setWebChromeClient(new android.webkit.WebChromeClient() {
+            @Override public Bitmap getDefaultVideoPoster() { return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888); }
+        });
         slots.put(v.id, s);
         w.loadUrl("https://m.youtube.com/watch?v=" + v.id);
         if (parkRoot != null) { w.setAlpha(0.01f); parkRoot.addView(w, 0, new ViewGroup.LayoutParams(-1, -1)); }

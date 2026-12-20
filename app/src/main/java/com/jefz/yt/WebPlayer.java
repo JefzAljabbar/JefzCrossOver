@@ -58,7 +58,7 @@ public final class WebPlayer extends SimpleBasePlayer {
         vid = id; loaded = true; want = true; st = Player.STATE_BUFFERING;
         pos = Math.max(0, startMs); dur = C.TIME_UNSET; buf = 0; vw = vh = 0; speed = reqSpeed = rate; reqQ = quality; fresh = true; started = false;
         heights.clear();
-        Web.loadVideo(app, id, startMs);
+        Web.loadVideo(app, id, startMs, quality);
         invalidateState();
     }
 
@@ -70,6 +70,8 @@ public final class WebPlayer extends SimpleBasePlayer {
         if (!loaded) return;
         try {
             JSONObject j = new JSONObject(json);
+            String pid = j.optString("i", "");
+            if (vid.length() == 11 && !pid.isEmpty() && !pid.equals(vid)) return;   // status dari halaman video lama: abaikan
             boolean p = j.optBoolean("p"), s = j.optBoolean("s"), e = j.optBoolean("e");
             double d = j.optDouble("d", 0);
             pos = (long) (j.optDouble("c", 0) * 1000);
@@ -78,7 +80,7 @@ public final class WebPlayer extends SimpleBasePlayer {
             vw = j.optInt("w"); vh = j.optInt("h");
             if (fresh) {   // halaman baru siap: kirim kualitas/kecepatan/putar yang diminta (sebelum ini skrip halaman belum ada)
                 fresh = false; speed = reqSpeed;
-                Web.js("jz.q(" + reqQ + ")"); Web.js("jz.rate(" + reqSpeed + ")"); if (want) Web.js("jz.play()");
+                Web.js("jz.rate(" + reqSpeed + ")"); if (want) Web.js("jz.play()");
             } else speed = (float) j.optDouble("r", 1);
             // Jangan percaya "pause" dari halaman: YouTube sering menjeda sendiri. Hanya perintah native yang mengubah `want`.
             long now = System.currentTimeMillis();

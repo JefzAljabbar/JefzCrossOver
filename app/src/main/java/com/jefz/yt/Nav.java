@@ -26,6 +26,7 @@ final class Nav {
             PlayerHolder.queue = null; PlayerHolder.queueTitle = null;
         } else {
             i.setData(Uri.parse(v.url()));
+            if (v.thumb != null && !v.thumb.isEmpty()) i.putExtra("thumb", v.thumb);
             if (queue != null && index >= 0) {
                 List<Video> q = new ArrayList<>();
                 for (Video x : queue) if (x.type.equals("v") || x.type.equals("s")) q.add(x);

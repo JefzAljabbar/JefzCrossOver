@@ -69,8 +69,21 @@ public class PlayerActivity extends Activity {
     private long lastT;
 
     private int retry;
+    private ImageView ph;
+
+    private void showPh(String url) {
+        if (ph == null) return;
+        ph.animate().cancel(); ph.setAlpha(1f); ph.setImageDrawable(null); ph.setVisibility(View.VISIBLE);
+        try { Glide.with(this).load(url).dontAnimate().into(ph); } catch (Throwable ignored) { }
+    }
+
+    private void hidePh() {
+        if (ph == null || ph.getVisibility() != View.VISIBLE) return;
+        ph.animate().alpha(0f).setDuration(220).withEndAction(() -> ph.setVisibility(View.GONE)).start();
+    }
     private final Player.Listener ended = new Player.Listener() {
         @Override public void onPlaybackStateChanged(int st) {
+            if (st == Player.STATE_READY) hidePh();
             if (st != Player.STATE_ENDED || !AppPrefs.on(PlayerActivity.this, "autoplay")) return;
             List<Video> q = PlayerHolder.queue;
             if (q != null && PlayerHolder.qIndex + 1 < q.size()) { PlayerHolder.qIndex++; open(q.get(PlayerHolder.qIndex).url()); }
@@ -134,6 +147,10 @@ public class PlayerActivity extends Activity {
         box = new FrameLayout(this);
         box.setBackgroundColor(0xFF000000);
         box.addView(pv, new FrameLayout.LayoutParams(-1, -1));
+        ph = new ImageView(this);   // thumbnail video yang diklik, menutupi layar hitam selama video disiapkan
+        ph.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        ph.setVisibility(View.GONE);
+        box.addView(ph, new FrameLayout.LayoutParams(-1, -1));
         ctl = new PlayerControls(this, player, new PlayerControls.Cb() {
             public void minimize() { minimizeNow(); }
             public void fullscreen() { setFs(!fs); }
@@ -710,6 +727,8 @@ public class PlayerActivity extends Activity {
         final String vid0 = Streams.vid(u);
         final boolean pre = !(vid0.equals(player.videoId()) && Web.isLoaded(vid0));
         if (pre) {
+            String th = in.getStringExtra("thumb");
+            showPh(th != null && !th.isEmpty() ? th : "https://i.ytimg.com/vi/" + vid0 + "/hqdefault.jpg");
             PlayerHolder.url = u; PlayerHolder.info = null;
             player.load(vid0, 0, Streams.quality(this), curSpeed);
             startSvc();
