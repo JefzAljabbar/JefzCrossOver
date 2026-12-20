@@ -40,13 +40,14 @@ final class FeedList {
     private boolean loading;
     private int gen;
     private final android.os.Handler wh = new android.os.Handler(android.os.Looper.getMainLooper());
-    private final Runnable warmR = () -> {
-        if (!this.lv.isShown()) return;
-        int f = this.lv.getFirstVisiblePosition(), n = Math.max(this.lv.getChildCount(), 3);
+    private final Runnable warmR = this::doWarm;
+    private void doWarm() {
+        if (!lv.isShown()) return;
+        int f = lv.getFirstVisiblePosition(), n = Math.max(lv.getChildCount(), 3);
         List<Video> vs = new ArrayList<>();
         for (int i = Math.max(0, f); i < Math.min(shown.size(), f + n); i++) vs.add(shown.get(i));
-        VideoPool.warm(this.a, vs);
-    };
+        VideoPool.warm(a, vs);
+    }
     /** Siapkan video teratas yang terlihat setelah daftar diam sebentar. */
     void warmSoon() { wh.removeCallbacks(warmR); wh.postDelayed(warmR, 1200); }
 
