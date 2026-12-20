@@ -40,6 +40,7 @@ public class MainActivity extends Activity {
     private final Blur.Src subsSrc = new Blur.Src();
     private final Blur.Src chipSrc = new Blur.Src(), navSrc = new Blur.Src();
     private ImageView bgHeader, bgNav, bgMini;
+    private View waterBg;   // latar air di belakang semua halaman (dari Net.wrap)
     private boolean blurPending;
     private final Runnable refresher = new Runnable() {
         @Override public void run() { scheduleBlur(); stack.postDelayed(this, 700); }
@@ -133,7 +134,9 @@ public class MainActivity extends Activity {
 
         buildExpand();
         buildPeek();
-        setContentView(Net.wrap(this, stack));
+        View wrapped = Net.wrap(this, stack);
+        waterBg = ((android.view.ViewGroup) wrapped).getChildAt(0);
+        setContentView(wrapped);
         getWindow().getDecorView().setOnApplyWindowInsetsListener((v, ins) -> {
             statusH = ins.getSystemWindowInsetTop(); navInset = ins.getSystemWindowInsetBottom();
             layoutBars();
@@ -799,6 +802,7 @@ public class MainActivity extends Activity {
     // ---------------- blur bar ----------------
     private List<View> sources() {
         List<View> l = new ArrayList<>();
+        if (waterBg != null) l.add(waterBg);   // latar air selalu ikut, supaya blur hidup di tab mana pun (J'EQ, You, Subscriptions)
         if (tab == 0) { l.add(amb1); l.add(amb2); l.add(sr); }
         else if (tab == 3) { l.add(needLogin); l.add(subs.sr); }
         else if (tab == 2) l.add(you);
@@ -843,6 +847,7 @@ public class MainActivity extends Activity {
         }
         if (subsPage.getVisibility() == View.VISIBLE && subsBar.getHeight() > 0) {
             List<View> ss = new ArrayList<>();   // sumber sendiri: tetap benar saat halaman sedang digeser
+            if (waterBg != null) ss.add(waterBg);
             ss.add(needLogin); ss.add(subs.sr);
             int bh = statusH + dp(100);
             bgSubs.setImageBitmap(Blur.bitmap(ss, 0, bh, w, true));

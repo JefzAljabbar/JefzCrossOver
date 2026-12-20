@@ -140,7 +140,7 @@ public class PlayerActivity extends Activity {
 
         col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setFitsSystemWindows(true);
+        col.setFitsSystemWindows(false);   // inset dipasang manual di bawah, sama seperti MainActivity
         col.setClipChildren(false);
         stack.setClipChildren(false);
 
@@ -400,6 +400,11 @@ public class PlayerActivity extends Activity {
 
         stack.addView(col, new FrameLayout.LayoutParams(-1, -1));
         setContentView(stack);
+        getWindow().getDecorView().setOnApplyWindowInsetsListener((v, ins) -> {
+            col.setPadding(ins.getSystemWindowInsetLeft(), ins.getSystemWindowInsetTop(), ins.getSystemWindowInsetRight(), ins.getSystemWindowInsetBottom());
+            return ins;
+        });
+        getWindow().getDecorView().requestApplyInsets();
         stack.setAlpha(1f);
         if (deferAttach) {   // dari mini: biarkan video tetap di MainActivity (tidak tersendat selagi halaman ini dibangun), pindahkan sekali di akhir
             stack.setVisibility(View.INVISIBLE);
