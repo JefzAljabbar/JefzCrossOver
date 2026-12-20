@@ -730,7 +730,12 @@ public class PlayerActivity extends Activity {
             String th = in.getStringExtra("thumb");
             showPh(th != null && !th.isEmpty() ? th : "https://i.ytimg.com/vi/" + vid0 + "/hqdefault.jpg");
             PlayerHolder.url = u; PlayerHolder.info = null;
-            player.load(vid0, 0, Streams.quality(this), curSpeed);
+            Web.HostView sb = VideoPool.take(vid0);   // video siaga (sudah dimuat & buffer): langsung dipakai tanpa memuat lagi
+            if (sb != null) {
+                Web.adopt(sb, vid0);
+                if (!deferAttach) Web.attach(pv);
+                player.adopted(vid0, Streams.quality(this), curSpeed);
+            } else player.load(vid0, 0, Streams.quality(this), curSpeed);
             startSvc();
         }
         new Thread(() -> {

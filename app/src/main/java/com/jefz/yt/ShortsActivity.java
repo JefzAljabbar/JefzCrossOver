@@ -56,7 +56,7 @@ public class ShortsActivity extends Activity {
             host = new FrameLayout(ShortsActivity.this);
             root.addView(host, new FrameLayout.LayoutParams(-1, -1));
             thumb = new ImageView(ShortsActivity.this);
-            thumb.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
             thumb.setBackgroundColor(0xFF000000);
             root.addView(thumb, new FrameLayout.LayoutParams(-1, -1));
             cap = new TextView(ShortsActivity.this);
@@ -157,14 +157,21 @@ public class ShortsActivity extends Activity {
         p.slot = s;
         attach(s, p.host);
         s.onReady = () -> readyCb(p, s);
+        s.onPlaying = () -> playCb(p, s);
         if (s.ready) readyCb(p, s);
+        if (s.playing) playCb(p, s);
     }
 
     private void readyCb(final Pg p, final ShortsPool.Slot s) {
         if (p.slot != s) return;
         if (!s.title.isEmpty() && p.cap.getText().length() <= 1) p.cap.setText(s.title);
+        if (p == pg[1] && !paused && active) { s.js("jz.go()"); box.postDelayed(() -> playCb(p, s), 2500); }   // cadangan bila frame pertama tak terdeteksi
+    }
+
+    /** Thumbnail baru dilepas setelah video benar-benar tampil (bukan sekadar siap), supaya tidak pernah ada layar hitam. */
+    private void playCb(final Pg p, final ShortsPool.Slot s) {
+        if (p.slot != s) return;
         p.thumb.animate().alpha(0f).setDuration(140).withEndAction(() -> { if (p.slot == s) p.thumb.setVisibility(View.GONE); }).start();
-        if (p == pg[1] && !paused && active) s.js("jz.go()");
     }
 
     /** Pastikan video berikutnya (2 ke depan) sudah dimuat siaga; buang yang jauh. */
@@ -271,7 +278,7 @@ public class ShortsActivity extends Activity {
 
     private void advance(int dir) {
         Pg old = pg[1];
-        if (old.slot != null) old.slot.js("jz.standby()");
+        if (old.slot != null) { old.slot.playing = false; old.slot.js("jz.standby()"); }
         cur += dir;
         if (dir > 0) { Pg o = pg[0]; pg[0] = pg[1]; pg[1] = pg[2]; pg[2] = o; bind(o, cur + 1); }
         else { Pg o = pg[2]; pg[2] = pg[1]; pg[1] = pg[0]; pg[0] = o; bind(o, cur - 1); }
@@ -319,7 +326,7 @@ public class ShortsActivity extends Activity {
     private void release() {
         if (!started || consumed) return;
         consumed = true; active = false;
-        for (Pg p : pg) if (p.slot != null) p.slot.js("jz.standby()");
+        for (Pg p : pg) if (p.slot != null) { p.slot.playing = false; p.slot.js("jz.standby()"); }
         for (Pg p : pg) p.host.removeAllViews();
         holder.removeAllViews();
         ShortsPool.consume(cur);   // video yang sedang diputar langsung dihancurkan = suara berhenti saat itu juga

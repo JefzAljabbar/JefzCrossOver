@@ -39,6 +39,16 @@ final class FeedList {
     private String token;
     private boolean loading;
     private int gen;
+    private final android.os.Handler wh = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable warmR = () -> {
+        if (!this.lv.isShown()) return;
+        int f = this.lv.getFirstVisiblePosition(), n = Math.max(this.lv.getChildCount(), 3);
+        List<Video> vs = new ArrayList<>();
+        for (int i = Math.max(0, f); i < Math.min(shown.size(), f + n); i++) vs.add(shown.get(i));
+        VideoPool.warm(this.a, vs);
+    };
+    /** Siapkan video teratas yang terlihat setelah daftar diam sebentar. */
+    void warmSoon() { wh.removeCallbacks(warmR); wh.postDelayed(warmR, 1200); }
 
     FeedList(Activity act, final float d) {
         a = act; dens = d;
@@ -59,6 +69,7 @@ final class FeedList {
             public void onScrollStateChanged(AbsListView v, int s) { if (hook != null) hook.onScrollStateChanged(v, s); }
             public void onScroll(AbsListView v, int first, int vis, int total) {
                 if (hook != null) hook.onScroll(v, first, vis, total);
+                warmSoon();
                 if (token != null && !loading && total > 0 && first + vis >= total - 3) fetch(false);
             }
         });
@@ -98,6 +109,7 @@ final class FeedList {
             shown.add(v);
         }
         ad.notifyDataSetChanged();
+        warmSoon();
     }
 
     void reload() { if (loader != null) load(loader, cacheKey); }

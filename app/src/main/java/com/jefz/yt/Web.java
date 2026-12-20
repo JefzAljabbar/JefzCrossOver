@@ -176,9 +176,9 @@ public final class Web {
     // ================= pemutar =================
     /** Skrip halaman: hanya &lt;video&gt; yang terlihat, memenuhi WebView; status dilaporkan ke native tiap 400 ms. */
     private static final String PJS =
-            "(function(){if(window.jz)return;var jz=window.jz={vid:'',wq:0,qt:0,want:!window.__JZ_HOLD,hold:window.__JZ_HOLD?1:0};" +
+            "(function(){if(window.jz)return;if(/[?&]jzh=1/.test(location.search))window.__JZ_HOLD=1;var jz=window.jz={vid:'',wq:0,qt:0,want:!window.__JZ_HOLD,hold:window.__JZ_HOLD?1:0};" +
             "var HP=HTMLMediaElement.prototype,op=HP.pause;jz.rp=function(v){op.call(v)};" +
-            "var jq=location.search.match(/[?&]jzq=(\\d+)/);if(jq&&!window.__JZ_HOLD){jz.lo=1;jz.wq=+jq[1];jz.t0=Date.now();jz.ln=0}" +
+            "var jq=location.search.match(/[?&]jzq=(\\d+)/);if(jq){jz.lo=1;jz.wq=+jq[1];jz.t0=Date.now();jz.ln=0}" +
             "HP.pause=function(){if(jz.want!==false)return;op.call(this)};" +
             "var AK=['adPlacements','playerAds','adSlots','adBreakHeartbeatParams','adBreakParams'];" +
             "function pr(o){try{if(window.jz&&jz.ab===0)return o;if(o&&typeof o==='object'){for(var i=0;i<AK.length;i++)if(AK[i] in o)delete o[AK[i]];if(o.playerResponse)pr(o.playerResponse);if(o.response&&o.response.playerResponse)pr(o.response.playerResponse)}}catch(e){}return o}" +
@@ -207,6 +207,7 @@ public final class Web {
             "jz.play=function(){jz.want=true;var v=V();if(v){var r=v.play();if(r&&r.catch)r.catch(function(){})}};" +
             "jz.pause=function(){jz.want=false;var v=V();if(v)jz.rp(v)};" +
             "jz.standby=function(){jz.hold=1;jz.want=false;var v=V();if(v){v.muted=true;jz.rp(v);try{v.currentTime=0}catch(e){}}};" +
+            "jz.rel=function(){jz.hold=0;jz.want=true;jz.t0=Date.now();var v=V();if(v){v.loop=false;v.muted=false}jz.play()};" +
             "jz.go=function(){jz.hold=0;jz.want=true;var v=V();if(v){v.loop=true;v.muted=false}jz.play()};" +
             "jz.seek=function(t){var v=V();if(v)v.currentTime=t};" +
             "jz.rate=function(r){var v=V();if(v)v.playbackRate=r;jz.sp=r};" +
@@ -268,34 +269,49 @@ public final class Web {
         @Override protected void onWindowVisibilityChanged(int v) { if (v != View.GONE) super.onWindowVisibilityChanged(View.VISIBLE); }
     }
 
-    static final class PlayBridge {
-        @JavascriptInterface public void st(String json) { final String j = json; ui.post(() -> WebPlayer.get(app).onState(j)); }
+    /** Jembatan status dari halaman. Pemutar aktif (adopted) meneruskan ke WebPlayer; WebView siaga hanya mencatat sudah siap. */
+    static final class StBridge {
+        final String id; volatile boolean adopted, ready;
+        StBridge(String id, boolean adopted) { this.id = id; this.adopted = adopted; }
+        @JavascriptInterface public void st(String json) {
+            if (adopted) { final String j = json; ui.post(() -> WebPlayer.get(app).onState(j)); return; }
+            try { JSONObject j = new JSONObject(json); if (!ready && j.optInt("rs") >= 3 && j.optDouble("d", 0) > 0) ready = true; } catch (Throwable ignored) { }
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     public static HostView player(Context c) {
         if (pl != null) return pl;
+        pl = mk(c, null);
+        return pl;
+    }
+
+    /** Buat WebView pemutar. poolId != null: WebView siaga untuk video itu (senyap, jeda, sudah buffer) yang nanti dipakai lewat adopt(). */
+    @SuppressLint("SetJavaScriptEnabled")
+    static HostView mk(Context c, final String poolId) {
         Context a = c.getApplicationContext();
-        pl = new HostView(a);
-        pl.setBackgroundColor(Color.BLACK);
-        pl.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        pl.setOnTouchListener((v, e) -> true);   // sentuhan ditangani lapisan kontrol native, bukan halaman
-        pl.setFocusable(false); pl.setFocusableInTouchMode(false);
-        WebSettings s = pl.getSettings();
+        final HostView w = new HostView(a);
+        w.setBackgroundColor(Color.BLACK);
+        w.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        w.setOnTouchListener((v, e) -> true);   // sentuhan ditangani lapisan kontrol native, bukan halaman
+        w.setFocusable(false); w.setFocusableInTouchMode(false);
+        WebSettings s = w.getSettings();
         s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         s.setUserAgentString(s.getUserAgentString().replace("; wv", "").replace(" Version/4.0", ""));
         CookieManager.getInstance().setAcceptCookie(true);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(pl, true);
-        pl.addJavascriptInterface(new PlayBridge(), "JP");
+        CookieManager.getInstance().setAcceptThirdPartyCookies(w, true);
+        final StBridge br = new StBridge(poolId == null ? "" : poolId, poolId == null);
+        w.setTag(br);
+        w.addJavascriptInterface(br, "JP");
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                WebViewCompat.addDocumentStartJavaScript(pl, script(), new HashSet<>(Arrays.asList("https://m.youtube.com", "https://www.youtube.com")));
+                WebViewCompat.addDocumentStartJavaScript(w, script(), new HashSet<>(Arrays.asList("https://m.youtube.com", "https://www.youtube.com")));
                 docStart = true;
             }
         } catch (Throwable ignored) { }
-        pl.setWebViewClient(new WebViewClient() {
+        w.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 String h = r.getUrl().getHost();
                 return h == null || !(h.endsWith("youtube.com") || h.endsWith("google.com"));
@@ -306,18 +322,33 @@ public final class Web {
             @Override public void onPageStarted(WebView v, String url, Bitmap f) { if (!docStart) v.evaluateJavascript(script(), null); }
             @Override public void onPageFinished(WebView v, String url) {
                 v.evaluateJavascript(script(), null);
-                Eq.sync(app);
-                v.evaluateJavascript("window.jz&&(jz.vid=" + JSONObject.quote(curVid) + ")", null);
+                v.evaluateJavascript(Eq.syncJs(app), null);
+                v.evaluateJavascript("window.jz&&(jz.vid=" + JSONObject.quote(br.adopted ? curVid : br.id) + ")", null);
                 CookieManager.getInstance().flush();
             }
             @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
-                WebPlayer.get(app).onCrash(); return true;
+                if (v == pl) WebPlayer.get(app).onCrash(); else VideoPool.dropView(v);
+                return true;
             }
         });
-        pl.setWebChromeClient(new WebChromeClient() {
+        w.setWebChromeClient(new WebChromeClient() {
             @Override public Bitmap getDefaultVideoPoster() { return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888); }
         });
-        return pl;
+        return w;
+    }
+
+    /** Jadikan WebView siaga (video sudah dimuat & buffer) sebagai pemutar aktif; pemutar lama dibuang. */
+    static void adopt(HostView w, String vid) {
+        HostView o = pl;
+        pl = w; curVid = vid;
+        Object t = w.getTag();
+        if (t instanceof StBridge) ((StBridge) t).adopted = true;
+        if (o != null && o != w) {
+            try {
+                if (o.getParent() instanceof ViewGroup) ((ViewGroup) o.getParent()).removeView(o);
+                o.stopLoading(); o.destroy();
+            } catch (Throwable ignored) { }
+        }
     }
 
     static boolean isAd(Uri u) {

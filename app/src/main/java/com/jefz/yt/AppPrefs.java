@@ -17,6 +17,7 @@ final class AppPrefs {
         {"blur", "Blur effects"},
         {"anim_bg", "Animated background"},
         {"shorts_prefetch", "Shorts: preload next video"},
+        {"video_prefetch", "Videos: preload top videos in list (uses data)"},
     };
     static boolean on(Context c, String k) { return c.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean(k, true); }
     static void set(Context c, String k, boolean v) { c.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean(k, v).apply(); }

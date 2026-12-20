@@ -62,6 +62,15 @@ public final class WebPlayer extends SimpleBasePlayer {
         invalidateState();
     }
 
+    /** Pakai WebView siaga yang sudah dimuat (lihat VideoPool): tinggal dilepas, tanpa memuat halaman lagi. */
+    public void adopted(String id, int quality, float rate) {
+        vid = id; loaded = true; want = true; st = Player.STATE_BUFFERING;
+        pos = 0; dur = C.TIME_UNSET; buf = 0; vw = vh = 0; speed = reqSpeed = rate; reqQ = quality; fresh = true; started = false; sCnt = eCnt = 0;
+        heights.clear();
+        Web.js("jz.rel()");
+        invalidateState();
+    }
+
     public void setQuality(int h) { Web.js("jz.q(" + h + ")"); }
 
     void onCrash() { want = false; st = Player.STATE_IDLE; invalidateState(); }

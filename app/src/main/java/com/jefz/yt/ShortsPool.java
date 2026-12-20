@@ -50,7 +50,7 @@ final class ShortsPool {
     private static final Map<String, Slot> slots = new LinkedHashMap<>();
 
     static final class Slot {
-        final String vid; final Web.HostView wv; volatile boolean ready; volatile String title = ""; Runnable onReady;
+        final String vid; final Web.HostView wv; volatile boolean ready, playing; volatile String title = ""; Runnable onReady, onPlaying;
         Slot(String vid, Web.HostView wv) { this.vid = vid; this.wv = wv; }
         void js(String code) { wv.evaluateJavascript("window.jz&&" + code, null); }
     }
@@ -63,6 +63,10 @@ final class ShortsPool {
                 JSONObject j = new JSONObject(json);
                 String tt = j.optString("t", "").replace(" - YouTube", "").trim();
                 if (!tt.isEmpty() && !tt.equals("YouTube")) s.title = tt;
+                if (!s.playing && j.optBoolean("p") && j.optDouble("c", 0) > 0.12) {   // frame pertama benar-benar sudah tampil
+                    s.playing = true;
+                    ui.post(() -> { Runnable r = s.onPlaying; if (r != null) r.run(); });
+                }
                 if (!s.ready && j.optInt("rs") >= 3 && j.optDouble("d", 0) > 0) {
                     s.ready = true;
                     ui.post(() -> { Runnable r = s.onReady; if (r != null) r.run(); });
@@ -205,6 +209,7 @@ final class ShortsPool {
             } catch (Throwable ignored) { }
             final String ftk = tk; final boolean fst = st;
             ui.post(() -> {
+                for (Video gv : got) { try { com.bumptech.glide.Glide.with(app).load(gv.thumb).preload(); } catch (Throwable ignored) { } }   // thumbnail sudah ada sebelum digeser
                 list.addAll(got); token = ftk; feedStarted = fst; feedBusy = false;
                 List<Runnable> w = new ArrayList<>(waiters); waiters.clear();
                 for (Runnable r : w) r.run();
