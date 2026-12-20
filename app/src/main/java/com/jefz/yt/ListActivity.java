@@ -63,6 +63,7 @@ public class ListActivity extends Activity {
         fl.rows = true;
         fl.lv.setDividerHeight(Math.round(4 * d));
         if (type.equals("playlist")) fl.queueTitle = title;
+        fl.loadAllOnFilter = true;   // cari / filter jangkau semua item (seluruh riwayat akun), bukan hanya yang sudah di-scroll
 
         EditText q = new EditText(this);
         q.setHint(hist ? "Search watch history" : "Search in list"); q.setHintTextColor(0xAAFFFFFF); q.setTextColor(JTheme.text());

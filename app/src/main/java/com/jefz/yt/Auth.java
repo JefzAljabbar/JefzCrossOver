@@ -119,8 +119,20 @@ public final class Auth {
         st[5] = "1";
         walk(root, out, new HashSet<>(), st);
         List<Video> only = new ArrayList<>();
-        for (Video v : out) if (v.type.equals("v")) only.add(v);
+        for (Video v : out) if (v.type.equals("v") || isMix(v)) only.add(v);   // video + album Mix (RD...) tetap tampil
         return new Page(only, st[0], null, null, null);
+    }
+
+    /** Album Mix YouTube: playlist otomatis (id berawalan RD) atau berjudul "Mix". */
+    private static boolean isMix(Video v) {
+        return v.type.equals("p") && (v.id.startsWith("RD") || v.title.trim().toLowerCase().startsWith("mix"));
+    }
+
+    /** Di dalam rak (shelf/richSection) yang dibuang dari beranda murni, ambil HANYA Mix-nya. */
+    private static void mixOnly(JSONObject j, List<Video> out, Set<String> seen) {
+        List<Video> tmp = new ArrayList<>();
+        walk(j, tmp, new HashSet<>(seen), new String[6]);   // st[5] == null: tanpa penyaringan; salinan 'seen' agar video rak tidak memblokir grid
+        for (Video v : tmp) if (isMix(v) && seen.add(v.id)) out.add(v);
     }
 
     private static JSONObject findKey(Object o, String key) {
@@ -173,7 +185,23 @@ public final class Auth {
         if (o instanceof JSONObject) {
             JSONObject j = (JSONObject) o;
             if (st.length > 5 && st[5] != null && (j.has("richSectionRenderer") || j.has("adSlotRenderer") || j.has("displayAdRenderer")
-                    || j.has("feedNudgeRenderer") || j.has("shelfRenderer") || j.has("reelShelfRenderer") || j.has("statementBannerRenderer"))) return;
+                    || j.has("feedNudgeRenderer") || j.has("shelfRenderer") || j.has("reelShelfRenderer") || j.has("statementBannerRenderer"))) {
+                mixOnly(j, out, seen);
+                return;
+            }
+            JSONObject rr = j.optJSONObject("radioRenderer");   // format lama kartu Mix
+            if (rr == null) rr = j.optJSONObject("compactRadioRenderer");
+            if (rr == null) rr = j.optJSONObject("gridRadioRenderer");
+            if (rr != null) {
+                String id = rr.optString("playlistId");
+                JSONArray tn = rr.optJSONArray("thumbnails");
+                String t = tn != null && tn.length() > 0 ? lastUrl(tn.optJSONObject(0)) : lastUrl(rr.optJSONObject("thumbnail"));
+                String wv = watchVid(rr);
+                if (t.isEmpty() && id.startsWith("RD") && id.length() == 13) t = ytimg(id.substring(2));
+                if (!id.isEmpty() && seen.add(id))
+                    out.add(new Video(id, txt(rr.optJSONObject("title")), txt(rr.optJSONObject("shortBylineText")), t, txt(rr.optJSONObject("videoCountText")), wv, "p"));
+                return;
+            }
             JSONObject v = j.optJSONObject("videoRenderer");
             if (v == null) v = j.optJSONObject("playlistVideoRenderer");
             if (v == null) v = j.optJSONObject("playlistPanelVideoRenderer");

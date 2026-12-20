@@ -34,6 +34,7 @@ final class FeedList {
     OnPage onPage;
     Runnable onDone;
     boolean skipShorts;
+    boolean loadAllOnFilter;   // true: saat ada kata cari/filter, muat halaman berikutnya terus sampai habis
     private Loader loader;
     private String cacheKey;
     private String token;
@@ -97,6 +98,7 @@ final class FeedList {
             for (Video v : cp.items) if (!(skipShorts && v.type.equals("s"))) items.add(v);
             token = cp.next;
         }
+        loading = true;   // cegah applyFilter memulai muat halaman lanjutan sebelum halaman pertama
         applyFilter();
         fetch(true);
     }
@@ -111,6 +113,8 @@ final class FeedList {
         }
         ad.notifyDataSetChanged();
         warmSoon();
+        // pencarian/filter harus menjangkau SELURUH daftar (mis. semua riwayat akun), bukan hanya halaman yang sudah dimuat
+        if (loadAllOnFilter && (!lq.isEmpty() || !typ.isEmpty()) && token != null && !loading && loader != null) fetch(false);
     }
 
     void reload() { VideoPool.reset(); if (loader != null) load(loader, cacheKey); }
@@ -137,6 +141,7 @@ final class FeedList {
                     if (onPage != null) onPage.got(p, first);
                     sr.setRefreshing(false);
                     if (onDone != null) onDone.run();
+                    if (loading) return;   // applyFilter sudah memulai muat halaman berikutnya
                     if (added == 0 && token != null && emptyChain++ < 5) fetch(false); else emptyChain = 0;   // halaman kosong: lanjut otomatis
                 });
             } catch (Throwable e) {

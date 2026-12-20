@@ -309,7 +309,7 @@ public class MainActivity extends Activity {
     private void loadHome() {
         ambTop = ""; ambBot = "";
         String c = CHIPS[chip];
-        if (chip == 0) home.load(Auth.loggedIn(this) ? homeLoader() : FeedList.search(this, "trending", null), "home2:" + Auth.loggedIn(this));
+        if (chip == 0) home.load(Auth.loggedIn(this) ? homeLoader() : FeedList.search(this, "trending", null), "home3:" + Auth.loggedIn(this));
         else if (c.equals("Mix")) home.load(FeedList.search(this, "mix", "EgIQAw=="));
         else if (c.equals("Live")) home.load(FeedList.search(this, "live", "EgJAAQ=="));
         else home.load(FeedList.search(this, c.toLowerCase(), null));
