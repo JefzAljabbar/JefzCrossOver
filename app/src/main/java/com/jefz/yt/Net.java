@@ -73,17 +73,22 @@ public final class Net {
 
     /** Kartu yang warnanya mengikuti aksen latar saat ini. */
     public static GradientDrawable paneAccent(float dp, float density) {
-        GradientDrawable g = new GradientDrawable();
+        AccPane g = new AccPane(density);
         g.setCornerRadius(dp * density);
-        tintPane(g, density);
         return g;
     }
 
-    public static GradientDrawable pane(float dp, float density) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(JTheme.cur().paneFill);
-        g.setStroke(Math.round(density), JTheme.cur().paneStroke);
-        g.setCornerRadius(dp * density);
-        return g;
+    /** Semua kartu & bubble memakai aksen (seperti J'EQ). */
+    public static GradientDrawable pane(float dp, float density) { return paneAccent(dp, density); }
+
+    /** Pane yang warnanya selalu mengikuti aksen saat ini (dibaca tiap digambar). */
+    static final class AccPane extends GradientDrawable {
+        private final float dn; private int last;
+        AccPane(float density) { dn = density; }
+        @Override public void draw(android.graphics.Canvas c) {
+            int ac = Ambient.accent();
+            if (ac != last) { last = ac; tintPane(this, dn); }
+            super.draw(c);
+        }
     }
 }

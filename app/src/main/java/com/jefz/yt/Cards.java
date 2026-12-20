@@ -111,7 +111,7 @@ public final class Cards {
         bg.setAlpha(0.7f);
         f.addView(bg, new FrameLayout.LayoutParams(-1, -1));
         View shine = new View(a);
-        shine.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0x30FFFFFF, 0x06FFFFFF}));
+        shine.setBackground(Net.paneAccent(18, d));
         f.addView(shine, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout c = new LinearLayout(a);

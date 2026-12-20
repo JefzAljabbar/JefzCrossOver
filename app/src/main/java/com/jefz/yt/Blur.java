@@ -93,7 +93,7 @@ final class Blur {
     static final class Glass extends android.graphics.drawable.Drawable {
         private final View v; private final Src s; private final float r; private final int tint;
         private final Paint bp = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
-        private final Paint tp = new Paint(), sp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint tp = new Paint(), ap = new Paint(), sp = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
         private final RectF rf = new RectF();
         private final Rect src = new Rect();
@@ -121,8 +121,14 @@ final class Blur {
                 if (t < bm.getHeight() && l < bm.getWidth()) { src.set(l, t, rr, bb); c.drawBitmap(bm, src, b, bp); }
             }
             c.drawRect(rf, tp);
+            int ac = Ambient.accent() & 0xFFFFFF;
+            ap.setColor(ac | 0x30000000);
+            c.drawRect(rf, ap);
             c.restore();
+            int oc = sp.getColor();
+            sp.setColor(ac | 0xAA000000);
             c.drawRoundRect(rf, r, r, sp);
+            sp.setColor(oc);
         }
 
         @Override public void setAlpha(int a) { }

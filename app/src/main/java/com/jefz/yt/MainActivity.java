@@ -38,7 +38,8 @@ public class MainActivity extends Activity {
     private float expMx, expMy, expMw;
     private int swipeNb = -1;
     private final Blur.Src subsSrc = new Blur.Src();
-    private final Blur.Src chipSrc = new Blur.Src(), navSrc = new Blur.Src();
+    private final Blur.Src chipSrc = new Blur.Src(), navSrc = new Blur.Src(), searchSrc = new Blur.Src();
+    private ImageView searchBtn;
     private ImageView bgHeader, bgNav, bgMini;
     private View waterBg;   // latar air di belakang semua halaman (dari Net.wrap)
     private boolean blurPending;
@@ -69,6 +70,7 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         Net.init();
         d = getResources().getDisplayMetrics().density;
+        final boolean showSplash = b == null;
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
 
@@ -137,6 +139,7 @@ public class MainActivity extends Activity {
         View wrapped = Net.wrap(this, stack);
         waterBg = ((android.view.ViewGroup) wrapped).getChildAt(0);
         setContentView(wrapped);
+        if (showSplash) Splash.show(this);
         getWindow().getDecorView().setOnApplyWindowInsetsListener((v, ins) -> {
             statusH = ins.getSystemWindowInsetTop(); navInset = ins.getSystemWindowInsetBottom();
             layoutBars();
@@ -178,7 +181,7 @@ public class MainActivity extends Activity {
         ImageView sIcon = new ImageView(this);
         sIcon.setImageResource(R.drawable.ic_search);
         sIcon.setPadding(dp(10), dp(10), dp(10), dp(10));
-        sIcon.setBackground(Net.pane(26, d));
+        searchBtn = sIcon; sIcon.setBackground(new Blur.Glass(sIcon, searchSrc, 26 * d, 0x55000000, 0x66FFFFFF, d));
         sIcon.setOnClickListener(v -> startActivity(new Intent(this, SearchActivity.class)));
         row.addView(sIcon, new LinearLayout.LayoutParams(dp(46), dp(46)));
         header.addView(row, new LinearLayout.LayoutParams(-1, dp(54)));
@@ -830,6 +833,13 @@ public class MainActivity extends Activity {
         List<View> src = sources();
         if (header.getVisibility() == View.VISIBLE && header.getHeight() > 0) {   // area di atas chip: blur memudar, tanpa tepi solid
             bgHeader.setImageBitmap(Blur.bitmap(src, 0, header.getHeight(), w, true));
+            if (searchBtn != null && searchBtn.getHeight() > 0) {
+                int[] sl = new int[2];
+                searchBtn.getLocationInWindow(sl);
+                int st = Math.max(0, sl[1] - dp(4)), sh = searchBtn.getHeight() + dp(8);
+                searchSrc.set(Blur.bitmap(src, st, sh, w, false), st, w, sh);
+                searchBtn.invalidate();
+            }
             if (chipScroll.getVisibility() == View.VISIBLE && chipScroll.getHeight() > 0) {   // tiap chip = bubble blur
                 int[] loc = new int[2];
                 chipScroll.getLocationInWindow(loc);

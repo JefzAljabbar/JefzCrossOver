@@ -39,25 +39,32 @@ public class ShortsActivity extends Activity {
     private TextView msg, qChip;
     private float d, dx0, dy0, off;
     private int mode;
+    private LiveAmbient live;
+    private Web.FrameCb frameCb;
+    private boolean liked;
+    private ImageView likeBtn;
     private boolean paused, animating, started, fetching, consumed, active;
     private VelocityTracker vt;
     private final Pg[] pg = new Pg[3];   // 0 sebelum, 1 sekarang, 2 berikutnya
 
     private final class Pg {
         final FrameLayout root, host;
-        final ImageView thumb;
+        final ImageView thumb, bgBlur;
         final TextView cap;
         int idx = -999;
         ShortsPool.Slot slot;
 
         Pg() {
             root = new FrameLayout(ShortsActivity.this);
-            root.setBackgroundColor(0xFF000000);
+            root.setBackgroundColor(0);
+            bgBlur = new ImageView(ShortsActivity.this);
+            bgBlur.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            bgBlur.setColorFilter(0x66000000, android.graphics.PorterDuff.Mode.SRC_OVER);
+            root.addView(bgBlur, new FrameLayout.LayoutParams(-1, -1));
             host = new FrameLayout(ShortsActivity.this);
             root.addView(host, new FrameLayout.LayoutParams(-1, -1));
             thumb = new ImageView(ShortsActivity.this);
             thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            thumb.setBackgroundColor(0xFF000000);
             root.addView(thumb, new FrameLayout.LayoutParams(-1, -1));
             cap = new TextView(ShortsActivity.this);
             cap.setTextColor(0xFFFFFFFF); cap.setTextSize(15); cap.setMaxLines(2);
@@ -74,6 +81,10 @@ public class ShortsActivity extends Activity {
         if (PlayerHolder.player != null && PlayerHolder.active()) PlayerHolder.player.pause();   // video biasa berhenti, Shorts yang main
         box = new FrameLayout(this);
         box.setBackgroundColor(0xFF000000);
+        live = new LiveAmbient(this);
+        live.setAlpha(0.9f);
+        box.addView(live, new FrameLayout.LayoutParams(-1, -1));
+        frameCb = px -> live.setFrame(px);
         holder = new FrameLayout(this);   // WebView siaga yang belum tampil
         box.addView(holder, new FrameLayout.LayoutParams(-1, -1));
         for (int i = 0; i < 3; i++) { pg[i] = new Pg(); box.addView(pg[i].root, new FrameLayout.LayoutParams(-1, -1)); }
@@ -92,6 +103,7 @@ public class ShortsActivity extends Activity {
         FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(Math.round(52 * d), Math.round(52 * d), Gravity.TOP | Gravity.START);
         bl.topMargin = sbH;
         box.addView(back, bl);
+        buildActions();
         qChip = new TextView(this);
         qChip.setTextColor(0xFFFFFFFF); qChip.setTextSize(12);
         qChip.setPadding(Math.round(12 * d), Math.round(6 * d), Math.round(12 * d), Math.round(6 * d));
@@ -110,6 +122,59 @@ public class ShortsActivity extends Activity {
         if (r0 != null) r0.run();
         if (!list.isEmpty()) start();
         else { msg.setText("Loading…"); ShortsPool.fill(this, 6, this::start); }
+    }
+
+    @Override protected void onResume() { super.onResume(); Web.frameCb = frameCb; }
+    @Override protected void onPause() { super.onPause(); if (Web.frameCb == frameCb) Web.frameCb = null; }
+
+    private Video curVideo() { return cur >= 0 && cur < list.size() ? list.get(cur) : null; }
+
+    /** Bubble aksi di kanan bawah (seperti contoh): suka, komentar, bagikan; kaca bening beraksen. */
+    private ImageView actBtn(int res, android.view.View.OnClickListener l) {
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(res);
+        int p = Math.round(13 * d);
+        iv.setPadding(p, p, p, p);
+        iv.setColorFilter(0xFFFFFFFF, android.graphics.PorterDuff.Mode.SRC_IN);
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        g.setColor(0x59000000);
+        g.setStroke(Math.max(1, Math.round(d)), (Ambient.accent() & 0xFFFFFF) | 0xAA000000);
+        iv.setBackground(g);
+        iv.setElevation(4 * d);
+        iv.setOnClickListener(l);
+        return iv;
+    }
+
+    private void buildActions() {
+        android.widget.LinearLayout col = new android.widget.LinearLayout(this);
+        col.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int sz = Math.round(52 * d), gap = Math.round(14 * d);
+        likeBtn = actBtn(R.drawable.ic_like, v -> {
+            liked = !liked;
+            likeBtn.setColorFilter(liked ? Ambient.accent() : 0xFFFFFFFF, android.graphics.PorterDuff.Mode.SRC_IN);
+        });
+        ImageView cm = actBtn(R.drawable.ic_comment, v -> {
+            Video v0 = curVideo();
+            if (v0 == null) return;
+            Intent i = new Intent(this, PlayerActivity.class).setData(android.net.Uri.parse(v0.url()));
+            startActivity(i);
+        });
+        ImageView sh = actBtn(R.drawable.ic_share, v -> {
+            Video v0 = curVideo();
+            if (v0 == null) return;
+            Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, "https://www.youtube.com/shorts/" + v0.id);
+            startActivity(Intent.createChooser(i, null));
+        });
+        for (ImageView b : new ImageView[]{likeBtn, cm, sh}) {
+            android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(sz, sz);
+            lp.topMargin = gap;
+            col.addView(b, lp);
+        }
+        FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+        cl.rightMargin = Math.round(12 * d); cl.bottomMargin = Math.round(90 * d);
+        box.addView(col, cl);
     }
 
     private void start() {
@@ -153,6 +218,8 @@ public class ShortsActivity extends Activity {
         p.thumb.setImageDrawable(null);
         p.thumb.setAlpha(1f); p.thumb.setVisibility(View.VISIBLE);
         try { Glide.with(this).load(v.thumb).into(p.thumb); } catch (Throwable ignored) { }
+        p.bgBlur.setImageDrawable(null);
+        if (!v.thumb.isEmpty()) Cards.blur(this, v.thumb, p.bgBlur);
         final ShortsPool.Slot s = ShortsPool.slot(this, v);
         p.slot = s;
         attach(s, p.host);

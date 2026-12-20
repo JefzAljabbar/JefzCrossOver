@@ -29,8 +29,11 @@ public class EqPanel extends ScrollView {
     private final List<TextView> accTx = new ArrayList<>();
     private final List<View> tgls = new ArrayList<>();
 
+    private ImageView titleIc;
+
     private void applyAccent() {
         int ac = Ambient.accent();
+        if (titleIc != null) titleIc.setColorFilter(ac, android.graphics.PorterDuff.Mode.SRC_IN);
         for (GradientDrawable g : accDr) g.setColor(ac);
         for (GradientDrawable g : panes) Net.tintPane(g, d);
         for (TextView t : accTx) t.setTextColor(ac);
@@ -88,10 +91,19 @@ public class EqPanel extends ScrollView {
         col.setOrientation(LinearLayout.VERTICAL);
         addView(col);
 
+        LinearLayout titleRow = new LinearLayout(c);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        titleIc = new ImageView(c);
+        titleIc.setImageResource(R.drawable.ic_eq);
+        titleIc.setColorFilter(Ambient.accent(), android.graphics.PorterDuff.Mode.SRC_IN);
+        titleRow.addView(titleIc, new LinearLayout.LayoutParams(dp(26), dp(26)));
         TextView t = new TextView(c);
         t.setText("J'EQ"); t.setTextColor(JTheme.text()); t.setTextSize(22);
-        t.setPadding(dp(4), 0, 0, 0);
-        col.addView(t);
+        t.setTypeface(null, android.graphics.Typeface.BOLD);
+        t.setPadding(dp(8), 0, 0, 0);
+        titleRow.addView(t);
+        titleRow.setPadding(dp(4), 0, 0, 0);
+        col.addView(titleRow);
 
         final AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
         final int max = Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
