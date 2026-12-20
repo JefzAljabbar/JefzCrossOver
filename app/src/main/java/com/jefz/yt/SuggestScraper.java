@@ -97,9 +97,10 @@ final class SuggestScraper {
                     }
                 }
             } catch (Throwable ignored) { }
-            int s2 = (!rows.isEmpty() && key.equals(last)) ? same + 1 : 0;
+            final String fkey = key;
+            final int s2 = (!rows.isEmpty() && fkey.equals(last)) ? same + 1 : 0;
             if (s2 >= 1 || (tries >= 16 && !rows.isEmpty())) { cb.done(rows); return; }
-            h.postDelayed(() -> poll(g, q, cb, tries + 1, key, s2), 250);
+            h.postDelayed(() -> poll(g, q, cb, tries + 1, fkey, s2), 250);
         });
     }
 }
