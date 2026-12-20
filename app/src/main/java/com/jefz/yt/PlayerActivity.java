@@ -41,6 +41,8 @@ public class PlayerActivity extends Activity {
     private View commentsPane;
     private TextView title, stats, desc, descToggle, chName, chSubs, subBtn, cPreview, cCount, hud;
     private ImageView ambient, ambStrip, chAvatar, likeBtn, dislikeBtn;
+    private LiveAmbient live, liveStrip;   // latar dari isi video (live)
+    private Web.FrameCb frameCb;
     private Info info;
     private final List<Video> related = new ArrayList<>();
     private final List<String[]> comments = new ArrayList<>();
@@ -125,6 +127,12 @@ public class PlayerActivity extends Activity {
         super.onCreate(b);
         Net.init();
         d = getResources().getDisplayMetrics().density;
+        frameCb = px -> {
+            if (live == null) return;
+            live.setFrame(px); liveStrip.setFrame(px);
+            schedulePage();
+            h.postDelayed(this::schedulePage, 130);   // blur bubble mengikuti perpindahan warna antar frame
+        };
         player = PlayerHolder.get(this);
         player.addListener(ended);
         PlayerHolder.handler = dir -> runOnUiThread(() -> { if (dir > 0) nextVideo(); else prevVideo(); });
@@ -140,6 +148,14 @@ public class PlayerActivity extends Activity {
         ambStrip = new ImageView(this);   // area status bar di atas video: pita tengah gambar ambient (bukan tepi atas yang gelap)
         ambStrip.setAlpha(0.85f);
         stack.addView(ambStrip, new FrameLayout.LayoutParams(-1, 0, Gravity.TOP));
+        live = new LiveAmbient(this);
+        live.setAlpha(0.85f);
+        stack.addView(live, new FrameLayout.LayoutParams(-1, -1));
+        liveStrip = new LiveAmbient(this);
+        liveStrip.band(0.35f, 0.65f);   // pita tengah frame = warna sama dengan latar di bawah video
+        liveStrip.setAlpha(0.85f);
+        stack.addView(liveStrip, new FrameLayout.LayoutParams(-1, 0, Gravity.TOP));
+        live.onFaded = () -> { ambient.setVisibility(View.INVISIBLE); ambStrip.setVisibility(View.INVISIBLE); };   // thumbnail hanya cadangan sampai frame live tiba
 
         col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -406,7 +422,11 @@ public class PlayerActivity extends Activity {
         getWindow().getDecorView().setOnApplyWindowInsetsListener((v, ins) -> {
             col.setPadding(ins.getSystemWindowInsetLeft(), ins.getSystemWindowInsetTop(), ins.getSystemWindowInsetRight(), ins.getSystemWindowInsetBottom());
             FrameLayout.LayoutParams sp = (FrameLayout.LayoutParams) ambStrip.getLayoutParams();
-            if (sp.height != ins.getSystemWindowInsetTop()) { sp.height = ins.getSystemWindowInsetTop(); ambStrip.setLayoutParams(sp); }
+            if (sp.height != ins.getSystemWindowInsetTop()) {
+                sp.height = ins.getSystemWindowInsetTop(); ambStrip.setLayoutParams(sp);
+                FrameLayout.LayoutParams lp2 = (FrameLayout.LayoutParams) liveStrip.getLayoutParams();
+                lp2.height = ins.getSystemWindowInsetTop(); liveStrip.setLayoutParams(lp2);
+            }
             return ins;
         });
         getWindow().getDecorView().requestApplyInsets();
@@ -598,7 +618,7 @@ public class PlayerActivity extends Activity {
         lv.setAlpha(fade); commentsPane.setAlpha(fade); queuePane.setAlpha(fade);
         ctl.setAlpha(Math.max(0f, 1f - p * 4f));
         float bg = Math.max(0f, 1f - p * 1.15f);
-        water.setAlpha(bg); ambient.setAlpha(0.85f * bg); ambStrip.setAlpha(0.85f * bg);
+        water.setAlpha(bg); ambient.setAlpha(0.85f * bg); ambStrip.setAlpha(0.85f * bg); live.setAlpha(0.85f * bg); liveStrip.setAlpha(0.85f * bg);
     }
 
     private void animateP(float from, float to, long dur, final Runnable end) {
@@ -627,7 +647,7 @@ public class PlayerActivity extends Activity {
         int w = stack.getWidth(), hgt = stack.getHeight();
         if (w == 0 || hgt == 0 || stack.getScaleX() != 1f) return;
         List<View> src = new ArrayList<>();
-        src.add(water); src.add(ambient);
+        src.add(water); src.add(ambient); src.add(live);
         if (lvBox.getVisibility() == View.VISIBLE) src.add(lv);
         if (queuePane.getVisibility() == View.VISIBLE) src.add(qList);
         if (commentsPane.getVisibility() == View.VISIBLE) src.add(cv);
@@ -1010,13 +1030,20 @@ public class PlayerActivity extends Activity {
         updatePanes();
     }
 
+    @Override protected void onPause() {
+        if (Web.frameCb == frameCb) Web.frameCb = null;   // berhenti mengambil frame saat halaman pemutar tidak tampil
+        super.onPause();
+    }
+
     @Override protected void onResume() {
         super.onResume();
+        Web.frameCb = frameCb;
         if (!deferAttach) Web.attach(pv);   // pasang ulang WebView pemutar (pulang dari mini player / layar lain)
     }
 
     @Override protected void onDestroy() {
         PlayerHolder.handler = null;
+        if (Web.frameCb == frameCb) Web.frameCb = null;
         h.removeCallbacks(pageTick);
         player.removeListener(ended);
         if (pv.getChildCount() > 0) pv.removeAllViews();   // WebView tetap hidup (diparkir MainActivity) untuk latar/mini player

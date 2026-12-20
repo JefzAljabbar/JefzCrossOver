@@ -175,6 +175,15 @@ public final class Web {
 
     // ================= pemutar =================
     /** Skrip halaman: hanya &lt;video&gt; yang terlihat, memenuhi WebView; status dilaporkan ke native tiap 400 ms. */
+    /** Ambil frame video ke kanvas 16x9 tiap 250 ms (hanya bila native memintanya) dan kirim sebagai angka RGB. */
+    private static final String FRJS =
+            "setInterval(function(){try{if(!(window.JP&&JP.fm&&JP.fm()))return;var v=V();if(!v||v.readyState<2||!v.videoWidth)return;" +
+            "var c=jz.fc||(jz.fc=document.createElement('canvas'));c.width=16;c.height=9;" +
+            "var x=c.getContext('2d',{willReadFrequently:true});x.drawImage(v,0,0,16,9);" +
+            "var d=x.getImageData(0,0,16,9).data,o=new Array(144);" +
+            "for(var i=0,j=0;i<d.length;i+=4,j++)o[j]=(d[i]<<16)|(d[i+1]<<8)|d[i+2];" +
+            "JP.fr(o.join(','))}catch(e){}},250);";
+
     private static final String PJS =
             "(function(){if(window.jz)return;if(/[?&]jzh=1/.test(location.search))window.__JZ_HOLD=1;var jz=window.jz={vid:'',wq:0,qt:0,want:!window.__JZ_HOLD,hold:window.__JZ_HOLD?1:0};" +
             "var HP=HTMLMediaElement.prototype,op=HP.pause;jz.rp=function(v){op.call(v)};" +
@@ -244,7 +253,7 @@ public final class Web {
             "var bf=v.buffered.length?v.buffered.end(v.buffered.length-1):0;" +
             "var e2=v.ended&&!ad&&Date.now()-(jz.adT||0)>2500;" +
             "window.JP&&JP.st(JSON.stringify({p:!v.paused,c:ad?(jz.lc||0):v.currentTime,d:(ad||!isFinite(v.duration))?0:v.duration,b:bf,e:e2,r:v.playbackRate," +
-            "t:document.title,i:(location.href.match(/[?&]v=([\\w-]{11})/)||[])[1]||'',rs:v.readyState,w:v.videoWidth,h:v.videoHeight,s:(v.readyState<3&&!v.paused)||ad,q:qs()}))}," + "400)})();";
+            "t:document.title,i:(location.href.match(/[?&]v=([\\w-]{11})/)||[])[1]||'',rs:v.readyState,w:v.videoWidth,h:v.videoHeight,s:(v.readyState<3&&!v.paused)||ad,q:qs()}))}," + "400);" + FRJS + "})();";
 
     private static HostView pl;
     private static String eqJs;
@@ -277,9 +286,25 @@ public final class Web {
     }
 
     /** Jembatan status dari halaman. Pemutar aktif (adopted) meneruskan ke WebPlayer; WebView siaga hanya mencatat sudah siap. */
+    /** Penerima frame video kecil (16x9) untuk latar ambient live di halaman pemutar. */
+    interface FrameCb { void on(int[] px); }
+    static volatile FrameCb frameCb;
+
     static final class StBridge {
         final String id; volatile boolean adopted, ready;
         StBridge(String id, boolean adopted) { this.id = id; this.adopted = adopted; }
+        /** Halaman bertanya: perlu kirim frame? (hanya untuk pemutar aktif saat halaman pemutar tampil) */
+        @JavascriptInterface public boolean fm() { return adopted && frameCb != null; }
+        @JavascriptInterface public void fr(String s) {
+            final FrameCb cb = frameCb;
+            if (!adopted || cb == null) return;
+            try {
+                String[] t = s.split(",");
+                final int[] px = new int[t.length];
+                for (int i = 0; i < t.length; i++) px[i] = Integer.parseInt(t[i]);
+                ui.post(() -> { FrameCb c2 = frameCb; if (c2 != null) c2.on(px); });
+            } catch (Throwable ignored) { }
+        }
         @JavascriptInterface public void st(String json) {
             if (adopted) { final String j = json; ui.post(() -> WebPlayer.get(app).onState(j)); return; }
             try { JSONObject j = new JSONObject(json); if (!ready && j.optInt("rs") >= 3 && j.optDouble("d", 0) > 0) ready = true; } catch (Throwable ignored) { }

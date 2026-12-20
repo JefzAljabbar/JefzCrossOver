@@ -67,17 +67,9 @@ public class EqPanel extends ScrollView {
             a.addUpdateListener(x -> { t = (float) x.getAnimatedValue(); invalidate(); });
             a.start();
         }
-        @Override protected void onMeasure(int w, int h) { setMeasuredDimension(Math.round(51 * d), Math.round(31 * d)); }
+        @Override protected void onMeasure(int w, int h) { setMeasuredDimension(Math.round(64 * d), Math.round(32 * d)); }
         @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), h = getHeight(), r = h / 2f, pad = 2 * d;
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(mix(0x47FFFFFF, Ambient.accent(), t));   // mati: putih transparan, hidup: aksen latar
-            c.drawRoundRect(new RectF(0, 0, w, h), r, r, p);
-            float tr = r - pad, cx = r + (w - 2 * r) * t;
-            p.setColor(0x33000000);                              // bayangan halus
-            c.drawCircle(cx, h / 2f + 1.2f * d, tr, p);
-            p.setColor(0xFFFFFFFF);
-            c.drawCircle(cx, h / 2f, tr, p);
+            Gloss.draw(c, getWidth(), getHeight(), t, Ambient.accent(), d);
         }
         private static int mix(int a, int b, float f) {
             int ar = (a >> 24) & 255, rr = (a >> 16) & 255, gg = (a >> 8) & 255, bb = a & 255;
@@ -156,31 +148,10 @@ public class EqPanel extends ScrollView {
         return p;
     }
 
-    /** Slider gaya iOS terbaru: trek kapsul tebal, isi = aksen latar, thumb kapsul putih dengan bayangan halus. */
+    /** Slider glossy sesuai contoh: kapsul gradasi aksen, bagian belum terisi redup, knob bulat putih-kebiruan. */
     private SeekBar bar() {
-        SeekBar sb = new SeekBar(cx);
-        GradientDrawable tr = new GradientDrawable();
-        tr.setColor(0x33FFFFFF); tr.setCornerRadius(dp(5));
-        tr.setSize(-1, dp(10));
-        GradientDrawable fg = new GradientDrawable();
-        fg.setColor(Ambient.accent()); fg.setCornerRadius(dp(5));
-        fg.setSize(-1, dp(10));
-        accDr.add(fg);
-        LayerDrawable ld = new LayerDrawable(new android.graphics.drawable.Drawable[]{tr, new ClipDrawable(fg, Gravity.START, ClipDrawable.HORIZONTAL)});
-        ld.setId(0, android.R.id.background); ld.setId(1, android.R.id.progress);
-        sb.setProgressDrawable(ld);
-        GradientDrawable sh = new GradientDrawable();   // bayangan
-        sh.setColor(0x33000000); sh.setCornerRadius(dp(12)); sh.setSize(dp(36), dp(24));
-        GradientDrawable kn = new GradientDrawable();   // knob putih
-        kn.setColor(0xFFFFFFFF); kn.setCornerRadius(dp(12)); kn.setSize(dp(36), dp(24));
-        LayerDrawable th = new LayerDrawable(new android.graphics.drawable.Drawable[]{sh, kn});
-        th.setLayerInset(0, 0, dp(2), 0, 0);
-        th.setLayerInset(1, 0, 0, 0, dp(2));
-        sb.setThumb(th);
-        sb.setSplitTrack(false);
-        sb.setThumbOffset(0);
-        sb.setPadding(dp(18), dp(10), dp(18), dp(10));
-        sb.setBackground(null);
+        GlossBar sb = new GlossBar(cx);
+        tgls.add(sb);
         return sb;
     }
 
