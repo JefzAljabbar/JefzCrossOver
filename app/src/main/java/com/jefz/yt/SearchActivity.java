@@ -138,7 +138,7 @@ public class SearchActivity extends Activity {
 
     private volatile List<String> histCache = new ArrayList<>();   // riwayat akun terakhir yang berhasil dimuat (kotak kosong)
     private volatile boolean destroyed, deepRunning;
-    private static final String DEEP_KEY = "acct_search_hist2";
+    private static final String DEEP_KEY = "acct_search_hist3";
 
     private android.content.SharedPreferences store() { return getSharedPreferences("store", MODE_PRIVATE); }
 
@@ -250,10 +250,17 @@ public class SearchActivity extends Activity {
     }
 
     /** Riwayat akun (kotak kosong): saran server untuk query kosong = pencarian terakhir akun. Beberapa jalur, semua memakai sesi akun. */
+    private volatile boolean histAuth;   // true: daftar dari client ANDROID = riwayat lengkap & berurutan (tak perlu penelusuran awalan)
+
     private LinkedHashSet<String> histChain(StringBuilder err) {
         LinkedHashSet<String> got = new LinkedHashSet<>();
-        try { for (String[] x : Auth.suggest(this, "")) if (x[1].equals("1")) got.add(x[0]); }
-        catch (Throwable e) { err.append("InnerTube: ").append(e.getMessage()); }
+        histAuth = false;
+        try { got.addAll(Auth.suggestAndroid(this, "")); if (!got.isEmpty()) { histAuth = true; return got; } }
+        catch (Throwable e) { err.append("Android: ").append(e.getMessage()); }
+        try { for (String[] x : Auth.suggestFlagged(this, "")) if (x[1].equals("1")) got.add(x[0]); }
+        catch (Throwable e) { err.append(" | flagged: ").append(e.getMessage()); }
+        if (got.isEmpty()) try { for (String[] x : Auth.suggest(this, "")) if (x[1].equals("1")) got.add(x[0]); }
+        catch (Throwable e) { err.append(" | InnerTube: ").append(e.getMessage()); }
         if (got.isEmpty()) try { got.addAll(Auth.accountSuggest(this, "")); }
         catch (Throwable e) { err.append(" | WebView: ").append(e.getMessage()); }
         if (got.isEmpty()) try { got.addAll(Auth.accountSuggestOk(this, "")); }
@@ -272,8 +279,11 @@ public class SearchActivity extends Activity {
             }
             if (s.isEmpty() || histCache.isEmpty()) {
                 LinkedHashSet<String> hc = histChain(err);
-                if (!hc.isEmpty()) mergeHist(hc);   // gabung, jangan timpa: daftar lengkap hasil penelusuran tetap ada
-                if (s.isEmpty() && !hc.isEmpty()) deepLoad(new ArrayList<>(hc));
+                if (!hc.isEmpty() && histAuth) { histCache = new ArrayList<>(hc); saveHist(); }   // riwayat asli akun: ganti seluruhnya
+                else if (!hc.isEmpty()) {
+                    mergeHist(hc);   // gabung, jangan timpa: daftar lengkap hasil penelusuran tetap ada
+                    if (s.isEmpty()) deepLoad(new ArrayList<>(hc));
+                }
             }
             if (s.isEmpty()) got.addAll(histCache);
             runOnUiThread(() -> {

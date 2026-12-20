@@ -917,7 +917,7 @@ public class MainActivity extends Activity {
         c.setOrientation(LinearLayout.VERTICAL);
         FrameLayout tf = new FrameLayout(this);
         boolean isP = v.isMix();
-        if (isP) Cards.layers(this, tf, d, 4, v.thumb);
+        if (isP) Cards.layers(this, tf, d, 6, v.thumb);
         ImageView iv = new ImageView(this);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         tf.addView(iv, new FrameLayout.LayoutParams(-1, -1));
@@ -925,7 +925,7 @@ public class MainActivity extends Activity {
                 .transform(new com.bumptech.glide.load.resource.bitmap.RoundedCorners(dp(10))).into(iv);
         String bt = isP ? "Mix/List" : v.dur;
         if (!bt.isEmpty()) Cards.badge(this, tf, bt, d);
-        c.addView(tf, new LinearLayout.LayoutParams(dp(176), dp(99) + (isP ? dp(8) : 0)));
+        c.addView(tf, new LinearLayout.LayoutParams(dp(176), dp(99) + (isP ? dp(16) : 0)));
         TextView t = new TextView(this);
         t.setText(v.title); t.setTextColor(JTheme.text()); t.setTextSize(14); t.setMaxLines(2);
         t.setPadding(0, dp(6), 0, 0);

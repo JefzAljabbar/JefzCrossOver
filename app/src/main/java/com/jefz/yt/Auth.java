@@ -416,6 +416,20 @@ public final class Auth {
         return out;
     }
 
+    /** Seperti aplikasi YouTube asli (client ANDROID): kotak kosong = seluruh riwayat pencarian akun, urut terbaru. Semua baris = riwayat. */
+    public static List<String> suggestAndroid(Context c, String q) throws Exception {
+        if (loggedIn(c)) syncCookies(c);
+        JSONObject cl = new JSONObject().put("clientName", "ANDROID").put("clientVersion", "20.10.38").put("androidSdkVersion", 34)
+                .put("osName", "Android").put("osVersion", "14").put("platform", "MOBILE").put("hl", "id").put("gl", "ID");
+        JSONObject body = new JSONObject().put("context", new JSONObject().put("client", cl)).put("input", q);
+        String s = Web.post("search/get_search_suggestions", body.toString());
+        List<String[]> rows = new ArrayList<>();
+        collectSugg(new JSONObject(s), rows, new HashSet<>());
+        List<String> out = new ArrayList<>();
+        for (String[] r : rows) out.add(r[0]);
+        return out;
+    }
+
     private static void collectSugg(Object o, List<String[]> out, Set<String> seen) {
         if (o instanceof JSONObject) {
             JSONObject j = (JSONObject) o;
@@ -424,7 +438,8 @@ public final class Auth {
                 String t = txt(r.optJSONObject("suggestion")).trim();
                 if (!t.isEmpty() && seen.add(t.toLowerCase())) {
                     String rs = r.toString();
-                    out.add(new String[]{t, (rs.contains("feedbackToken") || rs.contains("\"HISTORY\"") || rs.contains("historySuggestion")) ? "1" : "0"});
+                    // "1" = penanda riwayat yang tegas; "2" = hanya feedbackToken (bisa juga saran/rekomendasi, jadi tidak dipercaya)
+                    out.add(new String[]{t, (rs.contains("\"HISTORY\"") || rs.contains("historySuggestion")) ? "1" : rs.contains("feedbackToken") ? "2" : "0"});
                 }
                 return;
             }

@@ -73,30 +73,29 @@ public final class Cards {
      */
     static void layers(Activity a, FrameLayout tf, float d, int stepDp, String thumb) {
         int step = Math.round(stepDp * d);
-        int n = Math.max(2, Math.round(stepDp * 0.6f * d));   // bingkai kartu depan di sekeliling thumbnail
+        int n = Math.max(3, Math.round(stepDp * 0.55f * d));   // bingkai kartu depan di sekeliling thumbnail
         tf.setPadding(n, step * 2 + n, n, n);
         tf.setClipToPadding(false); tf.setClipChildren(false);
-        float[] inset = {2.6f, 1.3f};
-        float[] alpha = {0.5f, 0.8f};
+        float[] inset = {2.4f, 1.2f};     // kartu belakang makin sempit
+        float[] alpha = {0.6f, 0.85f};
         float rad = 12 * d;
-        for (int i = 0; i < 2; i++) {   // kartu belakang
+        for (int i = 0; i < 2; i++) {   // kartu belakang: terang & jelas terlihat
             ImageView v = new ImageView(a);
             v.setScaleType(ImageView.ScaleType.CENTER_CROP);
             v.setAlpha(alpha[i]);
-            v.setColorFilter(0x66000000, PorterDuff.Mode.SRC_OVER);
             GradientDrawable g = new GradientDrawable();
-            g.setColor(0xFF2A2A2A); g.setStroke(Math.max(1, Math.round(d)), 0xAAFFFFFF); g.setCornerRadius(rad);
+            g.setColor(0xFF6A6A6A); g.setStroke(Math.max(2, Math.round(1.5f * d)), 0xFFFFFFFF); g.setCornerRadius(rad);
             v.setBackground(g);
             if (thumb != null && !thumb.isEmpty())
                 Glide.with(a).load(thumb).transform(new RoundedCorners(Math.round(rad))).into(v);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -1);
             int m = Math.round(inset[i] * step) - n;
-            lp.setMargins(m, (i - 2) * step, m, -n);   // relatif terhadap kotak berpadding
+            lp.setMargins(m, (i - 2) * step, m, -n);
             tf.addView(v, lp);
         }
         View front = new View(a);   // kartu depan (bingkai thumbnail)
         GradientDrawable fg = new GradientDrawable();
-        fg.setColor(0xDD3A3A3A); fg.setStroke(Math.max(1, Math.round(d)), 0xCCFFFFFF); fg.setCornerRadius(rad);
+        fg.setColor(0xFF4A4A4A); fg.setStroke(Math.max(2, Math.round(1.5f * d)), 0xFFFFFFFF); fg.setCornerRadius(rad);
         front.setBackground(fg);
         FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(-1, -1);
         fp.setMargins(-n, 0, -n, -n);
@@ -139,7 +138,7 @@ public final class Cards {
         c.setPadding(p, p, p, p);
         FrameLayout tf = new FrameLayout(a);
         boolean isP = it.isMix();
-        if (isP) layers(a, tf, d, 6, it.thumb);
+        if (isP) layers(a, tf, d, 10, it.thumb);
         ImageView iv = new ImageView(a);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         tf.addView(iv, new FrameLayout.LayoutParams(-1, -1));
@@ -169,7 +168,7 @@ public final class Cards {
             tf.addView(b, bp);
         }
         int w = a.getResources().getDisplayMetrics().widthPixels - Math.round(56 * d);
-        c.addView(tf, new LinearLayout.LayoutParams(-1, w * 9 / 16 + (isP ? Math.round(12 * d) : 0)));
+        c.addView(tf, new LinearLayout.LayoutParams(-1, w * 9 / 16 + (isP ? Math.round(24 * d) : 0)));
         TextView t = new TextView(a);
         t.setText(it.title); t.setTextColor(JTheme.text()); t.setTextSize(15);
         Fonts.bold(t);
@@ -208,7 +207,7 @@ public final class Cards {
         }
         FrameLayout tf = new FrameLayout(a);
         boolean isP = it.isMix();
-        if (isP) layers(a, tf, d, 4, it.thumb);
+        if (isP) layers(a, tf, d, 6, it.thumb);
         ImageView iv = new ImageView(a);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         tf.addView(iv, new FrameLayout.LayoutParams(-1, -1));
@@ -226,7 +225,7 @@ public final class Cards {
             bp.setMargins(0, 0, p / 2, p / 2);
             tf.addView(b, bp);
         }
-        r.addView(tf, new LinearLayout.LayoutParams(Math.round(160 * d), Math.round(90 * d) + (isP ? Math.round(8 * d) : 0)));
+        r.addView(tf, new LinearLayout.LayoutParams(Math.round(160 * d), Math.round(90 * d) + (isP ? Math.round(16 * d) : 0)));
         LinearLayout tx = new LinearLayout(a);
         tx.setOrientation(LinearLayout.VERTICAL);
         tx.setPadding(p + 2, 0, 0, 0);
