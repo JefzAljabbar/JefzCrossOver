@@ -215,6 +215,29 @@ public class SearchActivity extends Activity {
         histCache = new ArrayList<>(m);
     }
 
+    private void showSuggest() {
+        sl.setVisibility(View.VISIBLE); fl.sr.setVisibility(View.GONE);
+        final String s = q.getText().toString().trim();
+        final String low = s.toLowerCase();
+        final boolean in = Auth.loggedIn(this);
+        note.setVisibility(View.GONE);
+        if (pending != null) h.removeCallbacks(pending);
+        if (!in) {   // tamu: hanya riwayat lokal
+            final List<String> local = new ArrayList<>();
+            for (String x : Store.searches(this)) if (s.isEmpty() || x.toLowerCase().contains(low)) local.add(x);
+            acctHist = new HashSet<>();
+            applySuggest(new ArrayList<String>(), local, new ArrayList<String>(), s.isEmpty());
+            return;
+        }
+        // akun: tampilkan dulu riwayat akun yang sudah dimuat (instan), lalu perbarui dari YouTube
+        List<String> cached = new ArrayList<>();
+        for (String x : histCache) if (s.isEmpty() || x.toLowerCase().contains(low)) cached.add(x);
+        acctHist = new HashSet<>(cached);
+        applySuggest(cached, new ArrayList<String>(), new ArrayList<String>(), s.isEmpty());
+        pending = () -> loadAccount(s, 0);
+        h.postDelayed(pending, s.isEmpty() ? 0 : 150);
+    }
+
     /** Riwayat akun (kotak kosong): saran server untuk query kosong = pencarian terakhir akun. Beberapa jalur, semua memakai sesi akun. */
     private LinkedHashSet<String> histChain(StringBuilder err) {
         LinkedHashSet<String> got = new LinkedHashSet<>();
