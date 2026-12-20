@@ -5,6 +5,8 @@ import android.view.View;
 import android.widget.ImageView;
 
 import java.util.List;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 
 /** Blur "kaca": isi di belakang bar digambar ke bitmap kecil lalu dikaburkan. */
 final class Blur {
@@ -128,5 +130,20 @@ final class Blur {
         @Override public void setAlpha(int a) { }
         @Override public void setColorFilter(ColorFilter cf) { }
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
+    /** Latar LIVE tanpa snapshot (dipakai halaman player): fill gelap transparan + garis tepi. */
+    static Drawable glass(float radiusPx, int fill, int stroke, float strokePx) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(fill);
+        g.setStroke(Math.max(1, Math.round(strokePx)), stroke);
+        g.setCornerRadius(radiusPx);
+        return g;
+    }
+
+    /** Bar yang gelap di atas, memudar ke transparan di bawah. */
+    static Drawable fadeDown(int topColor) {
+        int mid = (topColor & 0x00FFFFFF) | (((topColor >>> 24) * 55 / 100) << 24);
+        return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{topColor, mid, topColor & 0x00FFFFFF});
     }
 }

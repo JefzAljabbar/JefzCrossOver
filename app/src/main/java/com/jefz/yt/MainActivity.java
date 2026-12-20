@@ -162,7 +162,7 @@ public class MainActivity extends Activity {
         header.setBackground(null);
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(14), 0, dp(12), 0);
+        row.setPadding(dp(12), 0, dp(12), 0);
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.ic_logo);
         logo.setColorFilter(new android.graphics.ColorMatrixColorFilter(new android.graphics.ColorMatrix()));   // warna asli (tidak diwarnai tema terang)
@@ -183,7 +183,7 @@ public class MainActivity extends Activity {
         chipScroll = new HorizontalScrollView(this);
         chipScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout cr = new LinearLayout(this);
-        cr.setPadding(dp(10), dp(2), dp(10), dp(8));
+        cr.setPadding(dp(12), dp(2), dp(12), dp(8));
         for (int i = 0; i < CHIPS.length; i++) {
             final int idx = i;
             TextView t = new TextView(this);
@@ -459,7 +459,7 @@ public class MainActivity extends Activity {
         if (hh == 0) return;
         int navH = dp(58) + navInset;
         float miniTop = hh - (navH + dp(6)) - dp(66) + (navShown ? 0 : dp(58));
-        PlayerHolder.miniX = dp(8) + dp(6); PlayerHolder.miniY = miniTop + dp(6); PlayerHolder.miniW = dp(96);
+        PlayerHolder.miniX = dp(12) + dp(6); PlayerHolder.miniY = miniTop + dp(6); PlayerHolder.miniW = dp(96);
         if (hh > stack.getWidth()) PlayerHolder.miniNavInset = navInset;   // hanya nilai potret yang dipercaya
         PlayerHolder.miniNavShown = navShown;
     }
@@ -506,7 +506,7 @@ public class MainActivity extends Activity {
     // ---------------- tab bawah ----------------
     private void buildNav() {
         nav = new LinearLayout(this);
-        nav.setPadding(dp(8), dp(4), dp(8), dp(4));
+        nav.setPadding(dp(9), dp(4), dp(9), dp(4));
         for (int slot = 0; slot < 5; slot++) {
             final int i = ORDER[slot];
             final int idx = i;
@@ -579,15 +579,15 @@ public class MainActivity extends Activity {
 
     private void layoutBars() {
         int navH = dp(58) + navInset;
-        nav.setPadding(dp(8), dp(4), dp(8), navInset + dp(4));
+        nav.setPadding(dp(9), dp(4), dp(9), navInset + dp(4));
         FrameLayout.LayoutParams np = (FrameLayout.LayoutParams) nav.getLayoutParams();
         np.height = navH; nav.setLayoutParams(np);
         FrameLayout.LayoutParams bn = (FrameLayout.LayoutParams) bgNav.getLayoutParams();
         bn.height = navH; bgNav.setLayoutParams(bn);
         FrameLayout.LayoutParams mp = (FrameLayout.LayoutParams) mini.getLayoutParams();
-        mp.setMargins(dp(8), 0, dp(8), navH + dp(6)); mini.setLayoutParams(mp);
+        mp.setMargins(dp(12), 0, dp(12), navH + dp(6)); mini.setLayoutParams(mp);
         FrameLayout.LayoutParams bm = (FrameLayout.LayoutParams) bgMini.getLayoutParams();
-        bm.setMargins(dp(8), 0, dp(8), navH + dp(6)); bgMini.setLayoutParams(bm);
+        bm.setMargins(dp(12), 0, dp(12), navH + dp(6)); bgMini.setLayoutParams(bm);
         header.setPadding(0, statusH, 0, 0);
         int miniH = mini.getVisibility() == View.VISIBLE ? dp(70) : 0;
         int top = statusH + dp(54) + dp(46) + dp(6);

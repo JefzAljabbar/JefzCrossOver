@@ -6,7 +6,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
 
-import java.util.Collections;
 
 /** Dropdown bergaya kaca (blur + transparan) yang muncul di bawah tombolnya. */
 final class GlassMenu {
@@ -40,10 +39,8 @@ final class GlassMenu {
         int x = Math.min(loc[0], sw - w - Math.round(8 * d)), y = loc[1] + anchor.getHeight() + Math.round(4 * d);
         if (y + h > sh - Math.round(8 * d)) y = Math.max(Math.round(8 * d), loc[1] - h - Math.round(4 * d));
         x = Math.max(Math.round(8 * d), x);
-        Blur.Src src = new Blur.Src();
         View decor = a.getWindow().getDecorView();
-        if (Blur.enabled) src.setRect(Blur.bitmapRect(Collections.singletonList(decor), x, y, w, h, false), x, y, w, h);
-        sv.setBackground(new Blur.Glass(sv, src, 16 * d, 0x99000000, 0x66FFFFFF, d));
+        sv.setBackground(Blur.glass(16 * d, 0xE6101418, 0x66FFFFFF, d));   // live, tanpa snapshot
         pw[0] = new PopupWindow(sv, w, h, true);
         pw[0].setBackgroundDrawable(new ColorDrawable(0));
         pw[0].setOutsideTouchable(true);

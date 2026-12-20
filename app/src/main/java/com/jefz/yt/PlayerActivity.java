@@ -52,9 +52,6 @@ public class PlayerActivity extends Activity {
     private WaterView water;
     private float tx1, ty1, dragDen, sMini = 0.27f, dragP;
     private boolean dragOk, rp;
-    private final Blur.Src pageSrc = new Blur.Src();
-    private final List<View> glassViews = new ArrayList<>();
-    private final Runnable pageTick = new Runnable() { @Override public void run() { schedulePage(); h.postDelayed(this, 700); } };
     private int fromY = -1, miniRetry;
     private float zoomAcc = 1f;
     private boolean gDone;
@@ -102,10 +99,14 @@ public class PlayerActivity extends Activity {
         return i;
     }
 
+    /** Latar kartu/tombol: halaman di belakangnya terlihat tembus, hanya digelapkan. Statis => tidak patah-patah saat scroll. */
+    /** Latar kartu/tombol: LIVE, halaman di belakangnya terlihat tembus & hanya digelapkan. */
     private void glass(View v, int radiusDp, int tint) {
-        v.setBackground(new Blur.Glass(v, pageSrc, radiusDp * d, tint, 0x55FFFFFF, d));
-        glassViews.add(v);
+        v.setBackground(Blur.glass(radiusDp * d, (tint & 0x00FFFFFF) | 0x66000000, 0x33FFFFFF, d));
     }
+
+    private static final int LAYOUT_FLAGS = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
 
     private TextView pill(String t, int icon, View.OnClickListener l) {
         TextView c = new TextView(this);
@@ -127,6 +128,7 @@ public class PlayerActivity extends Activity {
         PlayerHolder.handler = dir -> runOnUiThread(() -> { if (dir > 0) nextVideo(); else prevVideo(); });
         playerH = Math.min(getResources().getDisplayMetrics().widthPixels, getResources().getDisplayMetrics().heightPixels) * 9 / 16;
 
+        getWindow().getDecorView().setSystemUiVisibility(LAYOUT_FLAGS);   // gambar sampai belakang status bar, latar tidak kosong di atas video
         stack = new FrameLayout(this);
         water = new WaterView(this);
         stack.addView(water, new FrameLayout.LayoutParams(-1, -1));
@@ -341,6 +343,7 @@ public class PlayerActivity extends Activity {
         FrameLayout bar = new FrameLayout(this);
         qBg = new ImageView(this);
         qBg.setScaleType(ImageView.ScaleType.FIT_XY);
+        qBg.setImageDrawable(Blur.fadeDown(0xB3000000));
         bar.addView(qBg, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout bc = new LinearLayout(this);
         bc.setOrientation(LinearLayout.VERTICAL);
@@ -398,7 +401,6 @@ public class PlayerActivity extends Activity {
         if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) setFs(true);
         handle(getIntent());
         fromY = getIntent().getIntExtra("fromY", -1);
-        h.postDelayed(pageTick, 500);
         if (b == null && !getIntent().getBooleanExtra("noIntro", false)) {   // video membesar dari posisi mini player
             stack.setVisibility(View.INVISIBLE);
             stack.post(() -> {
@@ -593,31 +595,7 @@ public class PlayerActivity extends Activity {
         an.start();
     }
 
-    // ---- blur bubble di halaman pemutar ----
-    private void schedulePage() {
-        if (rp || !Blur.enabled || dragging || stack.getScaleX() != 1f || stack.getWidth() == 0) return;
-        rp = true;
-        stack.postOnAnimation(() -> { rp = false; renderPageNow(); });
-    }
-
-    private void renderPageNow() {
-        int w = stack.getWidth(), hgt = stack.getHeight();
-        if (w == 0 || hgt == 0 || stack.getScaleX() != 1f) return;
-        List<View> src = new ArrayList<>();
-        src.add(water); src.add(ambient);
-        if (lvBox.getVisibility() == View.VISIBLE) src.add(lv);
-        if (queuePane.getVisibility() == View.VISIBLE) src.add(qList);
-        if (commentsPane.getVisibility() == View.VISIBLE) src.add(cv);
-        int[] loc = new int[2];
-        stack.getLocationOnScreen(loc);
-        pageSrc.setRect(Blur.bitmapRect(src, loc[0], loc[1], w, hgt, false), loc[0], loc[1], w, hgt);
-        for (View v : glassViews) v.invalidate();
-        if (queuePane.getVisibility() == View.VISIBLE && qBar.getWidth() > 0 && qBar.getHeight() > 0) {   // bar Mix: blur + memudar
-            int[] bl = new int[2];
-            qBar.getLocationOnScreen(bl);
-            qBg.setImageBitmap(Blur.bitmapRect(src, bl[0], bl[1], qBar.getWidth(), qBar.getHeight(), true));
-        }
-    }
+    private void schedulePage() { }   // tanpa snapshot: latar semua live
 
     private void hud(String t) {
         hud.setText(t);
@@ -956,7 +934,9 @@ public class PlayerActivity extends Activity {
         updatePanes();
         box.setLayoutParams(new LinearLayout.LayoutParams(-1, on ? -1 : playerH));
         getWindow().getDecorView().setSystemUiVisibility(on
-                ? View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY : 0);
+                ? View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                : LAYOUT_FLAGS);
     }
 
     @Override public void onConfigurationChanged(Configuration c) {
@@ -991,7 +971,6 @@ public class PlayerActivity extends Activity {
 
     @Override protected void onDestroy() {
         PlayerHolder.handler = null;
-        h.removeCallbacks(pageTick);
         player.removeListener(ended);
         if (pv.getChildCount() > 0) pv.removeAllViews();   // WebView tetap hidup (diparkir MainActivity) untuk latar/mini player
         super.onDestroy();   // pemutar tetap jalan di latar / mini player
