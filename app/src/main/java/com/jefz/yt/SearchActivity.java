@@ -172,7 +172,7 @@ public class SearchActivity extends Activity {
             for (String x : Store.searches(this)) if (s.isEmpty() || x.toLowerCase().contains(low)) local.add(x);
             acctHist = new HashSet<>();
             applySuggest(new ArrayList<String>(), local, new ArrayList<String>(), s.isEmpty());
-            if (!s.isEmpty()) { pending = () -> loadAccount(s); h.postDelayed(pending, 150); }
+            if (!s.isEmpty()) { pending = () -> loadAccount(s, 0); h.postDelayed(pending, 150); }
             return;
         }
         if (histCache.isEmpty()) histCache = loadPersist();
@@ -181,7 +181,7 @@ public class SearchActivity extends Activity {
         for (String x : histCache) if (s.isEmpty() || x.toLowerCase().contains(low)) cached.add(x);
         acctHist = new HashSet<>(cached);
         applySuggest(cached, new ArrayList<String>(), new ArrayList<String>(), s.isEmpty());
-        pending = () -> loadAccount(s);
+        pending = () -> loadAccount(s, 0);
         h.postDelayed(pending, s.isEmpty() ? 0 : 150);
     }
 
@@ -196,7 +196,7 @@ public class SearchActivity extends Activity {
     }
 
     /** Kotak kosong = riwayat akun. Mengetik = riwayat akun yang cocok dulu, lalu saran global YouTube. */
-    private void loadAccount(final String s) {
+    private void loadAccount(final String s, final int attempt) {
         final int g = hgen;
         final boolean in = Auth.loggedIn(this);
         new Thread(() -> {
@@ -208,14 +208,19 @@ public class SearchActivity extends Activity {
                 catch (Throwable e) { err.append("Suggest: ").append(e.getMessage()); }
                 if (in) try { for (String[] x : Auth.suggest(this, s)) { if (x[1].equals("1")) hist.add(x[0]); else glob.add(x[0]); } } catch (Throwable ignored) { }
                 if (glob.isEmpty() && hist.isEmpty()) try { glob.addAll(Auth.accountSuggest(this, s)); } catch (Throwable e) { err.append(" | ").append(e.getMessage()); }
+                if (in && histCache.isEmpty()) { LinkedHashSet<String> hc = histChain(err); if (!hc.isEmpty()) addHist(hc, false); }
                 if (in && !hist.isEmpty()) addHist(hist, false);
             } else if (in) {
                 LinkedHashSet<String> hc = histChain(err);
                 if (!hc.isEmpty()) addHist(hc, false);
-                if (g == hgen && histCache.size() < 8) harvest(g);   // server tak memberi riwayat utk kotak kosong: kumpulkan dari awalan huruf
+                if (histCache.isEmpty() && attempt == 2 && g == hgen) harvest(g);   // cadangan: kumpulkan dari awalan huruf
             }
             runOnUiThread(() -> {
                 if (g != hgen || !q.getText().toString().trim().equals(s)) return;
+                if (s.isEmpty() && in && histCache.isEmpty() && attempt < 3) {   // WebView data bisa belum siap saat halaman baru dibuka: coba lagi
+                    h.postDelayed(() -> { if (g == hgen) loadAccount(s, attempt + 1); }, 1500);
+                    return;
+                }
                 if (s.isEmpty() && in && histCache.isEmpty() && scraper != null) {   // cadangan terakhir: overlay pencarian YouTube
                     scraper.query(s, rows -> {
                         if (!q.getText().toString().trim().isEmpty()) return;
