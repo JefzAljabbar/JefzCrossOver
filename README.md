@@ -48,3 +48,6 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 
 ### v2.1.13
 - Search: sumber utama = tampilan pencarian YouTube sendiri (dibuka dari beranda seperti v1): kotak kosong = riwayat akun, mengetik = riwayat akun + saran global persis urutan YouTube. Jalur server hanya cadangan. Riwayat disimpan untuk tampil instan.
+
+### v2.1.14
+- Search: dikembalikan ke cara v2.1.10 (riwayat akun muncul saat mengetik, tetap ada setelah dikosongkan) + coba ulang otomatis saat halaman dibuka.

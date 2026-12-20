@@ -406,8 +406,7 @@ public final class Auth {
     public static List<String[]> suggestFlagged(Context c, String q) throws Exception {
         String[] variants = {
             "https://suggestqueries-clients6.youtube.com/complete/search?client=youtube&hl=id&gl=ID&gs_rn=64&gs_ri=youtube&ds=yt&cp=0&gs_id=3&xhr=t&xssi=t&q=",
-            "https://suggestqueries-clients6.youtube.com/complete/search?client=youtube&hl=id&gl=ID&gs_ri=youtube&ds=yt&q=",
-            "https://clients1.google.com/complete/search?client=youtube&hl=id&gl=ID&gs_ri=youtube&ds=yt&q="
+            "https://suggestqueries-clients6.youtube.com/complete/search?client=youtube&hl=id&gl=ID&gs_ri=youtube&ds=yt&q="
         };
         String body = null, lastErr = "";
         for (String base : variants) {

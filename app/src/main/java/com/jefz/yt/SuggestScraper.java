@@ -44,7 +44,7 @@ final class SuggestScraper {
             @Override public void onPageFinished(WebView v, String url) { ready = true; }
         });
         Auth.syncCookies(c);
-        w.loadUrl("https://m.youtube.com/");   // seperti v1: mulai dari beranda lalu buka overlay pencarian
+        w.loadUrl("https://m.youtube.com/results");
     }
 
     void destroy() {
@@ -65,7 +65,7 @@ final class SuggestScraper {
             + "try{var tb=document.querySelector('ytm-mobile-topbar-renderer')||document.body;"
             + "var el=tb.querySelector('button[aria-label*=\"earch\" i],a[aria-label*=\"earch\" i],button[aria-label*=\"ari\" i]');if(el)el.click()}catch(e){}"
             + "setTimeout(function(){if(!document.querySelector('ytm-app input')&&!/search/i.test(location.hash)){try{location.hash='#searching'}catch(e){}}},400)}"
-            + "window.__jzN=(window.__jzN||0)+1;if(window.__jzN===14&&location.pathname!=='/results'){location.assign('/results')}return JSON.stringify({s:0})}"
+            + "return JSON.stringify({s:0})}"
             + "try{i.focus()}catch(e){}"
             + "if(i.value!==q){var st=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;st.call(i,q);i.dispatchEvent(new Event('input',{bubbles:true}))}"
             + "var out=[],seen={},W=innerWidth,rb=i.getBoundingClientRect();"
