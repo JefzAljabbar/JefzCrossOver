@@ -229,7 +229,7 @@ public final class Web {
             "var bf=v.buffered.length?v.buffered.end(v.buffered.length-1):0;" +
             "var e2=v.ended&&!ad&&Date.now()-(jz.adT||0)>2500;" +
             "window.JP&&JP.st(JSON.stringify({p:!v.paused,c:ad?(jz.lc||0):v.currentTime,d:(ad||!isFinite(v.duration))?0:v.duration,b:bf,e:e2,r:v.playbackRate," +
-            "t:document.title,rs:v.readyState,w:v.videoWidth,h:v.videoHeight,s:(v.readyState<3&&!v.paused)||ad,q:qs()}))}," + "400)})();";
+            "t:document.title,i:(location.href.match(/[?&]v=([\\w-]{11})/)||[])[1]||'',rs:v.readyState,w:v.videoWidth,h:v.videoHeight,s:(v.readyState<3&&!v.paused)||ad,q:qs()}))}," + "400)})();";
 
     private static HostView pl;
     private static String eqJs;

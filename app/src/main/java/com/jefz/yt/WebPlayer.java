@@ -34,7 +34,7 @@ public final class WebPlayer extends SimpleBasePlayer {
     private long pos, dur = C.TIME_UNSET, buf;
     private float speed = 1f, reqSpeed = 1f;
     private int reqQ;
-    private boolean fresh;
+    private boolean fresh, started;
     private long lastKick;
     private long pausedSince;
     private int sCnt, eCnt;
@@ -56,7 +56,7 @@ public final class WebPlayer extends SimpleBasePlayer {
     /** Muat video baru (thread utama). quality 0 = auto. */
     public void load(String id, long startMs, int quality, float rate) {
         vid = id; loaded = true; want = true; st = Player.STATE_BUFFERING;
-        pos = Math.max(0, startMs); dur = C.TIME_UNSET; buf = 0; vw = vh = 0; speed = reqSpeed = rate; reqQ = quality; fresh = true;
+        pos = Math.max(0, startMs); dur = C.TIME_UNSET; buf = 0; vw = vh = 0; speed = reqSpeed = rate; reqQ = quality; fresh = true; started = false; sCnt = eCnt = 0;
         heights.clear();
         Web.loadVideo(app, id, startMs);
         invalidateState();
@@ -70,6 +70,8 @@ public final class WebPlayer extends SimpleBasePlayer {
         if (!loaded) return;
         try {
             JSONObject j = new JSONObject(json);
+            String pid = j.optString("i", "");
+            if (vid.length() == 11 && !pid.isEmpty() && !pid.equals(vid)) return;   // status dari halaman video lama: abaikan
             boolean p = j.optBoolean("p"), s = j.optBoolean("s"), e = j.optBoolean("e");
             double d = j.optDouble("d", 0);
             pos = (long) (j.optDouble("c", 0) * 1000);
@@ -87,9 +89,10 @@ public final class WebPlayer extends SimpleBasePlayer {
                 if (pausedSince == 0) pausedSince = now;
                 if (now - pausedSince > 2000 && now - lastKick > 4000) { lastKick = now; Web.js("jz.play()"); }
             }
+            if (p && !s && !fresh && j.optInt("rs") >= 3 && dur != C.TIME_UNSET) started = true;   // sudah benar-benar mulai jalan
             if (s) sCnt++; else sCnt = 0;
             if (e) eCnt++; else eCnt = 0;
-            st = (e && eCnt >= 2) ? Player.STATE_ENDED : (sCnt >= 3 || dur == C.TIME_UNSET) ? Player.STATE_BUFFERING : Player.STATE_READY;
+            st = (e && eCnt >= 2) ? Player.STATE_ENDED : (sCnt >= 3 || dur == C.TIME_UNSET || (want && !started)) ? Player.STATE_BUFFERING : Player.STATE_READY;
             JSONArray q = j.optJSONArray("q");
             heights.clear();
             if (q != null) for (int i = 0; i < q.length(); i++) heights.add(q.optInt(i));
