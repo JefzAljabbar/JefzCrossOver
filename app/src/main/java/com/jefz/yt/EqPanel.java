@@ -22,6 +22,23 @@ public class EqPanel extends ScrollView {
     private final float d;
     private final Context cx;
     private final List<Runnable> redraw = new ArrayList<>();
+    private final List<GradientDrawable> accDr = new ArrayList<>();
+    private final Runnable accL = this::applyAccent;
+
+    private final List<GradientDrawable> panes = new ArrayList<>();
+    private final List<TextView> accTx = new ArrayList<>();
+    private final List<View> tgls = new ArrayList<>();
+
+    private void applyAccent() {
+        int ac = Ambient.accent();
+        for (GradientDrawable g : accDr) g.setColor(ac);
+        for (GradientDrawable g : panes) Net.tintPane(g, d);
+        for (TextView t : accTx) t.setTextColor(ac);
+        for (View v : tgls) v.invalidate();
+    }
+
+    @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); Ambient.listen(accL); applyAccent(); }
+    @Override protected void onDetachedFromWindow() { Ambient.unlisten(accL); super.onDetachedFromWindow(); }
 
     private int dp(int v) { return Math.round(v * d); }
 
@@ -50,21 +67,17 @@ public class EqPanel extends ScrollView {
             a.addUpdateListener(x -> { t = (float) x.getAnimatedValue(); invalidate(); });
             a.start();
         }
-        @Override protected void onMeasure(int w, int h) { setMeasuredDimension(Math.round(50 * d), Math.round(30 * d)); }
+        @Override protected void onMeasure(int w, int h) { setMeasuredDimension(Math.round(51 * d), Math.round(31 * d)); }
         @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), h = getHeight(), r = h / 2f, pad = 3 * d;
-            RectF rf = new RectF(0, 0, w, h);
+            float w = getWidth(), h = getHeight(), r = h / 2f, pad = 2 * d;
             p.setStyle(Paint.Style.FILL);
-            p.setColor(mix(JTheme.cur().paneFill | 0xFF000000, JTheme.accent(), t));
-            p.setAlpha(t > 0.5f ? 255 : 170);
-            c.drawRoundRect(rf, r, r, p);
-            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(Math.max(1f, d));
-            p.setColor(mix(JTheme.cur().paneStroke, JTheme.accent(), t));
-            c.drawRoundRect(new RectF(d / 2, d / 2, w - d / 2, h - d / 2), r, r, p);
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(mix(JTheme.text(), JTheme.onAccent(), t));
-            float tr = r - pad;
-            c.drawCircle(r + (w - 2 * r) * t, h / 2f, tr, p);
+            p.setColor(mix(0x47FFFFFF, Ambient.accent(), t));   // mati: putih transparan, hidup: aksen latar
+            c.drawRoundRect(new RectF(0, 0, w, h), r, r, p);
+            float tr = r - pad, cx = r + (w - 2 * r) * t;
+            p.setColor(0x33000000);                              // bayangan halus
+            c.drawCircle(cx, h / 2f + 1.2f * d, tr, p);
+            p.setColor(0xFFFFFFFF);
+            c.drawCircle(cx, h / 2f, tr, p);
         }
         private static int mix(int a, int b, float f) {
             int ar = (a >> 24) & 255, rr = (a >> 16) & 255, gg = (a >> 8) & 255, bb = a & 255;
@@ -131,8 +144,10 @@ public class EqPanel extends ScrollView {
         LinearLayout p = new LinearLayout(cx);
         p.setOrientation(LinearLayout.VERTICAL);
         p.setPadding(dp(16), dp(12), dp(16), dp(12));
-        p.setBackground(Net.pane(20, d));
-        TextView t = label(title, 14); t.setTextColor(JTheme.text());
+        GradientDrawable pg = Net.paneAccent(20, d);
+        panes.add(pg);
+        p.setBackground(pg);
+        TextView t = label(title, 14); t.setTextColor(Ambient.accent()); accTx.add(t);
         p.addView(t);
         for (View k : kids) p.addView(k, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
@@ -141,26 +156,30 @@ public class EqPanel extends ScrollView {
         return p;
     }
 
-    /** SeekBar bergaya tema: trek bulat tipis, bagian terisi = aksen, thumb bulat aksen berbingkai. */
+    /** Slider gaya iOS terbaru: trek kapsul tebal, isi = aksen latar, thumb kapsul putih dengan bayangan halus. */
     private SeekBar bar() {
         SeekBar sb = new SeekBar(cx);
         GradientDrawable tr = new GradientDrawable();
-        tr.setColor((JTheme.text() & 0x00FFFFFF) | 0x33000000); tr.setCornerRadius(dp(3));
-        tr.setSize(-1, dp(6));
+        tr.setColor(0x33FFFFFF); tr.setCornerRadius(dp(5));
+        tr.setSize(-1, dp(10));
         GradientDrawable fg = new GradientDrawable();
-        fg.setColor(JTheme.accent()); fg.setCornerRadius(dp(3));
-        fg.setSize(-1, dp(6));
+        fg.setColor(Ambient.accent()); fg.setCornerRadius(dp(5));
+        fg.setSize(-1, dp(10));
+        accDr.add(fg);
         LayerDrawable ld = new LayerDrawable(new android.graphics.drawable.Drawable[]{tr, new ClipDrawable(fg, Gravity.START, ClipDrawable.HORIZONTAL)});
         ld.setId(0, android.R.id.background); ld.setId(1, android.R.id.progress);
         sb.setProgressDrawable(ld);
-        GradientDrawable th = new GradientDrawable();
-        th.setShape(GradientDrawable.OVAL);
-        th.setColor(JTheme.accent()); th.setStroke(dp(3), JTheme.text());
-        th.setSize(dp(22), dp(22));
+        GradientDrawable sh = new GradientDrawable();   // bayangan
+        sh.setColor(0x33000000); sh.setCornerRadius(dp(12)); sh.setSize(dp(36), dp(24));
+        GradientDrawable kn = new GradientDrawable();   // knob putih
+        kn.setColor(0xFFFFFFFF); kn.setCornerRadius(dp(12)); kn.setSize(dp(36), dp(24));
+        LayerDrawable th = new LayerDrawable(new android.graphics.drawable.Drawable[]{sh, kn});
+        th.setLayerInset(0, 0, dp(2), 0, 0);
+        th.setLayerInset(1, 0, 0, 0, dp(2));
         sb.setThumb(th);
         sb.setSplitTrack(false);
         sb.setThumbOffset(0);
-        sb.setPadding(dp(11), dp(8), dp(11), dp(8));
+        sb.setPadding(dp(18), dp(10), dp(18), dp(10));
         sb.setBackground(null);
         return sb;
     }
@@ -174,6 +193,7 @@ public class EqPanel extends ScrollView {
         tx.addView(label(lb, 16)); tx.addView(label(sub, 12));
         row.addView(tx, new LinearLayout.LayoutParams(0, -2, 1f));
         final Tgl sw = new Tgl(cx);
+        tgls.add(sw);
         row.addView(sw);
         sw.listen(on -> Eq.setB(cx, key, on));
         redraw.add(() -> sw.set(Eq.b(cx, key, def), false));

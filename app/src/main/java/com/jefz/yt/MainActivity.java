@@ -559,7 +559,6 @@ public class MainActivity extends Activity {
         final int old = tab;
         tab = i; styleTabs(); setNav(true);
         sr.setVisibility(i == 0 ? View.VISIBLE : View.GONE);
-        amb1.setVisibility(i == 0 ? View.VISIBLE : View.GONE); amb2.setVisibility(i == 0 ? View.VISIBLE : View.GONE);
         boolean in = Auth.loggedIn(this);
         subsPage.setVisibility(i == 3 && in ? View.VISIBLE : View.GONE);
         needLogin.setVisibility(i == 3 && !in ? View.VISIBLE : View.GONE);
@@ -657,8 +656,8 @@ public class MainActivity extends Activity {
         if (home.items.isEmpty()) return;
         int a = Math.max(0, Math.min(first, home.items.size() - 1)), z = Math.max(0, Math.min(last, home.items.size() - 1));
         String t = home.items.get(a).thumb, bt = home.items.get(z).thumb;
-        if (!t.equals(ambTop)) { ambTop = t; Cards.blur(this, t, amb1); }
-        if (!bt.equals(ambBot)) { ambBot = bt; Cards.blur(this, bt, amb2); }
+        if (!t.equals(ambTop)) { ambTop = t; Ambient.top = t; Cards.blurAccent(this, t, amb1); }
+        if (!bt.equals(ambBot)) { ambBot = bt; Ambient.bot = bt; Cards.blur(this, bt, amb2); }
     }
 
     private boolean swiping;
@@ -802,11 +801,9 @@ public class MainActivity extends Activity {
     // ---------------- blur bar ----------------
     private List<View> sources() {
         List<View> l = new ArrayList<>();
-        if (waterBg != null) l.add(waterBg);   // latar air selalu ikut, supaya blur hidup di tab mana pun (J'EQ, You, Subscriptions)
-        if (tab == 0) { l.add(amb1); l.add(amb2); l.add(sr); }
-        else if (tab == 3) { l.add(needLogin); l.add(subs.sr); }
-        else if (tab == 2) l.add(you);
-        else if (tab == 4) l.add(eqPage);
+        if (waterBg != null) l.add(waterBg);   // latar air + ambient Home + semua halaman yang sedang tampil (termasuk saat digeser) => blur global
+        View[] all = {amb1, amb2, sr, subs == null ? null : subs.sr, needLogin, you, eqPage};
+        for (View v : all) if (v != null && v.isShown()) l.add(v);
         return l;
     }
 
@@ -846,9 +843,7 @@ public class MainActivity extends Activity {
             for (LinearLayout t : tabs) t.invalidate();
         }
         if (subsPage.getVisibility() == View.VISIBLE && subsBar.getHeight() > 0) {
-            List<View> ss = new ArrayList<>();   // sumber sendiri: tetap benar saat halaman sedang digeser
-            if (waterBg != null) ss.add(waterBg);
-            ss.add(needLogin); ss.add(subs.sr);
+            List<View> ss = src;
             int bh = statusH + dp(100);
             bgSubs.setImageBitmap(Blur.bitmap(ss, 0, bh, w, true));
             int[] lo = new int[2];

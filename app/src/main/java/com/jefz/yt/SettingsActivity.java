@@ -40,7 +40,7 @@ public class SettingsActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(p + 4, p, p, p);
-            row.setBackground(Net.pane(18, d));
+            row.setBackground(Net.paneAccent(18, d));
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
             TextView n = new TextView(this);
@@ -70,13 +70,13 @@ public class SettingsActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(p + 4, p, p, p);
-            row.setBackground(Net.pane(18, d));
+            row.setBackground(Net.paneAccent(18, d));
             TextView l = new TextView(this);
             l.setText(it[1]); l.setTextColor(JTheme.text()); l.setTextSize(15);
             row.addView(l, new LinearLayout.LayoutParams(0, -2, 1f));
-            Switch sw = new Switch(this);
-            sw.setChecked(AppPrefs.on(this, it[0]));
-            sw.setOnCheckedChangeListener((v, on) -> { AppPrefs.set(this, it[0], on); if (it[0].equals("video_prefetch")) VideoPool.refresh(this); });
+            EqPanel.Tgl sw = new EqPanel.Tgl(this);
+            sw.set(AppPrefs.on(this, it[0]), false);
+            sw.listen(on -> { AppPrefs.set(this, it[0], on); if (it[0].equals("video_prefetch")) VideoPool.refresh(this); });
             row.addView(sw);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.bottomMargin = p / 2;
@@ -110,7 +110,7 @@ public class SettingsActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(p + 4, p, p, p);
-        row.setBackground(Net.pane(18, d));
+        row.setBackground(Net.paneAccent(18, d));
         TextView l = new TextView(this);
         l.setText(label); l.setTextColor(JTheme.text()); l.setTextSize(15);
         row.addView(l, new LinearLayout.LayoutParams(0, -2, 1f));

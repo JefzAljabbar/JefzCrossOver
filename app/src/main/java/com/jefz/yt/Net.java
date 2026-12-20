@@ -32,6 +32,13 @@ public final class Net {
         a.getWindow().setBackgroundDrawable(new ColorDrawable(th.bg));
         android.widget.FrameLayout f = new android.widget.FrameLayout(a);
         f.addView(new WaterView(a), new android.widget.FrameLayout.LayoutParams(-1, -1));
+        if (!(a instanceof MainActivity)) {   // latar ambient Home dipakai juga di halaman lain (pengaturan, cari, channel, dll)
+            android.widget.ImageView a1 = new android.widget.ImageView(a), a2 = new android.widget.ImageView(a);
+            a2.setAlpha(0.5f);
+            f.addView(a1, new android.widget.FrameLayout.LayoutParams(-1, -1));
+            f.addView(a2, new android.widget.FrameLayout.LayoutParams(-1, -1));
+            Cards.blur(a, Ambient.top, a1); Cards.blur(a, Ambient.bot, a2);
+        }
         f.addView(content, new android.widget.FrameLayout.LayoutParams(-1, -1));
         // ikon status bar / nav bar gelap untuk tema terang
         android.view.View dv = a.getWindow().getDecorView();
@@ -55,6 +62,21 @@ public final class Net {
             android.view.ViewGroup g = (android.view.ViewGroup) v;
             for (int i = 0; i < g.getChildCount(); i++) tintIcons(g.getChildAt(i), color);
         }
+    }
+
+    /** Warnai kartu mengikuti aksen latar (isi tipis + garis tepi aksen). */
+    static void tintPane(GradientDrawable g, float density) {
+        int ac = Ambient.accent() & 0x00FFFFFF;
+        g.setColor(ac | 0x1F000000);
+        g.setStroke(Math.max(1, Math.round(density)), ac | 0x66000000);
+    }
+
+    /** Kartu yang warnanya mengikuti aksen latar saat ini. */
+    public static GradientDrawable paneAccent(float dp, float density) {
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp * density);
+        tintPane(g, density);
+        return g;
     }
 
     public static GradientDrawable pane(float dp, float density) {

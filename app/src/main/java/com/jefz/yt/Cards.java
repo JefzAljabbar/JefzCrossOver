@@ -48,6 +48,25 @@ public final class Cards {
                 .transition(DrawableTransitionOptions.withCrossFade(500)).into(iv);
     }
 
+    /** Sama seperti blur(), tapi juga menghitung warna aksen dari gambarnya (untuk latar Home). */
+    public static void blurAccent(Activity a, String url, ImageView iv) {
+        if (url == null || url.isEmpty()) return;
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        iv.setColorFilter(0x880A0A0A, PorterDuff.Mode.SRC_OVER);
+        Glide.with(a).load(url).override(20, 12).centerCrop()
+                .listener(new com.bumptech.glide.request.RequestListener<android.graphics.drawable.Drawable>() {
+                    @Override public boolean onLoadFailed(com.bumptech.glide.load.engine.GlideException e, Object m,
+                            com.bumptech.glide.request.target.Target<android.graphics.drawable.Drawable> t, boolean f) { return false; }
+                    @Override public boolean onResourceReady(android.graphics.drawable.Drawable r, Object m,
+                            com.bumptech.glide.request.target.Target<android.graphics.drawable.Drawable> t,
+                            com.bumptech.glide.load.DataSource ds, boolean f) {
+                        if (r instanceof android.graphics.drawable.BitmapDrawable) Ambient.accentFrom(((android.graphics.drawable.BitmapDrawable) r).getBitmap());
+                        return false;
+                    }
+                })
+                .transition(DrawableTransitionOptions.withCrossFade(500)).into(iv);
+    }
+
     /** Efek tumpukan (seperti folder): dua lapisan menyembul di atas thumbnail Mix/playlist. Tinggi tambahan = 2 * stepDp. */
     static void layers(Activity a, FrameLayout tf, float d, int stepDp) {
         int step = Math.round(stepDp * d);

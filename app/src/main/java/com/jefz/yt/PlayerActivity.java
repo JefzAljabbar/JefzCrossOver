@@ -40,7 +40,7 @@ public class PlayerActivity extends Activity {
     private FrameLayout lvBox;
     private View commentsPane;
     private TextView title, stats, desc, descToggle, chName, chSubs, subBtn, cPreview, cCount, hud;
-    private ImageView ambient, chAvatar, likeBtn, dislikeBtn;
+    private ImageView ambient, ambStrip, chAvatar, likeBtn, dislikeBtn;
     private Info info;
     private final List<Video> related = new ArrayList<>();
     private final List<String[]> comments = new ArrayList<>();
@@ -137,6 +137,9 @@ public class PlayerActivity extends Activity {
         ambient = new ImageView(this);
         ambient.setAlpha(0.85f);
         stack.addView(ambient, new FrameLayout.LayoutParams(-1, -1));
+        ambStrip = new ImageView(this);   // area status bar di atas video: pita tengah gambar ambient (bukan tepi atas yang gelap)
+        ambStrip.setAlpha(0.85f);
+        stack.addView(ambStrip, new FrameLayout.LayoutParams(-1, 0, Gravity.TOP));
 
         col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -402,6 +405,8 @@ public class PlayerActivity extends Activity {
         setContentView(stack);
         getWindow().getDecorView().setOnApplyWindowInsetsListener((v, ins) -> {
             col.setPadding(ins.getSystemWindowInsetLeft(), ins.getSystemWindowInsetTop(), ins.getSystemWindowInsetRight(), ins.getSystemWindowInsetBottom());
+            FrameLayout.LayoutParams sp = (FrameLayout.LayoutParams) ambStrip.getLayoutParams();
+            if (sp.height != ins.getSystemWindowInsetTop()) { sp.height = ins.getSystemWindowInsetTop(); ambStrip.setLayoutParams(sp); }
             return ins;
         });
         getWindow().getDecorView().requestApplyInsets();
@@ -593,7 +598,7 @@ public class PlayerActivity extends Activity {
         lv.setAlpha(fade); commentsPane.setAlpha(fade); queuePane.setAlpha(fade);
         ctl.setAlpha(Math.max(0f, 1f - p * 4f));
         float bg = Math.max(0f, 1f - p * 1.15f);
-        water.setAlpha(bg); ambient.setAlpha(0.85f * bg);
+        water.setAlpha(bg); ambient.setAlpha(0.85f * bg); ambStrip.setAlpha(0.85f * bg);
     }
 
     private void animateP(float from, float to, long dur, final Runnable end) {
@@ -785,6 +790,7 @@ public class PlayerActivity extends Activity {
         desc.setText(si.desc);
         PlayerHolder.title = si.name; PlayerHolder.channel = si.uploader; PlayerHolder.thumb = si.thumb;
         Cards.blur(this, si.thumb, ambient);
+        Cards.blur(this, si.thumb, ambStrip);
         related.clear(); related.addAll(si.related);
         adapter.notifyDataSetChanged();
         PlayerHolder.related = new ArrayList<>(related);
