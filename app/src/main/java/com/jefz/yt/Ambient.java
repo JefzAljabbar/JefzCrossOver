@@ -25,6 +25,9 @@ final class Ambient {
         accentFrom(Bitmap.createBitmap(a, 16, 9, Bitmap.Config.ARGB_8888));
     }
 
+    /** Ada video biasa yang diputar: latar & aksen seluruh app (termasuk Home) mengikuti halaman pemutar. Shorts tidak termasuk. */
+    static boolean video() { return PlayerHolder.active() && PlayerHolder.thumb != null && !PlayerHolder.thumb.isEmpty(); }
+
     static int accent() { return accent != 0 ? accent : JTheme.accent(); }
     static void listen(Runnable r) { if (!ls.contains(r)) ls.add(r); }
     static void unlisten(Runnable r) { ls.remove(r); }

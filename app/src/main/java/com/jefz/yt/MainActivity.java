@@ -49,6 +49,14 @@ public class MainActivity extends Activity {
     private float swX, swY;
     private boolean swipeOk;
     private ImageView amb1, amb2, miniPlay;
+    private LiveAmbient homeLive;   // latar Home dari isi video yang sedang diputar
+    private boolean ambVid;
+    private final Web.FrameCb homeFrameCb = px -> {
+        if (homeLive == null || !Ambient.video()) return;
+        homeLive.setFrame(px);
+        Ambient.accentFromPx(px);
+        blurFor(260);
+    };
     private FrameLayout miniPv;
     private TextView miniTitle;
     private final TextView[] chipViews = new TextView[CHIPS.length];
@@ -79,6 +87,10 @@ public class MainActivity extends Activity {
         amb2.setAlpha(0.5f);
         stack.addView(amb1, new FrameLayout.LayoutParams(-1, -1));
         stack.addView(amb2, new FrameLayout.LayoutParams(-1, -1));
+        homeLive = new LiveAmbient(this);
+        homeLive.setAlpha(0.85f);
+        homeLive.setVisibility(View.GONE);
+        stack.addView(homeLive, new FrameLayout.LayoutParams(-1, -1));
 
         // ---- daftar: beranda & langganan ----
         home = new FeedList(this, d);
@@ -509,6 +521,7 @@ public class MainActivity extends Activity {
                 Web.attachMini(miniPv, Math.min(dm.widthPixels, dm.heightPixels), dp(96));
             }
         } else if (resumed && !expOn) Web.park(stack);
+        syncVideoAmb();
         layoutBars();
     }
 
@@ -653,7 +666,25 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Video diputar: Home memakai latar + aksen video (thumbnail dulu, lalu frame live); selesai: kembali ke thumbnail Home. */
+    private void syncVideoAmb() {
+        boolean v = Ambient.video();
+        if (v) {
+            String t = PlayerHolder.thumb;
+            if (!t.equals(ambTop)) { ambTop = t; Ambient.top = t; Cards.blurAccent(this, t, amb1); }
+            if (!t.equals(ambBot)) { ambBot = t; Ambient.bot = t; Cards.blur(this, t, amb2); }
+        }
+        if (v != ambVid) {
+            ambVid = v;
+            homeLive.clear();
+            homeLive.setVisibility(v ? View.VISIBLE : View.GONE);
+            if (!v) { ambTop = ""; ambBot = ""; if (home != null && !home.items.isEmpty()) updateAmbient(0, 0); }
+            scheduleBlur();
+        }
+    }
+
     private void updateAmbient(int first, int last) {
+        if (Ambient.video()) { syncVideoAmb(); return; }
         if (home.items.isEmpty()) return;
         int a = Math.max(0, Math.min(first, home.items.size() - 1)), z = Math.max(0, Math.min(last, home.items.size() - 1));
         String t = home.items.get(a).thumb, bt = home.items.get(z).thumb;
@@ -803,7 +834,7 @@ public class MainActivity extends Activity {
     private List<View> sources() {
         List<View> l = new ArrayList<>();
         if (waterBg != null) l.add(waterBg);   // latar air + ambient Home + semua halaman yang sedang tampil (termasuk saat digeser) => blur global
-        View[] all = {amb1, amb2, sr, subs == null ? null : subs.sr, needLogin, you, eqPage};
+        View[] all = {amb1, amb2, homeLive, sr, subs == null ? null : subs.sr, needLogin, you, eqPage};
         for (View v : all) if (v != null && v.isShown()) l.add(v);
         return l;
     }
@@ -1093,6 +1124,7 @@ public class MainActivity extends Activity {
         if (in != wasLoggedIn) { wasLoggedIn = in; subsLoaded = false; loadHome(); if (tab == 2 || tab == 3) selectTab(tab, false); }
         if (PlayerHolder.player != null) PlayerHolder.player.addListener(miniListener);
         Blur.enabled = AppPrefs.on(this, "blur");
+        Web.frameCb = homeFrameCb;
         refreshMini();
         publishMini();
         ShortsPool.parkRoot = stack;
@@ -1104,6 +1136,7 @@ public class MainActivity extends Activity {
     @Override protected void onPause() {
         super.onPause();
         resumed = false;
+        if (Web.frameCb == homeFrameCb) Web.frameCb = null;
         if (PlayerHolder.player != null) PlayerHolder.player.removeListener(miniListener);
         stack.removeCallbacks(refresher);
     }

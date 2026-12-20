@@ -147,23 +147,15 @@ public class ShortsActivity extends Activity {
             root = new FrameLayout(cx);
             root.setBackgroundColor(0);
 
-            // latar: thumbnail dikaburkan (sebelum frame pertama) -> blur live -> peredam gelap; video di atasnya
+            // latar: thumbnail dikaburkan (sebelum frame pertama) -> blur live (warna asli); video di atasnya
             bgBlur = new ImageView(cx);
             bgBlur.setScaleType(ImageView.ScaleType.CENTER_CROP);
             root.addView(bgBlur, new FrameLayout.LayoutParams(-1, -1));
             live = new LiveAmbient(cx);
             live.shade = false;
-            live.setAlpha(0.95f);
-            root.addView(live, new FrameLayout.LayoutParams(-1, -1));
-            View dim = new View(cx);
-            dim.setBackgroundColor(0x880A0A0A);
-            root.addView(dim, new FrameLayout.LayoutParams(-1, -1));
+            root.addView(live, new FrameLayout.LayoutParams(-1, -1));   // warna asli, tanpa peredam gelap
             host = new FrameLayout(cx);
             root.addView(host, new FrameLayout.LayoutParams(-1, -1));
-
-            View botShade = new View(cx);
-            botShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0x66000000, 0x00000000}));
-            root.addView(botShade, new FrameLayout.LayoutParams(-1, Math.round(220 * d), Gravity.BOTTOM));
 
             // kolom kiri-bawah: bubble channel di atas caption
             info = new LinearLayout(cx);
@@ -309,7 +301,6 @@ public class ShortsActivity extends Activity {
             Pg c = pg[1];
             if (c == null) return;
             c.live.setFrame(px);
-            Ambient.accentFromPx(px);
             scheduleBlur(c);
         };
         holder = new FrameLayout(this);   // WebView siaga yang belum tampil
@@ -321,7 +312,7 @@ public class ShortsActivity extends Activity {
 
         // peredam gelap tipis di atas saja (ikon status bar tetap terbaca)
         topShade = new View(this);
-        topShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x66000000, 0x00000000}));
+        topShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x40000000, 0x00000000}));
         box.addView(topShade, new FrameLayout.LayoutParams(-1, Math.round(96 * d), Gravity.TOP));
 
         buildTop();
@@ -663,7 +654,6 @@ public class ShortsActivity extends Activity {
         if (p.slot != null) p.slot.js("jz.go()");
         Video v = curVideo();
         if (v != null) {
-            if (!v.thumb.isEmpty()) Cards.blurAccent(this, v.thumb, new ImageView(this));
             loadMeta(v);
             if (cur + 1 < list.size()) loadMeta(list.get(cur + 1));   // bubble & status suka halaman berikutnya sudah siap saat digeser
         }

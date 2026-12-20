@@ -817,8 +817,9 @@ public class PlayerActivity extends Activity {
         stats.setText(si.stats);
         desc.setText(si.desc);
         PlayerHolder.title = si.name; PlayerHolder.channel = si.uploader; PlayerHolder.thumb = si.thumb;
-        Cards.blur(this, si.thumb, ambient);
+        Cards.blurAccent(this, si.thumb, ambient);   // aksen awal dari video ini (frame live menyusul)
         Cards.blur(this, si.thumb, ambStrip);
+        Ambient.top = si.thumb; Ambient.bot = si.thumb;   // halaman lain (Search, Channel, dll) ikut latar video
         related.clear(); related.addAll(si.related);
         adapter.notifyDataSetChanged();
         PlayerHolder.related = new ArrayList<>(related);

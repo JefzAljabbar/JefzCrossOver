@@ -66,3 +66,7 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 - Shorts: blur live kini terlihat juga di mode utuh (WebView & halaman video dibuat transparan; latar = thumbnail kabur → blur live per halaman).
 - Shorts: ikon/bubble hanya diblur (tidak digelapkan, tidak ikut warna aksen); tombol suka aktif = bulat putih berikon gelap. Blur dihitung per halaman, tetap pas saat halaman bergeser.
 - Shorts: thumbnail horizontal di depan video dihapus; saat buka/pindah video yang terlihat hanya latar kabur lalu video langsung main.
+
+### v2.1.41
+- Shorts: warna blur live asli (peredam gelap latar & gradasi bawah dibuang; gradasi atas dibuat tipis). Shorts tidak lagi mengubah aksen/latar global.
+- Saat ada video biasa yang diputar: aksen dan latar seluruh app mengikuti halaman pemutar, termasuk Home (thumbnail video lalu blur live dari frame video, juga saat jadi mini player) dan halaman lain (Search, Channel, dll). Video berhenti = Home kembali ke latar thumbnail Home. Shorts dikecualikan.
