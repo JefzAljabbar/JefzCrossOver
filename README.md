@@ -70,3 +70,6 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 ### v2.1.41
 - Shorts: warna blur live asli (peredam gelap latar & gradasi bawah dibuang; gradasi atas dibuat tipis). Shorts tidak lagi mengubah aksen/latar global.
 - Saat ada video biasa yang diputar: aksen dan latar seluruh app mengikuti halaman pemutar, termasuk Home (thumbnail video lalu blur live dari frame video, juga saat jadi mini player) dan halaman lain (Search, Channel, dll). Video berhenti = Home kembali ke latar thumbnail Home. Shorts dikecualikan.
+
+### v2.1.42
+- Shorts: blur live tidak lagi berkedip — frame hitam pekat (video belum/sedang memuat) diabaikan, frame dirata-ratakan dengan sebelumnya, peralihan warna 800 ms dan blur lebih halus (mode "calm" khusus Shorts; pemutar biasa tidak berubah selain mengabaikan frame hitam pekat).

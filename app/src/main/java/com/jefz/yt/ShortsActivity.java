@@ -153,6 +153,7 @@ public class ShortsActivity extends Activity {
             root.addView(bgBlur, new FrameLayout.LayoutParams(-1, -1));
             live = new LiveAmbient(cx);
             live.shade = false;
+            live.calm = true;
             root.addView(live, new FrameLayout.LayoutParams(-1, -1));   // warna asli, tanpa peredam gelap
             host = new FrameLayout(cx);
             root.addView(host, new FrameLayout.LayoutParams(-1, -1));

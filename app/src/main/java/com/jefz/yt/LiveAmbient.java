@@ -19,6 +19,10 @@ final class LiveAmbient extends View {
     Runnable onFaded;
     /** false = tanpa penggelap (dipakai Shorts: gelap diberikan lapisan terpisah, supaya sumber blur bubble tetap terang). */
     boolean shade = true;
+    /** Lebih kalem (Shorts, tanpa penggelap): peralihan antar frame lebih lambat & dirata-ratakan dengan frame sebelumnya, supaya tidak berkedip. */
+    boolean calm = false;
+    private final int[] last = new int[W * H];
+    private boolean hasLast;
 
     LiveAmbient(Context c) { super(c); }
 
@@ -27,7 +31,7 @@ final class LiveAmbient extends View {
 
     private void push() {
         bmp.setPixels(cur, 0, W, 0, 0, W, H);
-        Blur.blurInPlace(bmp, 1);
+        Blur.blurInPlace(bmp, calm ? 2 : 1);
         invalidate();
     }
 
@@ -35,12 +39,26 @@ final class LiveAmbient extends View {
     void clear() {
         if (an != null) an.cancel();
         if (fadeAn != null) fadeAn.cancel();
-        has = false; fade = 0f;
+        has = false; fade = 0f; hasLast = false;
         invalidate();
     }
 
     void setFrame(int[] px) {
         if (px == null || px.length != W * H) return;
+        // frame hitam pekat = video belum/sedang memuat (bukan isi video): abaikan, tahan frame sebelumnya
+        int mx = 0;
+        for (int v : px) mx = Math.max(mx, Math.max((v >> 16) & 255, Math.max((v >> 8) & 255, v & 255)));
+        if (mx < 8) return;
+        if (calm) {   // rata-rata dengan frame sebelumnya: lonjakan warna mendadak diredam
+            int[] m = new int[px.length];
+            for (int i = 0; i < m.length; i++) {
+                int a = px[i], b = hasLast ? last[i] : a;
+                int r = (((a >> 16) & 255) + ((b >> 16) & 255)) / 2, g = (((a >> 8) & 255) + ((b >> 8) & 255)) / 2, bl = ((a & 255) + (b & 255)) / 2;
+                m[i] = (r << 16) | (g << 8) | bl;
+            }
+            System.arraycopy(px, 0, last, 0, px.length); hasLast = true;
+            px = m;
+        }
         if (!has) {
             for (int i = 0; i < cur.length; i++) cur[i] = 0xFF000000 | px[i];
             has = true;
@@ -58,7 +76,7 @@ final class LiveAmbient extends View {
         for (int i = 0; i < tgt.length; i++) tgt[i] = 0xFF000000 | px[i];
         if (an != null) an.cancel();
         an = ValueAnimator.ofFloat(0f, 1f);
-        an.setDuration(260);
+        an.setDuration(calm ? 800 : 260);
         an.setInterpolator(new LinearInterpolator());
         an.addUpdateListener(a -> {
             float f = (float) a.getAnimatedValue();
