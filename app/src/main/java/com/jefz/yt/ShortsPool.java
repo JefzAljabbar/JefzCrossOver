@@ -173,6 +173,14 @@ final class ShortsPool {
         }
     }
 
+    /** Login/logout: buang daftar & WebView siaga lama (mis. daftar tamu) supaya Shorts dibuat ulang dari akun. */
+    static void reset() {
+        ui.post(() -> {
+            for (Slot sl : new ArrayList<>(slots.values())) destroy(sl);
+            slots.clear(); list.clear(); seen.clear(); token = null; feedStarted = false;
+        });
+    }
+
     // ---------------- daftar ----------------
     /** Isi daftar sampai minimal n item lalu panggil done (di thread utama). Aman dipanggil berulang. */
     @SuppressWarnings("unchecked")
@@ -272,10 +280,15 @@ final class ShortsPool {
     }
 
     static Object[] feedPage(Context c, String token, Set<String> seen) throws Exception {
-        try {
-            Object[] r = reelFeed(c, token, seen);
-            if (!((List<?>) r[0]).isEmpty() || token != null) return r;
-        } catch (Exception ignored) { }
+        boolean in = Auth.loggedIn(c);
+        if (in) Auth.syncCookies(c);
+        for (int t = 0; t < (in ? 3 : 1); t++) {   // akun: coba beberapa kali (cookie bisa belum siap) sebelum cadangan
+            try {
+                Object[] r = reelFeed(c, token, seen);
+                if (!((List<?>) r[0]).isEmpty() || token != null) return r;
+            } catch (Exception ignored) { }
+            try { Thread.sleep(1000); } catch (InterruptedException ignored) { }
+        }
         return feedPageOld(c, token, seen);
     }
 

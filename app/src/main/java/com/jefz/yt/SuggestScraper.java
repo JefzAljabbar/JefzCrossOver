@@ -43,6 +43,7 @@ final class SuggestScraper {
         w.setWebViewClient(new WebViewClient() {
             @Override public void onPageFinished(WebView v, String url) { ready = true; }
         });
+        Auth.syncCookies(c);
         w.loadUrl("https://m.youtube.com/results");
     }
 
@@ -60,7 +61,11 @@ final class SuggestScraper {
     private static String js(String q) {
         return "(function(q){"
             + "var i=document.querySelector('ytm-app input[type=\"search\"],ytm-app input[name=\"search_query\"],ytm-app input[type=\"text\"],ytm-app input:not([type])');"
-            + "if(!i)return JSON.stringify({s:0});"
+            + "if(!i){if(Date.now()-(window.__jzT||0)>2500){window.__jzT=Date.now();"
+            + "try{var tb=document.querySelector('ytm-mobile-topbar-renderer')||document.body;"
+            + "var el=tb.querySelector('button[aria-label*=\"earch\" i],a[aria-label*=\"earch\" i],button[aria-label*=\"ari\" i]');if(el)el.click()}catch(e){}"
+            + "setTimeout(function(){if(!document.querySelector('ytm-app input')&&!/search/i.test(location.hash)){try{location.hash='#searching'}catch(e){}}},400)}"
+            + "return JSON.stringify({s:0})}"
             + "try{i.focus()}catch(e){}"
             + "if(i.value!==q){var st=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;st.call(i,q);i.dispatchEvent(new Event('input',{bubbles:true}))}"
             + "var out=[],seen={},W=innerWidth,rb=i.getBoundingClientRect();"
@@ -76,8 +81,8 @@ final class SuggestScraper {
 
     private void poll(final int g, final String q, final CB cb, final int tries, final String last, final int same) {
         if (g != gen) return;
-        if (!ready || tries > 22) {
-            if (tries > 22) { cb.done(new ArrayList<String[]>()); return; }
+        if (!ready || tries > 34) {
+            if (tries > 34) { cb.done(new ArrayList<String[]>()); return; }
             h.postDelayed(() -> poll(g, q, cb, tries + 1, last, same), 300);
             return;
         }
@@ -99,7 +104,7 @@ final class SuggestScraper {
             } catch (Throwable ignored) { }
             final String fkey = key;
             final int s2 = (!rows.isEmpty() && fkey.equals(last)) ? same + 1 : 0;
-            if (s2 >= 1 || (tries >= 16 && !rows.isEmpty())) { cb.done(rows); return; }
+            if (s2 >= 1 || (tries >= 24 && !rows.isEmpty())) { cb.done(rows); return; }
             h.postDelayed(() -> poll(g, q, cb, tries + 1, fkey, s2), 250);
         });
     }

@@ -49,10 +49,11 @@ public final class Auth {
     }
 
     public static boolean loggedIn(Context c) { return cookie(c).contains("APISID"); }
-    public static void save(Context c, String ck) { sp(c).edit().putString("cookie", ck).apply(); }
+    public static void save(Context c, String ck) { sp(c).edit().putString("cookie", ck).apply(); Cache.clear(c); ShortsPool.reset(); }
     public static void logout(Context c) {
         sp(c).edit().clear().apply();
         Cache.clear(c);
+        ShortsPool.reset();
         CookieManager.getInstance().removeAllCookies(null);
     }
 
@@ -309,7 +310,7 @@ public final class Auth {
     }
 
     /** Pastikan sesi login (cookie tersimpan) ada di WebView yang dipakai mesin data; tanpa ini feed jadi tidak sesuai akun. */
-    static void syncCookies(Context c) {
+    public static void syncCookies(Context c) {
         try {
             CookieManager cm = CookieManager.getInstance();
             cm.setAcceptCookie(true);
@@ -412,12 +413,7 @@ public final class Auth {
             try { body = Web.fetchPlain(base + java.net.URLEncoder.encode(q, "UTF-8")); break; }
             catch (IOException e) { lastErr = String.valueOf(e.getMessage()); }
         }
-        if (body == null) {   // cadangan (CORS bisa menolak): saran publik lewat OkHttp
-            okhttp3.Request r = new okhttp3.Request.Builder().url("https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&hl=id&q="
-                    + java.net.URLEncoder.encode(q, "UTF-8")).header("User-Agent", Net.UA).build();
-            try (okhttp3.Response res = Net.CLIENT.newCall(r).execute()) { body = res.body().string(); }
-            catch (IOException e) { throw new IOException(lastErr); }
-        }
+        if (body == null) throw new IOException(lastErr);   // tanpa saran publik: harus milik akun
         int a = body.indexOf('['), b = body.lastIndexOf(']');
         if (a < 0 || b <= a) throw new IOException("format tak dikenal");
         JSONArray top = new JSONArray(body.substring(a, b + 1));

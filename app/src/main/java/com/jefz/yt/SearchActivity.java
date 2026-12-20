@@ -128,7 +128,7 @@ public class SearchActivity extends Activity {
     private void go(String text) {
         text = text.trim();
         if (text.isEmpty()) return;
-        Store.addSearch(this, text);
+        if (!Auth.loggedIn(this)) Store.addSearch(this, text);   // riwayat akun dicatat YouTube sendiri (Auth.recordSearch)
         InputMethodManager im = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
         im.hideSoftInputFromWindow(q.getWindowToken(), 0);
         sl.setVisibility(View.GONE); fl.sr.setVisibility(View.VISIBLE);
@@ -139,11 +139,11 @@ public class SearchActivity extends Activity {
         sl.setVisibility(View.VISIBLE); fl.sr.setVisibility(View.GONE);
         final String s = q.getText().toString().trim();
         final String low = s.toLowerCase();
-        final List<String> local = new ArrayList<>();
-        for (String x : Store.searches(this)) if (s.isEmpty() || x.toLowerCase().contains(low)) local.add(x);
+        final boolean in = Auth.loggedIn(this);
+        final List<String> local = new ArrayList<>();   // riwayat lokal HANYA untuk mode tamu; akun Google = murni dari YouTube
+        if (!in) for (String x : Store.searches(this)) if (s.isEmpty() || x.toLowerCase().contains(low)) local.add(x);
         applySuggest(new ArrayList<String>(), local, new ArrayList<String>(), s.isEmpty());
         if (pending != null) h.removeCallbacks(pending);
-        final boolean in = Auth.loggedIn(this);
         note.setVisibility(View.GONE);
         final boolean empty = s.isEmpty();
         if (empty && !in) return;
@@ -152,9 +152,9 @@ public class SearchActivity extends Activity {
                 if (!q.getText().toString().trim().equals(s)) return;
                 final List<String> acct = new ArrayList<>(); final Set<String> hh = new HashSet<>();
                 for (String[] x : rows) { acct.add(x[0]); if (empty || x[1].equals("1")) hh.add(x[0]); }
-                if (acct.isEmpty() && !empty) { fallbackSuggest(s, local); return; }
+                if (acct.isEmpty()) { fallbackSuggest(s, local); return; }
                 acctHist = hh;
-                applySuggest(acct, local, new ArrayList<String>(), empty);
+                applySuggest(acct, new ArrayList<String>(), new ArrayList<String>(), empty);
                 note.setVisibility(View.GONE);
             });
             h.postDelayed(pending, empty ? 0 : 120);
@@ -177,7 +177,7 @@ public class SearchActivity extends Activity {
                 runOnUiThread(() -> {
                     if (!q.getText().toString().trim().isEmpty()) return;
                     acctHist = hh;
-                    applySuggest(acct, local, pub, true);
+                    applySuggest(acct, new ArrayList<String>(), pub, true);
                     if (acct.isEmpty() && err.length() > 0) { note.setText("Riwayat akun tidak tersedia — " + err); note.setVisibility(View.VISIBLE); }
                     else note.setVisibility(View.GONE);
                 });
@@ -190,7 +190,7 @@ public class SearchActivity extends Activity {
             runOnUiThread(() -> {
                 if (!q.getText().toString().trim().equals(s)) return;
                 acctHist = hh;
-                applySuggest(acct, local, pub, s.isEmpty());
+                applySuggest(acct, new ArrayList<String>(), pub, s.isEmpty());
                 if (acct.isEmpty() && err.length() > 0) { note.setText("Riwayat akun gagal dimuat — " + err); note.setVisibility(View.VISIBLE); }
                 else note.setVisibility(View.GONE);
             });
@@ -204,7 +204,7 @@ public class SearchActivity extends Activity {
         Set<String> seen = new HashSet<>();
         Set<String> lowLocal = new HashSet<>();
         for (String x : local) lowLocal.add(x.toLowerCase());
-        for (String x : acct) if (seen.add(x.toLowerCase())) { sugg.add(x); if (acctHist.contains(x) || lowLocal.contains(x.toLowerCase())) hist.add(x); }
+        for (String x : acct) if (seen.add(x.toLowerCase())) { sugg.add(x); if (acctHist.contains(x)) hist.add(x); }
         for (String x : local) if (seen.add(x.toLowerCase())) { sugg.add(x); hist.add(x); }
         for (String x : pub) if (seen.add(x.toLowerCase())) sugg.add(x);
         sa.notifyDataSetChanged();

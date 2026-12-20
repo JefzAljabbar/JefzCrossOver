@@ -23,3 +23,8 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 - Ubah total dari WebView-overlay menjadi UI native; data & video tetap lewat WebView.
 - Shorts: daftar via WebView, putar di WebView, geser atas/bawah.
 - Sebelumnya (v1.5.7): kaca mini player sebagai latar halaman video, swipe native, kartu feed dari struktur DOM.
+
+### v2.1.7
+- Search: saran & riwayat kini murni dari akun (buka overlay pencarian YouTube seperti v1: klik tombol cari / `#searching`); riwayat lokal & saran publik tidak lagi dicampur saat login.
+- Shorts: cookie akun disinkronkan + dicoba ulang sebelum cadangan; daftar/WebView siaga lama (mis. daftar tamu) dibuang saat login/logout.
+- Home: tidak diubah (sudah dari akun).
