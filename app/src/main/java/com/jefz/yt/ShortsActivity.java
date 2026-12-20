@@ -124,9 +124,6 @@ public class ShortsActivity extends Activity {
         else { msg.setText("Loading…"); ShortsPool.fill(this, 6, this::start); }
     }
 
-    @Override protected void onResume() { super.onResume(); Web.frameCb = frameCb; }
-    @Override protected void onPause() { super.onPause(); if (Web.frameCb == frameCb) Web.frameCb = null; }
-
     private Video curVideo() { return cur >= 0 && cur < list.size() ? list.get(cur) : null; }
 
     /** Bubble aksi di kanan bawah (seperti contoh): suka, komentar, bagikan; kaca bening beraksen. */
@@ -407,6 +404,7 @@ public class ShortsActivity extends Activity {
 
     @Override protected void onPause() {
         super.onPause();
+        if (Web.frameCb == frameCb) Web.frameCb = null;
         active = false;
         pauseCurrent();
     }
@@ -418,6 +416,7 @@ public class ShortsActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        Web.frameCb = frameCb;
         active = true;
         if (started && !paused && !consumed) activate();
     }
