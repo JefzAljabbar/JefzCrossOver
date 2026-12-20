@@ -917,7 +917,7 @@ public class MainActivity extends Activity {
         c.setOrientation(LinearLayout.VERTICAL);
         FrameLayout tf = new FrameLayout(this);
         boolean isP = v.type.equals("p");
-        if (isP) Cards.layers(this, tf, d, 4);
+        if (isP) Cards.layers(this, tf, d, 4, v.thumb);
         ImageView iv = new ImageView(this);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         tf.addView(iv, new FrameLayout.LayoutParams(-1, -1));

@@ -398,15 +398,17 @@ public final class Auth {
     /** Saran + riwayat pencarian akun lewat WebView (InnerTube, same-origin). q kosong = riwayat pencarian akun. {teks, "1" bila dari riwayat}. */
     public static List<String[]> suggest(Context c, String q) throws Exception {
         List<String[]> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
         Exception last = null;
-        for (String client : new String[]{"WEB", "MWEB"}) {   // web desktop lalu mobile (mobile = yang menampilkan riwayat pencarian akun)
+        boolean ok = false;
+        for (String client : new String[]{"MWEB", "WEB"}) {   // mobile dulu (menampilkan riwayat akun), lalu desktop; gabungkan keduanya
             try {
                 String s = raw(c, "search/get_search_suggestions", new JSONObject().put("input", q), false, client);
-                collectSugg(new JSONObject(s), out, new HashSet<>());
-                if (!out.isEmpty()) return out;
+                collectSugg(new JSONObject(s), out, seen);
+                ok = true;
             } catch (Exception e) { last = e; }
         }
-        if (out.isEmpty() && last != null) throw last;
+        if (!ok && last != null) throw last;
         return out;
     }
 

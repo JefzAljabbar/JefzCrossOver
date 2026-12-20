@@ -67,20 +67,29 @@ public final class Cards {
                 .transition(DrawableTransitionOptions.withCrossFade(500)).into(iv);
     }
 
-    /** Efek tumpukan (seperti folder): dua lapisan menyembul di atas thumbnail Mix/playlist. Tinggi tambahan = 2 * stepDp. */
-    static void layers(Activity a, FrameLayout tf, float d, int stepDp) {
+    /**
+     * Efek tumpukan Mix/playlist: 2 lapis thumbnail (potongan atas gambar yang sama, makin ke belakang makin sempit & gelap)
+     * menyembul di atas thumbnail utama, supaya Mix mudah dibedakan dari video. Tinggi tambahan = 2 * stepDp.
+     */
+    static void layers(Activity a, FrameLayout tf, float d, int stepDp, String thumb) {
         int step = Math.round(stepDp * d);
         tf.setPadding(0, step * 2, 0, 0);
-        int[] fill = {0x44FFFFFF, 0x77FFFFFF};
+        tf.setClipToPadding(false); tf.setClipChildren(false);
+        float[] alpha = {0.45f, 0.75f};     // 0 = lapis paling belakang
         float[] inset = {2.5f, 1.25f};
         for (int i = 0; i < 2; i++) {
-            View v = new View(a);
+            ImageView v = new ImageView(a);
+            v.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            v.setAlpha(alpha[i]);
+            v.setColorFilter(0x55000000, PorterDuff.Mode.SRC_OVER);
             GradientDrawable g = new GradientDrawable();
-            g.setColor(fill[i]); g.setStroke(Math.max(1, Math.round(d)), 0x99FFFFFF); g.setCornerRadius(8 * d);
+            g.setColor(0x55FFFFFF); g.setStroke(Math.max(1, Math.round(d)), 0x99FFFFFF); g.setCornerRadius(8 * d);
             v.setBackground(g);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, step * 3, Gravity.TOP);
+            if (thumb != null && !thumb.isEmpty())
+                Glide.with(a).load(thumb).transform(new RoundedCorners(Math.round(8 * d))).into(v);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, step * 4, Gravity.TOP);
             int m = Math.round(inset[i] * step);
-            lp.setMargins(m, i * step, m, 0);
+            lp.setMargins(m, (i - 2) * step, m, 0);   // relatif terhadap kotak berpadding: lapis tampil di area padding atas
             tf.addView(v, lp);
         }
     }
@@ -121,7 +130,7 @@ public final class Cards {
         c.setPadding(p, p, p, p);
         FrameLayout tf = new FrameLayout(a);
         boolean isP = it.type.equals("p");
-        if (isP) layers(a, tf, d, 6);
+        if (isP) layers(a, tf, d, 6, it.thumb);
         ImageView iv = new ImageView(a);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         tf.addView(iv, new FrameLayout.LayoutParams(-1, -1));
@@ -190,7 +199,7 @@ public final class Cards {
         }
         FrameLayout tf = new FrameLayout(a);
         boolean isP = it.type.equals("p");
-        if (isP) layers(a, tf, d, 4);
+        if (isP) layers(a, tf, d, 4, it.thumb);
         ImageView iv = new ImageView(a);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         tf.addView(iv, new FrameLayout.LayoutParams(-1, -1));

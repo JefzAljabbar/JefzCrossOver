@@ -174,35 +174,46 @@ public class SearchActivity extends Activity {
         if (deepRunning || destroyed || !Auth.loggedIn(this)) return;
         deepRunning = true;
         new Thread(() -> {
+            java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(4);
             try {
                 final LinkedHashSet<String> col = new LinkedHashSet<>();
                 final Set<String> low = new HashSet<>();
                 for (String x : recent) if (low.add(x.toLowerCase())) col.add(x);
-                java.util.ArrayDeque<String> qd = new java.util.ArrayDeque<>();
                 final String chars = "abcdefghijklmnopqrstuvwxyz0123456789";
-                for (char ch : chars.toCharArray()) qd.add(String.valueOf(ch));
-                int calls = 0, fails = 0, pubAt = col.size();
-                while (!qd.isEmpty() && calls < 200 && fails < 8 && !destroyed) {
-                    String pre = qd.poll(); calls++;
-                    List<String> hits = new ArrayList<>();
-                    try { for (String[] x : Auth.suggest(this, pre)) if (x[1].equals("1")) hits.add(x[0]); } catch (Throwable e) { fails++; continue; }
-                    if (hits.isEmpty()) {   // jalur cadangan: penanda tipe riwayat (143) dari endpoint saran
-                        try { for (String[] x : Auth.suggestFlagged(this, pre)) if (x[1].equals("1")) hits.add(x[0]); } catch (Throwable ignored) { }
+                List<String> level = new ArrayList<>();
+                for (char ch : chars.toCharArray()) level.add(String.valueOf(ch));
+                final java.util.concurrent.atomic.AtomicInteger fails = new java.util.concurrent.atomic.AtomicInteger();
+                int calls = 0, depth = 0;
+                boolean complete = true;
+                while (!level.isEmpty() && depth < 3 && !destroyed) {
+                    if (calls + level.size() > 400) { complete = false; level = level.subList(0, Math.max(0, 400 - calls)); if (level.isEmpty()) break; }
+                    List<java.util.concurrent.Callable<Object[]>> jobs = new ArrayList<>();
+                    for (final String pre : level) jobs.add(() -> {
+                        List<String> hits = new ArrayList<>();
+                        try { for (String[] x : Auth.suggest(this, pre)) if (x[1].equals("1")) hits.add(x[0]); } catch (Throwable e) { fails.incrementAndGet(); }
+                        try { for (String[] x : Auth.suggestFlagged(this, pre)) if (x[1].equals("1") && !hits.contains(x[0])) hits.add(x[0]); } catch (Throwable ignored) { }
+                        return new Object[]{pre, hits};
+                    });
+                    calls += level.size();
+                    List<String> next = new ArrayList<>();
+                    for (java.util.concurrent.Future<Object[]> f : ex.invokeAll(jobs)) {
+                        Object[] r = f.get();
+                        @SuppressWarnings("unchecked") List<String> hits = (List<String>) r[1];
+                        for (String x : hits) if (low.add(x.toLowerCase())) col.add(x);
+                        if (hits.size() >= 4) for (char ch : chars.toCharArray()) next.add(r[0] + String.valueOf(ch));   // awalan penuh: perdalam
                     }
-                    for (String x : hits) if (low.add(x.toLowerCase())) col.add(x);
-                    if (hits.size() >= 7 && pre.length() < 3) for (char ch : chars.toCharArray()) qd.add(pre + ch);
-                    if (col.size() != pubAt) {
-                        pubAt = col.size();
-                        appendHist(col);
-                        runOnUiThread(() -> { if (!destroyed && q.getText().toString().trim().isEmpty()) showAccount("", new LinkedHashSet<>(histCache), ""); });
-                    }
+                    appendHist(col); saveHist();
+                    runOnUiThread(() -> { if (!destroyed && q.getText().toString().trim().isEmpty()) showAccount("", new LinkedHashSet<>(histCache), ""); });
+                    if (fails.get() > level.size() * 2 / 3 + 8) { complete = false; break; }
+                    level = next; depth++;
                 }
-                if (qd.isEmpty() && fails < 8 && !destroyed && !col.isEmpty()) {   // selesai penuh: buang entri lama yang sudah dihapus dari akun
+                if (complete && level.isEmpty() && !destroyed && !col.isEmpty()) {   // selesai penuh: buang entri lama yang sudah dihapus dari akun
                     histCache = new ArrayList<>(col);
                     saveHist();
                     runOnUiThread(() -> { if (!destroyed && q.getText().toString().trim().isEmpty()) showAccount("", new LinkedHashSet<>(histCache), ""); });
-                } else saveHist();
-            } finally { deepRunning = false; }
+                }
+            } catch (Throwable ignored) {
+            } finally { ex.shutdownNow(); deepRunning = false; }
         }).start();
     }
 
