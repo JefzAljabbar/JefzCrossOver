@@ -43,9 +43,9 @@ final class FeedList {
     private final Runnable warmR = this::doWarm;
     private void doWarm() {
         if (!lv.isShown()) return;
-        int f = lv.getFirstVisiblePosition(), n = Math.max(lv.getChildCount(), 3);
+        int f = lv.getFirstVisiblePosition();
         List<Video> vs = new ArrayList<>();
-        for (int i = Math.max(0, f); i < Math.min(shown.size(), f + n); i++) vs.add(shown.get(i));
+        for (int i = Math.max(0, f); i < shown.size() && vs.size() < 40; i++) vs.add(shown.get(i));   // dari yang terlihat ke bawah; VideoPool memilih N video
         VideoPool.warm(a, vs);
     }
     /** Siapkan video teratas yang terlihat setelah daftar diam sebentar. */

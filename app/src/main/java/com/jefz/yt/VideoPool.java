@@ -17,13 +17,17 @@ import java.util.Map;
 final class VideoPool {
     private VideoPool() { }
 
-    static final int N = 2;
+    /** Jumlah video siaga (dari yang terlihat ke bawah). Tiap video memakai satu WebView: kecilkan bila HP terasa berat. */
+    static final int N = 10;
     private static final Map<String, Web.HostView> m = new LinkedHashMap<>();
+    private static final List<String> queue = new ArrayList<>();
+    private static Context appCtx;
+    private static boolean pumping;
 
-    /** Siapkan video "v" pertama dari daftar (thread utama). Yang tidak lagi diinginkan dibuang. */
+    /** Siapkan N video "v" dari daftar (thread utama): resolusi terendah (144p), cuma buffer sedikit. Yang tidak lagi diinginkan dibuang. */
     static void warm(Context c, List<Video> vs) {
         if (ShortsPool.parkRoot == null || !AppPrefs.on(c, "video_prefetch")) return;
-        final Context app = c.getApplicationContext();
+        appCtx = c.getApplicationContext();
         String cur = Streams.vid(PlayerHolder.url);
         List<String> want = new ArrayList<>();
         for (Video v : vs) if ("v".equals(v.type) && want.size() < N && !v.id.equals(cur) && !want.contains(v.id)) want.add(v.id);
@@ -31,19 +35,29 @@ final class VideoPool {
             Map.Entry<String, Web.HostView> e = it.next();
             if (!want.contains(e.getKey())) { it.remove(); destroy(e.getValue()); }
         }
-        for (final String id : want) {
-            if (m.containsKey(id)) continue;
+        queue.clear();
+        for (String id : want) if (!m.containsKey(id)) queue.add(id);
+        if (!pumping && !queue.isEmpty()) { pumping = true; pump(); }
+    }
+
+    /** Muat satu per satu (jeda 700 ms) supaya tidak ada lonjakan jaringan/CPU. */
+    private static void pump() {
+        if (queue.isEmpty() || appCtx == null || ShortsPool.parkRoot == null) { pumping = false; return; }
+        final String id = queue.remove(0);
+        final Context app = appCtx;
+        if (!m.containsKey(id)) {
             Web.HostView w = Web.mk(app, id);
             w.setAlpha(0.01f);
             ShortsPool.parkRoot.addView(w, 0, new ViewGroup.LayoutParams(-1, -1));
             m.put(id, w);
-            w.loadUrl("https://m.youtube.com/watch?v=" + id + "&jzh=1&jzq=" + Streams.quality(app));
+            w.loadUrl("https://m.youtube.com/watch?v=" + id + "&jzh=1&jzl=144&jzq=" + Streams.quality(app));
             new Thread(() -> { try { Streams.info(app, "https://www.youtube.com/watch?v=" + id); } catch (Throwable ignored) { } }).start();
         }
+        Web.ui.postDelayed(VideoPool::pump, 700);
     }
 
     /** Ambil WebView siaga untuk video ini (null bila tidak ada). */
-    static Web.HostView take(String id) { return m.remove(id); }
+    static Web.HostView take(String id) { queue.remove(id); return m.remove(id); }
 
     static void dropView(android.webkit.WebView v) {
         for (Iterator<Map.Entry<String, Web.HostView>> it = m.entrySet().iterator(); it.hasNext(); ) {

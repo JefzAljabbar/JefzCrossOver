@@ -178,7 +178,7 @@ public final class Web {
     private static final String PJS =
             "(function(){if(window.jz)return;if(/[?&]jzh=1/.test(location.search))window.__JZ_HOLD=1;var jz=window.jz={vid:'',wq:0,qt:0,want:!window.__JZ_HOLD,hold:window.__JZ_HOLD?1:0};" +
             "var HP=HTMLMediaElement.prototype,op=HP.pause;jz.rp=function(v){op.call(v)};" +
-            "var jq=location.search.match(/[?&]jzq=(\\d+)/);if(jq){jz.lo=1;jz.wq=+jq[1];jz.t0=Date.now();jz.ln=0}" +
+            "var jq=location.search.match(/[?&]jzq=(\\d+)/);if(jq){jz.lo=1;jz.wq=+jq[1];jz.t0=Date.now();jz.ln=0;var jl=location.search.match(/[?&]jzl=(\\d+)/);jz.lm=jl?+jl[1]:240}" +
             "HP.pause=function(){if(jz.want!==false)return;op.call(this)};" +
             "var AK=['adPlacements','playerAds','adSlots','adBreakHeartbeatParams','adBreakParams'];" +
             "function pr(o){try{if(window.jz&&jz.ab===0)return o;if(o&&typeof o==='object'){for(var i=0;i<AK.length;i++)if(AK[i] in o)delete o[AK[i]];if(o.playerResponse)pr(o.playerResponse);if(o.response&&o.response.playerResponse)pr(o.response.playerResponse)}}catch(e){}return o}" +
@@ -202,7 +202,7 @@ public final class Web {
             "var a=p.getAvailableQualityLevels(),best=null;for(var i=0;i<a.length;i++){var x=L[a[i]];if(x&&x<=h&&(!best||x>L[best]))best=a[i]}" +
             "if(!best||p.getPlaybackQuality()===best)return;p.setPlaybackQualityRange(best,best);p.setPlaybackQuality(best)}catch(e){}}" +
             "function setQA(){var p=P();if(!p)return;try{var a=p.getAvailableQualityLevels(),mn=null,mx=null;for(var i=0;i<a.length;i++){var x=L[a[i]];if(!x)continue;if(!mx||x>L[mx])mx=a[i];if(x>=480&&(!mn||x<L[mn]))mn=a[i]}if(mn&&mx)p.setPlaybackQualityRange(mn,mx)}catch(e){}}" +
-            "function lowQ(a){var b=null,i,x;for(i=0;i<a.length;i++){x=L[a[i]];if(x&&x>=240&&(!b||x<L[b]))b=a[i]}if(!b)for(i=0;i<a.length;i++){x=L[a[i]];if(x&&(!b||x>L[b]))b=a[i]}return b}" +
+            "function lowQ(a){var b=null,i,x;for(i=0;i<a.length;i++){x=L[a[i]];if(x&&x>=(jz.lm||240)&&(!b||x<L[b]))b=a[i]}if(!b)for(i=0;i<a.length;i++){x=L[a[i]];if(x&&(!b||x>L[b]))b=a[i]}return b}" +
             "jz.qa=function(){jz.wq=-1;jz.qt=0;jz.qn=0;setQA()};" +
             "jz.play=function(){jz.want=true;var v=V();if(v){var r=v.play();if(r&&r.catch)r.catch(function(){})}};" +
             "jz.pause=function(){jz.want=false;var v=V();if(v)jz.rp(v)};" +
