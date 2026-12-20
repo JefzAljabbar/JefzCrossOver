@@ -34,7 +34,7 @@ public final class WebPlayer extends SimpleBasePlayer {
     private long pos, dur = C.TIME_UNSET, buf;
     private float speed = 1f, reqSpeed = 1f;
     private int reqQ;
-    private boolean fresh, started;
+    private boolean fresh, started, qPend;
     private long lastKick;
     private long pausedSince;
     private int sCnt, eCnt;
@@ -80,7 +80,7 @@ public final class WebPlayer extends SimpleBasePlayer {
             vw = j.optInt("w"); vh = j.optInt("h");
             if (fresh) {   // halaman baru siap: kirim kualitas/kecepatan/putar yang diminta (sebelum ini skrip halaman belum ada)
                 fresh = false; speed = reqSpeed;
-                Web.js("jz.q(" + reqQ + ")"); Web.js("jz.rate(" + reqSpeed + ")"); if (want) Web.js("jz.play()");
+                qPend = reqQ > 0; Web.js("jz.rate(" + reqSpeed + ")"); if (want) Web.js("jz.play()");
             } else speed = (float) j.optDouble("r", 1);
             // Jangan percaya "pause" dari halaman: YouTube sering menjeda sendiri. Hanya perintah native yang mengubah `want`.
             long now = System.currentTimeMillis();
@@ -90,6 +90,7 @@ public final class WebPlayer extends SimpleBasePlayer {
                 if (now - pausedSince > 2000 && now - lastKick > 4000) { lastKick = now; Web.js("jz.play()"); }
             }
             if (p && !s && !fresh && j.optInt("rs") >= 3 && dur != C.TIME_UNSET) started = true;   // sudah benar-benar mulai jalan
+            if (started && qPend) { qPend = false; Web.js("jz.q(" + reqQ + ")"); }   // kualitas dipasang SETELAH video jalan: mengganti kualitas di awal memaksa buffer ulang
             if (s) sCnt++; else sCnt = 0;
             if (e) eCnt++; else eCnt = 0;
             st = (e && eCnt >= 2) ? Player.STATE_ENDED : (sCnt >= 3 || dur == C.TIME_UNSET || (want && !started)) ? Player.STATE_BUFFERING : Player.STATE_READY;
