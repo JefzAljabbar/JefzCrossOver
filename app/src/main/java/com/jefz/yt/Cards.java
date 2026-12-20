@@ -73,33 +73,28 @@ public final class Cards {
      */
     static void layers(Activity a, FrameLayout tf, float d, int stepDp, String thumb) {
         int step = Math.round(stepDp * d);
-        int n = Math.max(3, Math.round(stepDp * 0.55f * d));   // bingkai kartu depan di sekeliling thumbnail
+        int n = Math.max(4, Math.round(stepDp * 0.6f * d));   // bingkai kartu depan di sekeliling thumbnail
         tf.setPadding(n, step * 2 + n, n, n);
         tf.setClipToPadding(false); tf.setClipChildren(false);
-        float[] inset = {2.4f, 1.2f};     // kartu belakang makin sempit
-        float[] alpha = {0.6f, 0.85f};
+        int base = JTheme.text() & 0x00FFFFFF;   // warna mengikuti tema (putih di tema gelap, hitam di tema terang)
+        int[] fill = {0x66, 0xA0, 0xE0};         // kartu belakang -> tengah -> depan: makin ke depan makin pekat
+        float[] inset = {2.4f, 1.2f};
         float rad = 12 * d;
-        for (int i = 0; i < 2; i++) {   // kartu belakang: terang & jelas terlihat
-            ImageView v = new ImageView(a);
-            v.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            v.setAlpha(alpha[i]);
+        int stroke = Math.max(2, Math.round(1.5f * d));
+        for (int i = 0; i < 3; i++) {
+            View v = new View(a);
             GradientDrawable g = new GradientDrawable();
-            g.setColor(0xFF6A6A6A); g.setStroke(Math.max(2, Math.round(1.5f * d)), 0xFFFFFFFF); g.setCornerRadius(rad);
+            g.setColor((fill[i] << 24) | base);
+            g.setStroke(stroke, 0xFF000000 | (i == 2 ? 0x222222 : 0x555555));   // garis pemisah gelap antar kartu
+            g.setCornerRadius(rad);
             v.setBackground(g);
-            if (thumb != null && !thumb.isEmpty())
-                Glide.with(a).load(thumb).transform(new RoundedCorners(Math.round(rad))).into(v);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -1);
-            int m = Math.round(inset[i] * step) - n;
-            lp.setMargins(m, (i - 2) * step, m, -n);
+            if (i < 2) {
+                int m = Math.round(inset[i] * step) - n;
+                lp.setMargins(m, (i - 2) * step, m, -n);   // relatif terhadap kotak berpadding: tampil di area padding atas
+            } else lp.setMargins(-n, 0, -n, -n);            // kartu depan = bingkai thumbnail
             tf.addView(v, lp);
         }
-        View front = new View(a);   // kartu depan (bingkai thumbnail)
-        GradientDrawable fg = new GradientDrawable();
-        fg.setColor(0xFF4A4A4A); fg.setStroke(Math.max(2, Math.round(1.5f * d)), 0xFFFFFFFF); fg.setCornerRadius(rad);
-        front.setBackground(fg);
-        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(-1, -1);
-        fp.setMargins(-n, 0, -n, -n);
-        tf.addView(front, fp);
     }
 
     /** Lencana kecil di pojok kanan bawah thumbnail (durasi / Mix). */
