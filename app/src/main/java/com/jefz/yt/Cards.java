@@ -68,30 +68,39 @@ public final class Cards {
     }
 
     /**
-     * Efek tumpukan Mix/playlist: 2 lapis thumbnail (potongan atas gambar yang sama, makin ke belakang makin sempit & gelap)
-     * menyembul di atas thumbnail utama, supaya Mix mudah dibedakan dari video. Tinggi tambahan = 2 * stepDp.
+     * Mix/playlist = FOLDER: thumbnail ada di dalam kartu (bingkai), dan di belakangnya masih ada 2 kartu lagi yang menyembul
+     * di atas. Tinggi tambahan = 2 * stepDp. Dua kartu belakang berisi potongan thumbnail yang sama (redup).
      */
     static void layers(Activity a, FrameLayout tf, float d, int stepDp, String thumb) {
         int step = Math.round(stepDp * d);
-        tf.setPadding(0, step * 2, 0, 0);
+        int n = Math.max(2, Math.round(stepDp * 0.6f * d));   // bingkai kartu depan di sekeliling thumbnail
+        tf.setPadding(n, step * 2 + n, n, n);
         tf.setClipToPadding(false); tf.setClipChildren(false);
-        float[] alpha = {0.45f, 0.75f};     // 0 = lapis paling belakang
-        float[] inset = {2.5f, 1.25f};
-        for (int i = 0; i < 2; i++) {
+        float[] inset = {2.6f, 1.3f};
+        float[] alpha = {0.5f, 0.8f};
+        float rad = 12 * d;
+        for (int i = 0; i < 2; i++) {   // kartu belakang
             ImageView v = new ImageView(a);
             v.setScaleType(ImageView.ScaleType.CENTER_CROP);
             v.setAlpha(alpha[i]);
-            v.setColorFilter(0x55000000, PorterDuff.Mode.SRC_OVER);
+            v.setColorFilter(0x66000000, PorterDuff.Mode.SRC_OVER);
             GradientDrawable g = new GradientDrawable();
-            g.setColor(0x55FFFFFF); g.setStroke(Math.max(1, Math.round(d)), 0x99FFFFFF); g.setCornerRadius(8 * d);
+            g.setColor(0xFF2A2A2A); g.setStroke(Math.max(1, Math.round(d)), 0xAAFFFFFF); g.setCornerRadius(rad);
             v.setBackground(g);
             if (thumb != null && !thumb.isEmpty())
-                Glide.with(a).load(thumb).transform(new RoundedCorners(Math.round(8 * d))).into(v);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, step * 4, Gravity.TOP);
-            int m = Math.round(inset[i] * step);
-            lp.setMargins(m, (i - 2) * step, m, 0);   // relatif terhadap kotak berpadding: lapis tampil di area padding atas
+                Glide.with(a).load(thumb).transform(new RoundedCorners(Math.round(rad))).into(v);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -1);
+            int m = Math.round(inset[i] * step) - n;
+            lp.setMargins(m, (i - 2) * step, m, -n);   // relatif terhadap kotak berpadding
             tf.addView(v, lp);
         }
+        View front = new View(a);   // kartu depan (bingkai thumbnail)
+        GradientDrawable fg = new GradientDrawable();
+        fg.setColor(0xDD3A3A3A); fg.setStroke(Math.max(1, Math.round(d)), 0xCCFFFFFF); fg.setCornerRadius(rad);
+        front.setBackground(fg);
+        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(-1, -1);
+        fp.setMargins(-n, 0, -n, -n);
+        tf.addView(front, fp);
     }
 
     /** Lencana kecil di pojok kanan bawah thumbnail (durasi / Mix). */
@@ -129,7 +138,7 @@ public final class Cards {
         int p = Math.round(8 * d);
         c.setPadding(p, p, p, p);
         FrameLayout tf = new FrameLayout(a);
-        boolean isP = it.type.equals("p");
+        boolean isP = it.isMix();
         if (isP) layers(a, tf, d, 6, it.thumb);
         ImageView iv = new ImageView(a);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -198,7 +207,7 @@ public final class Cards {
             return r;
         }
         FrameLayout tf = new FrameLayout(a);
-        boolean isP = it.type.equals("p");
+        boolean isP = it.isMix();
         if (isP) layers(a, tf, d, 4, it.thumb);
         ImageView iv = new ImageView(a);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);

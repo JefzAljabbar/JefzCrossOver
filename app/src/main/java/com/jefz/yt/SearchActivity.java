@@ -138,7 +138,7 @@ public class SearchActivity extends Activity {
 
     private volatile List<String> histCache = new ArrayList<>();   // riwayat akun terakhir yang berhasil dimuat (kotak kosong)
     private volatile boolean destroyed, deepRunning;
-    private static final String DEEP_KEY = "acct_search_hist";
+    private static final String DEEP_KEY = "acct_search_hist2";
 
     private android.content.SharedPreferences store() { return getSharedPreferences("store", MODE_PRIVATE); }
 
@@ -190,8 +190,8 @@ public class SearchActivity extends Activity {
                     List<java.util.concurrent.Callable<Object[]>> jobs = new ArrayList<>();
                     for (final String pre : level) jobs.add(() -> {
                         List<String> hits = new ArrayList<>();
-                        try { for (String[] x : Auth.suggest(this, pre)) if (x[1].equals("1")) hits.add(x[0]); } catch (Throwable e) { fails.incrementAndGet(); }
-                        try { for (String[] x : Auth.suggestFlagged(this, pre)) if (x[1].equals("1") && !hits.contains(x[0])) hits.add(x[0]); } catch (Throwable ignored) { }
+                        // HANYA entri bertipe riwayat (143) dari server; saran umum/rekomendasi tidak pernah ikut
+                        try { for (String[] x : Auth.suggestFlagged(this, pre)) if (x[1].equals("1") && !hits.contains(x[0])) hits.add(x[0]); } catch (Throwable e) { fails.incrementAndGet(); }
                         return new Object[]{pre, hits};
                     });
                     calls += level.size();

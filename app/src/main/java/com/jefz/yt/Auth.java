@@ -266,6 +266,11 @@ public final class Auth {
                     out.add(new Video(id, t == null ? "" : t.toString(), "", u == null ? "" : u.toString(), "", "", "c"));
                     return;
                 }
+                String vidOfMix = "";
+                if (isV) {   // kartu Mix yang datang sebagai video: ada playlistId berawalan RD di endpoint-nya
+                    String rd = rdPid(lv);
+                    if (!rd.isEmpty()) { vidOfMix = id; id = rd; isV = false; isP = true; }
+                }
                 if ((isV || isP) && !id.isEmpty() && seen.add(id)) {
                     Object t = p(lv, "metadata", "lockupMetadataViewModel", "title", "content");
                     Object ch = p(lv, "metadata", "lockupMetadataViewModel", "metadata", "contentMetadataViewModel",
@@ -284,8 +289,9 @@ public final class Auth {
                     if (isP) {
                         Object u = p(lv, "contentImage", "collectionThumbnailViewModel", "primaryThumbnail", "thumbnailViewModel", "image", "sources", "#0", "url");
                         th = u != null ? u.toString() : (id.startsWith("RD") && id.length() == 13 ? ytimg(id.substring(2)) : "");
+                        if (!vidOfMix.isEmpty()) th = ytimg(vidOfMix);
                     }
-                    out.add(new Video(id, t == null ? "" : t.toString(), ch == null ? "" : ch.toString(), th, mt.toString(), isP ? watchVid(lv) : durIn(lv.opt("contentImage")), isP ? "p" : "v"));
+                    out.add(new Video(id, t == null ? "" : t.toString(), ch == null ? "" : ch.toString(), th, mt.toString(), isP ? (vidOfMix.isEmpty() ? watchVid(lv) : vidOfMix) : durIn(lv.opt("contentImage")), isP ? "p" : "v"));
                 }
                 return;
             }
@@ -398,17 +404,15 @@ public final class Auth {
     /** Saran + riwayat pencarian akun lewat WebView (InnerTube, same-origin). q kosong = riwayat pencarian akun. {teks, "1" bila dari riwayat}. */
     public static List<String[]> suggest(Context c, String q) throws Exception {
         List<String[]> out = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
         Exception last = null;
-        boolean ok = false;
-        for (String client : new String[]{"MWEB", "WEB"}) {   // mobile dulu (menampilkan riwayat akun), lalu desktop; gabungkan keduanya
+        for (String client : new String[]{"WEB", "MWEB"}) {   // web desktop lalu mobile (mobile = yang menampilkan riwayat pencarian akun)
             try {
                 String s = raw(c, "search/get_search_suggestions", new JSONObject().put("input", q), false, client);
-                collectSugg(new JSONObject(s), out, seen);
-                ok = true;
+                collectSugg(new JSONObject(s), out, new HashSet<>());
+                if (!out.isEmpty()) return out;
             } catch (Exception e) { last = e; }
         }
-        if (!ok && last != null) throw last;
+        if (out.isEmpty() && last != null) throw last;
         return out;
     }
 
@@ -487,6 +491,21 @@ public final class Auth {
             if (!t.isEmpty()) out.add(t);
         }
         return out;
+    }
+
+    /** playlistId berawalan RD (Mix) di dalam objek, atau "". */
+    private static String rdPid(Object o) {
+        if (o instanceof JSONObject) {
+            JSONObject j = (JSONObject) o;
+            String pid = j.optString("playlistId");
+            if (pid.startsWith("RD")) return pid;
+            Iterator<String> k = j.keys();
+            while (k.hasNext()) { String r = rdPid(j.opt(k.next())); if (!r.isEmpty()) return r; }
+        } else if (o instanceof JSONArray) {
+            JSONArray a = (JSONArray) o;
+            for (int i = 0; i < a.length(); i++) { String r = rdPid(a.opt(i)); if (!r.isEmpty()) return r; }
+        }
+        return "";
     }
 
     /** videoId awal dari watchEndpoint di dalam objek (untuk Mix/playlist). */
