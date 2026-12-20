@@ -337,6 +337,16 @@ public final class Web {
         ui.post(() -> { if (pl != null) { pl.evaluateJavascript("window.jz&&jz.pause()", null); pl.loadUrl("about:blank"); } curVid = ""; });
     }
 
+    /** Setelah WebView dipindah induk, Chromium bisa menjeda video sesaat: bangunkan & putar lagi segera (bukan menunggu 2 detik). */
+    static void revive() {
+        final String k = "window.jz&&jz.want&&!jz.hold&&(function(){var v=document.querySelector('video.video-stream')||document.querySelector('video');if(v&&v.paused)jz.play()})()";
+        for (int t : new int[]{0, 50, 150, 350, 700, 1200}) ui.postDelayed(() -> {
+            if (pl == null) return;
+            try { pl.onResume(); pl.resumeTimers(); } catch (Throwable ignored) { }
+            pl.evaluateJavascript(k, null);
+        }, t);
+    }
+
     /** Pasang WebView pemutar ke wadah (lepas dari induk lama). */
     public static void attach(ViewGroup box) {
         HostView w = player(box.getContext());
@@ -344,6 +354,7 @@ public final class Web {
         if (w.getParent() == box && w.getLayoutParams() != null && w.getLayoutParams().width == -1) return;
         if (w.getParent() instanceof ViewGroup) ((ViewGroup) w.getParent()).removeView(w);
         box.addView(w, 0, new ViewGroup.LayoutParams(-1, -1));
+        revive();
     }
 
     /** Parkir 1x1 piksel di layar utama supaya tetap "menempel" ke window saat jadi mini player / di latar. */
@@ -354,6 +365,7 @@ public final class Web {
         pl.setScaleX(1f); pl.setScaleY(1f);
         root.addView(pl, new ViewGroup.LayoutParams(1, 1));
         pl.setAlpha(0.01f);
+        revive();
     }
 
     /** Mini player: WebView tetap berukuran penuh (viewport sama dgn pemutar) lalu diperkecil secara visual ke kotak mini. */
@@ -365,6 +377,7 @@ public final class Web {
         if (w.getParent() != box || lp == null || lp.width != fullW || lp.height != fh) {
             if (w.getParent() instanceof ViewGroup) ((ViewGroup) w.getParent()).removeView(w);
             box.addView(w, 0, new FrameLayout.LayoutParams(fullW, fh));
+            revive();
         }
         w.setPivotX(0f); w.setPivotY(0f);
         float s = boxW / (float) fullW;

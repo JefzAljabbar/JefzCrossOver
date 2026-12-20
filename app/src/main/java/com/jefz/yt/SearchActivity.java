@@ -147,6 +147,7 @@ public class SearchActivity extends Activity {
         note.setVisibility(View.GONE);
         final boolean empty = s.isEmpty();
         if (empty && !in) return;
+        if (empty) { fallbackSuggest(s, local); return; }   // riwayat kosong-ketik: jalur akun langsung (cepat); halaman YouTube jadi cadangan
         if (scraper != null) {   // sumber utama: tampilan pencarian YouTube di WebView
             pending = () -> scraper.query(s, rows -> {
                 if (!q.getText().toString().trim().equals(s)) return;
@@ -171,14 +172,28 @@ public class SearchActivity extends Activity {
             final List<String> acct = new ArrayList<>(), pub = new ArrayList<>();
             final Set<String> hh = new HashSet<>();
             final StringBuilder err = new StringBuilder();
-            if (empty) {   // riwayat pencarian akun: hanya entri yang benar-benar ditandai riwayat oleh YouTube (tanpa saran palsu)
+            if (empty) {   // riwayat pencarian akun: beberapa jalur, semuanya memakai sesi login akun
                 try { for (String[] x : Auth.suggest(this, "")) if (x[1].equals("1")) { acct.add(x[0]); hh.add(x[0]); } }
-                catch (Throwable e) { err.append(e.getMessage()); }
+                catch (Throwable e) { err.append("InnerTube: ").append(e.getMessage()); }
+                if (acct.isEmpty()) try { for (String x : Auth.accountSuggest(this, "")) { acct.add(x); hh.add(x); } }
+                catch (Throwable e) { err.append(" | WebView: ").append(e.getMessage()); }
+                if (acct.isEmpty()) try { for (String x : Auth.accountSuggestOk(this, "")) { acct.add(x); hh.add(x); } }
+                catch (Throwable e) { err.append(" | OkHttp: ").append(e.getMessage()); }
                 runOnUiThread(() -> {
                     if (!q.getText().toString().trim().isEmpty()) return;
                     acctHist = hh;
                     applySuggest(acct, new ArrayList<String>(), pub, true);
-                    if (acct.isEmpty() && err.length() > 0) { note.setText("Riwayat akun tidak tersedia — " + err); note.setVisibility(View.VISIBLE); }
+                    if (acct.isEmpty() && scraper != null) {   // cadangan terakhir: baca overlay pencarian YouTube di WebView
+                        scraper.query("", rows -> {
+                            if (!q.getText().toString().trim().isEmpty()) return;
+                            final List<String> a2 = new ArrayList<>(); final Set<String> h2 = new HashSet<>();
+                            for (String[] x : rows) { a2.add(x[0]); h2.add(x[0]); }
+                            acctHist = h2;
+                            applySuggest(a2, new ArrayList<String>(), new ArrayList<String>(), true);
+                            if (a2.isEmpty()) { note.setText("Riwayat akun tidak terbaca" + (err.length() > 0 ? " — " + err : " (kosong)")); note.setVisibility(View.VISIBLE); }
+                            else note.setVisibility(View.GONE);
+                        });
+                    } else if (acct.isEmpty()) { note.setText("Riwayat akun tidak terbaca" + (err.length() > 0 ? " — " + err : " (kosong)")); note.setVisibility(View.VISIBLE); }
                     else note.setVisibility(View.GONE);
                 });
                 return;

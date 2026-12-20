@@ -28,3 +28,7 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 - Search: saran & riwayat kini murni dari akun (buka overlay pencarian YouTube seperti v1: klik tombol cari / `#searching`); riwayat lokal & saran publik tidak lagi dicampur saat login.
 - Shorts: cookie akun disinkronkan + dicoba ulang sebelum cadangan; daftar/WebView siaga lama (mis. daftar tamu) dibuang saat login/logout.
 - Home: tidak diubah (sudah dari akun).
+
+### v2.1.8
+- Search: riwayat akun (kotak kosong) kini dicoba lewat jalur akun langsung (InnerTube → WebView → OkHttp), baru overlay pencarian YouTube sebagai cadangan; bila semua gagal, alasannya tampil di bawah kotak cari.
+- Video player: saat mini player ditarik jadi pemutar penuh, video langsung dibangunkan & diputar ulang setelah WebView dipindah (tidak lagi menunggu ±2 detik).
