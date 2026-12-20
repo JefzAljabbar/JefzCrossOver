@@ -39,3 +39,6 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 
 ### v2.1.10
 - Search: riwayat akun diambil dari saran server untuk kotak kosong (jalur yang terbukti muncul); mengetik hanya menyaring riwayat akun itu (tanpa saran umum).
+
+### v2.1.11
+- Search: riwayat akun langsung tampil saat halaman dibuka (disimpan di perangkat, diperbarui dari YouTube; bila server tak memberi riwayat untuk kotak kosong, dikumpulkan dari awalan a–z). Mengetik: riwayat akun dulu, lalu saran global YouTube.

@@ -129,14 +129,35 @@ public class SearchActivity extends Activity {
     private void go(String text) {
         text = text.trim();
         if (text.isEmpty()) return;
-        if (!Auth.loggedIn(this)) Store.addSearch(this, text);   // riwayat akun dicatat YouTube sendiri (Auth.recordSearch)
+        if (!Auth.loggedIn(this)) Store.addSearch(this, text); else addHist(java.util.Collections.singletonList(text), true);   // riwayat akun dicatat YouTube sendiri (Auth.recordSearch)
         InputMethodManager im = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
         im.hideSoftInputFromWindow(q.getWindowToken(), 0);
         sl.setVisibility(View.GONE); fl.sr.setVisibility(View.VISIBLE);
         fl.load(FeedList.search(this, text, null));
     }
 
-    private volatile List<String> histCache = new ArrayList<>();   // riwayat akun terakhir yang berhasil dimuat (kotak kosong)
+    private volatile List<String> histCache = new ArrayList<>();   // riwayat akun (disimpan di perangkat supaya langsung siap saat halaman dibuka)
+    private int hgen;
+
+    private List<String> loadPersist() {
+        List<String> r = new ArrayList<>();
+        try { JSONArray a = new JSONArray(getSharedPreferences("acct_hist", MODE_PRIVATE).getString("h", "[]")); for (int i = 0; i < a.length(); i++) r.add(a.getString(i)); }
+        catch (Throwable ignored) { }
+        return r;
+    }
+
+    private synchronized void addHist(java.util.Collection<String> xs, boolean front) {
+        LinkedHashSet<String> n = new LinkedHashSet<>();
+        if (front) n.addAll(xs);
+        n.addAll(histCache);
+        if (!front) n.addAll(xs);
+        List<String> l = new ArrayList<>(n);
+        if (l.size() > 80) l = new ArrayList<>(l.subList(0, 80));
+        histCache = l;
+        JSONArray a = new JSONArray();
+        for (String x : l) a.put(x);
+        getSharedPreferences("acct_hist", MODE_PRIVATE).edit().putString("h", a.toString()).apply();
+    }
 
     private void showSuggest() {
         sl.setVisibility(View.VISIBLE); fl.sr.setVisibility(View.GONE);
@@ -144,15 +165,18 @@ public class SearchActivity extends Activity {
         final String low = s.toLowerCase();
         final boolean in = Auth.loggedIn(this);
         note.setVisibility(View.GONE);
+        hgen++;
         if (pending != null) h.removeCallbacks(pending);
-        if (!in) {   // tamu: hanya riwayat lokal
+        if (!in) {   // tamu: riwayat lokal + saran umum
             final List<String> local = new ArrayList<>();
             for (String x : Store.searches(this)) if (s.isEmpty() || x.toLowerCase().contains(low)) local.add(x);
             acctHist = new HashSet<>();
             applySuggest(new ArrayList<String>(), local, new ArrayList<String>(), s.isEmpty());
+            if (!s.isEmpty()) { pending = () -> loadAccount(s); h.postDelayed(pending, 150); }
             return;
         }
-        // akun: tampilkan dulu riwayat akun yang sudah dimuat (instan), lalu perbarui dari YouTube
+        if (histCache.isEmpty()) histCache = loadPersist();
+        // riwayat akun langsung tampil (dari simpanan), lalu diperbarui dari YouTube
         List<String> cached = new ArrayList<>();
         for (String x : histCache) if (s.isEmpty() || x.toLowerCase().contains(low)) cached.add(x);
         acctHist = new HashSet<>(cached);
@@ -161,57 +185,78 @@ public class SearchActivity extends Activity {
         h.postDelayed(pending, s.isEmpty() ? 0 : 150);
     }
 
-    /** Riwayat akun (kotak kosong): saran server untuk query kosong = pencarian terakhir akun. Beberapa jalur, semua memakai sesi akun. */
+    /** Riwayat akun (kotak kosong): beberapa jalur, semua memakai sesi akun. */
     private LinkedHashSet<String> histChain(StringBuilder err) {
         LinkedHashSet<String> got = new LinkedHashSet<>();
         try { for (String[] x : Auth.suggest(this, "")) if (x[1].equals("1")) got.add(x[0]); }
         catch (Throwable e) { err.append("InnerTube: ").append(e.getMessage()); }
         if (got.isEmpty()) try { got.addAll(Auth.accountSuggest(this, "")); }
         catch (Throwable e) { err.append(" | WebView: ").append(e.getMessage()); }
-        if (got.isEmpty()) try { got.addAll(Auth.accountSuggestOk(this, "")); }
-        catch (Throwable e) { err.append(" | OkHttp: ").append(e.getMessage()); }
         return got;
     }
 
-    /** HANYA riwayat pencarian akun: kotak kosong = riwayat; mengetik = riwayat yang cocok (tanpa saran umum). */
+    /** Kotak kosong = riwayat akun. Mengetik = riwayat akun yang cocok dulu, lalu saran global YouTube. */
     private void loadAccount(final String s) {
+        final int g = hgen;
+        final boolean in = Auth.loggedIn(this);
         new Thread(() -> {
-            final LinkedHashSet<String> got = new LinkedHashSet<>();
+            final LinkedHashSet<String> hist = new LinkedHashSet<>();
+            final List<String> glob = new ArrayList<>();
             final StringBuilder err = new StringBuilder();
-            if (!s.isEmpty()) {   // entri yang ditandai riwayat oleh YouTube untuk teks ini
-                try { for (String[] x : Auth.suggest(this, s)) if (x[1].equals("1")) got.add(x[0]); } catch (Throwable ignored) { }
-                try { for (String[] x : Auth.suggestFlagged(this, s)) if (x[1].equals("1")) got.add(x[0]); } catch (Throwable ignored) { }
-            }
-            if (s.isEmpty() || histCache.isEmpty()) {
+            if (!s.isEmpty()) {
+                try { for (String[] x : Auth.suggestFlagged(this, s)) { if (x[1].equals("1")) hist.add(x[0]); else glob.add(x[0]); } }
+                catch (Throwable e) { err.append("Suggest: ").append(e.getMessage()); }
+                if (in) try { for (String[] x : Auth.suggest(this, s)) { if (x[1].equals("1")) hist.add(x[0]); else glob.add(x[0]); } } catch (Throwable ignored) { }
+                if (glob.isEmpty() && hist.isEmpty()) try { glob.addAll(Auth.accountSuggest(this, s)); } catch (Throwable e) { err.append(" | ").append(e.getMessage()); }
+                if (in && !hist.isEmpty()) addHist(hist, false);
+            } else if (in) {
                 LinkedHashSet<String> hc = histChain(err);
-                if (!hc.isEmpty()) histCache = new ArrayList<>(hc);
+                if (!hc.isEmpty()) addHist(hc, false);
+                if (g == hgen && histCache.size() < 8) harvest(g);   // server tak memberi riwayat utk kotak kosong: kumpulkan dari awalan huruf
             }
-            if (s.isEmpty()) got.addAll(histCache);
             runOnUiThread(() -> {
-                if (!q.getText().toString().trim().equals(s)) return;
-                if (!got.isEmpty() || !s.isEmpty() || scraper == null) { showAccount(s, got, err.toString()); return; }
-                scraper.query(s, rows -> {   // cadangan terakhir untuk kotak kosong: overlay pencarian YouTube (hanya berisi riwayat)
-                    if (!q.getText().toString().trim().isEmpty()) return;
-                    LinkedHashSet<String> g2 = new LinkedHashSet<>();
-                    for (String[] x : rows) g2.add(x[0]);
-                    showAccount(s, g2, err.toString());
-                });
+                if (g != hgen || !q.getText().toString().trim().equals(s)) return;
+                if (s.isEmpty() && in && histCache.isEmpty() && scraper != null) {   // cadangan terakhir: overlay pencarian YouTube
+                    scraper.query(s, rows -> {
+                        if (!q.getText().toString().trim().isEmpty()) return;
+                        List<String> r = new ArrayList<>();
+                        for (String[] x : rows) r.add(x[0]);
+                        if (!r.isEmpty()) addHist(r, false);
+                        showAccount(s, new LinkedHashSet<String>(), new ArrayList<String>(), err.toString());
+                    });
+                    return;
+                }
+                showAccount(s, hist, glob, err.toString());
             });
         }).start();
     }
 
-    private void showAccount(String s, Set<String> got, String err) {
-        final String low = s.toLowerCase();
-        List<String> out = new ArrayList<>(got);
-        if (s.isEmpty()) { if (!out.isEmpty()) histCache = new ArrayList<>(out); }
-        else {   // yang diketik: tambah riwayat akun yang cocok dari daftar yang sudah dimuat
-            Set<String> have = new HashSet<>();
-            for (String x : out) have.add(x.toLowerCase());
-            for (String x : histCache) if (x.toLowerCase().contains(low) && have.add(x.toLowerCase())) out.add(x);
+    /** Kumpulkan riwayat akun dengan menanyakan awalan a-z ke server (entri bertanda riwayat saja). Hasil disimpan. */
+    private void harvest(final int g) {
+        final String letters = "abcdefghijklmnopqrstuvwxyz";
+        for (int i = 0; i < letters.length(); i++) {
+            if (g != hgen || isDestroyed()) return;
+            final String c = String.valueOf(letters.charAt(i));
+            List<String> f = new ArrayList<>();
+            try { for (String[] x : Auth.suggestFlagged(this, c)) if (x[1].equals("1")) f.add(x[0]); } catch (Throwable ignored) { }
+            if (f.isEmpty()) try { for (String[] x : Auth.suggest(this, c)) if (x[1].equals("1")) f.add(x[0]); } catch (Throwable ignored) { }
+            if (!f.isEmpty()) addHist(f, false);
+            if (i % 6 == 5) runOnUiThread(() -> {
+                if (g != hgen || !q.getText().toString().trim().isEmpty()) return;
+                showAccount("", new LinkedHashSet<String>(), new ArrayList<String>(), "");
+            });
         }
+    }
+
+    private void showAccount(String s, Set<String> hist, List<String> glob, String err) {
+        final String low = s.toLowerCase();
+        List<String> out = new ArrayList<>(hist);
+        Set<String> have = new HashSet<>();
+        for (String x : out) have.add(x.toLowerCase());
+        for (String x : histCache) if ((s.isEmpty() || x.toLowerCase().contains(low)) && have.add(x.toLowerCase())) out.add(x);
         acctHist = new HashSet<>(out);
-        applySuggest(out, new ArrayList<String>(), new ArrayList<String>(), s.isEmpty());
-        if (out.isEmpty()) { note.setText("Tidak ada riwayat akun" + (err.isEmpty() ? "" : " — " + err)); note.setVisibility(View.VISIBLE); }
+        applySuggest(out, new ArrayList<String>(), glob, s.isEmpty());
+        if (out.isEmpty() && glob.isEmpty()) { note.setText("Tidak ada riwayat akun" + (err.isEmpty() ? "" : " — " + err)); note.setVisibility(View.VISIBLE); }
         else note.setVisibility(View.GONE);
     }
 

@@ -49,11 +49,12 @@ public final class Auth {
     }
 
     public static boolean loggedIn(Context c) { return cookie(c).contains("APISID"); }
-    public static void save(Context c, String ck) { sp(c).edit().putString("cookie", ck).apply(); Cache.clear(c); ShortsPool.reset(); }
+    public static void save(Context c, String ck) { sp(c).edit().putString("cookie", ck).apply(); Cache.clear(c); ShortsPool.reset(); c.getSharedPreferences("acct_hist", Context.MODE_PRIVATE).edit().clear().apply(); }
     public static void logout(Context c) {
         sp(c).edit().clear().apply();
         Cache.clear(c);
         ShortsPool.reset();
+        c.getSharedPreferences("acct_hist", Context.MODE_PRIVATE).edit().clear().apply();
         CookieManager.getInstance().removeAllCookies(null);
     }
 
