@@ -37,7 +37,7 @@ public final class WebPlayer extends SimpleBasePlayer {
     private boolean fresh;
     private long lastKick;
     private long pausedSince;
-    private int sCnt;
+    private int sCnt, eCnt;
     private String vid = "";
     private final List<Integer> heights = new ArrayList<>();
     private PowerManager.WakeLock wl;
@@ -88,7 +88,8 @@ public final class WebPlayer extends SimpleBasePlayer {
                 if (now - pausedSince > 2000 && now - lastKick > 4000) { lastKick = now; Web.js("jz.play()"); }
             }
             if (s) sCnt++; else sCnt = 0;
-            st = e ? Player.STATE_ENDED : (sCnt >= 3 || dur == C.TIME_UNSET) ? Player.STATE_BUFFERING : Player.STATE_READY;
+            if (e) eCnt++; else eCnt = 0;
+            st = (e && eCnt >= 2) ? Player.STATE_ENDED : (sCnt >= 3 || dur == C.TIME_UNSET) ? Player.STATE_BUFFERING : Player.STATE_READY;
             JSONArray q = j.optJSONArray("q");
             heights.clear();
             if (q != null) for (int i = 0; i < q.length(); i++) heights.add(q.optInt(i));

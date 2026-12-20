@@ -143,11 +143,24 @@ public class SearchActivity extends Activity {
         if (pending != null) h.removeCallbacks(pending);
         final boolean in = Auth.loggedIn(this);
         note.setVisibility(View.GONE);
-        if (s.isEmpty()) return;   // kotak kosong: hanya riwayat lokal (tanpa saran palsu)
+        final boolean empty = s.isEmpty();
+        if (empty && !in) return;
         pending = () -> new Thread(() -> {
             final List<String> acct = new ArrayList<>(), pub = new ArrayList<>();
             final Set<String> hh = new HashSet<>();
             final StringBuilder err = new StringBuilder();
+            if (empty) {   // riwayat pencarian akun: hanya entri yang benar-benar ditandai riwayat oleh YouTube (tanpa saran palsu)
+                try { for (String[] x : Auth.suggest(this, "")) if (x[1].equals("1")) { acct.add(x[0]); hh.add(x[0]); } }
+                catch (Throwable e) { err.append(e.getMessage()); }
+                runOnUiThread(() -> {
+                    if (!q.getText().toString().trim().isEmpty()) return;
+                    acctHist = hh;
+                    applySuggest(acct, local, pub, true);
+                    if (acct.isEmpty() && err.length() > 0) { note.setText("Riwayat akun tidak tersedia — " + err); note.setVisibility(View.VISIBLE); }
+                    else note.setVisibility(View.GONE);
+                });
+                return;
+            }
             // 1) WebView (GET polos, sesi login)  2) OkHttp + cookie akun  3) InnerTube lewat WebView
             try { acct.addAll(Auth.accountSuggest(this, s)); } catch (Throwable e) { err.append("WebView: ").append(e.getMessage()); }
             if (acct.isEmpty()) try { acct.addAll(Auth.accountSuggestOk(this, s)); } catch (Throwable e) { err.append(" | OkHttp: ").append(e.getMessage()); }

@@ -61,7 +61,7 @@ final class PlayerControls extends FrameLayout {
 
     private final Player player;
     private final ImageView play, fs;
-    private final TextView pos, dur, qBtn, sBtn;
+    private final TextView pos, dur, qBtn, sBtn, apBtn;
     private final TimeBar bar;
     private final View top, mid, bottom;
     final ProgressBar ring;
@@ -140,10 +140,15 @@ final class PlayerControls extends FrameLayout {
         t.addView(min, new LinearLayout.LayoutParams(Math.round(44 * d), Math.round(44 * d)));
         View sp = new View(c);
         t.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
-        qBtn = chip("Auto"); sBtn = chip("1x");
+        qBtn = chip("Auto"); sBtn = chip("1x"); apBtn = chip("Autoplay");
+        styleAp();
+        apBtn.setOnClickListener(v -> { AppPrefs.set(getContext(), "autoplay", !AppPrefs.on(getContext(), "autoplay")); styleAp(); poke(); });
         qBtn.setOnClickListener(v -> { cb.quality(qBtn); poke(); });
         sBtn.setOnClickListener(v -> { cb.speed(sBtn); poke(); });
-        t.addView(qBtn);
+        t.addView(apBtn);
+        LinearLayout.LayoutParams ql = new LinearLayout.LayoutParams(-2, -2);
+        ql.leftMargin = Math.round(8 * d);
+        t.addView(qBtn, ql);
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, -2);
         sl.leftMargin = Math.round(8 * d);
         t.addView(sBtn, sl);
@@ -217,6 +222,17 @@ final class PlayerControls extends FrameLayout {
     void setLoading(boolean b) { loading = b; upd(); }
     void setFullscreen(boolean on) { fs.setImageResource(on ? R.drawable.ic_fullscreen_exit : R.drawable.ic_fullscreen); }
     void setQualityLabel(String s) { qBtn.setText(s); }
+
+    /** Toggle autoplay (video berikutnya otomatis): terisi warna aksen saat aktif. */
+    private void styleAp() {
+        boolean on = AppPrefs.on(getContext(), "autoplay");
+        apBtn.setText(on ? "Autoplay: On" : "Autoplay: Off");
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(on ? ((JTheme.accent() & 0x00FFFFFF) | 0xAA000000) : 0x551C1C1C);
+        g.setStroke(Math.round(d), on ? JTheme.accent() : 0x66FFFFFF);
+        g.setCornerRadius(20 * d);
+        apBtn.setBackground(g);
+    }
     void setSpeedLabel(String s) { sBtn.setText(s); }
 
     private void upd() {

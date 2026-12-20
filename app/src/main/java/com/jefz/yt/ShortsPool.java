@@ -113,7 +113,7 @@ final class ShortsPool {
             }
             @Override public void onPageFinished(WebView view, String url) {
                 view.evaluateJavascript(Web.script(), null);
-                view.evaluateJavascript(Eq.syncJs(app) + ";window.jz&&(jz.vid=" + JSONObject.quote(s.vid) + ")", null);
+                view.evaluateJavascript(Eq.syncJs(app) + ";window.jz&&(jz.vid=" + JSONObject.quote(s.vid) + ");window.jz&&" + qjs(app), null);
             }
             @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail d) {
                 drop(s.vid); return true;
@@ -123,6 +123,18 @@ final class ShortsPool {
         w.loadUrl("https://m.youtube.com/watch?v=" + v.id);
         if (parkRoot != null) { w.setAlpha(0.01f); parkRoot.addView(w, 0, new ViewGroup.LayoutParams(-1, -1)); }
         return s;
+    }
+
+    /** Kualitas Shorts: auto = adaptif dengan batas bawah 480p (bukan tebakan awal YouTube yang rendah), angka = tetap. */
+    static String qjs(Context c) {
+        int h = 0;
+        try { h = Integer.parseInt(Store.shortsQuality(c)); } catch (Exception ignored) { }
+        return h > 0 ? "jz.q(" + h + ")" : "jz.qa()";
+    }
+
+    static void applyQuality(Context c) {
+        String j = qjs(c);
+        for (Slot s : slots.values()) s.js(j);
     }
 
     private static void destroy(Slot s) {

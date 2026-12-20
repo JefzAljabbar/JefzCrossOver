@@ -174,6 +174,12 @@ public final class Web {
             "(function(){if(window.jz)return;var jz=window.jz={vid:'',wq:0,qt:0,want:!window.__JZ_HOLD,hold:window.__JZ_HOLD?1:0};" +
             "var HP=HTMLMediaElement.prototype,op=HP.pause;jz.rp=function(v){op.call(v)};" +
             "HP.pause=function(){if(jz.want!==false)return;op.call(this)};" +
+            "var AK=['adPlacements','playerAds','adSlots','adBreakHeartbeatParams','adBreakParams'];" +
+            "function pr(o){try{if(window.jz&&jz.ab===0)return o;if(o&&typeof o==='object'){for(var i=0;i<AK.length;i++)if(AK[i] in o)delete o[AK[i]];if(o.playerResponse)pr(o.playerResponse);if(o.response&&o.response.playerResponse)pr(o.response.playerResponse)}}catch(e){}return o}" +
+            "var _pr;try{Object.defineProperty(window,'ytInitialPlayerResponse',{configurable:true,get:function(){return _pr},set:function(x){_pr=pr(x)}})}catch(e){}" +
+            "var oJP=JSON.parse;JSON.parse=function(){var r=oJP.apply(this,arguments);if(r&&typeof r==='object')pr(r);return r};" +
+            "var oF=window.fetch;window.fetch=function(){var a=arguments,u=String(a[0]&&a[0].url||a[0]);var q=oF.apply(this,a);if(u.indexOf('/youtubei/v1/player')<0&&u.indexOf('/youtubei/v1/next')<0)return q;return q.then(function(r){return r.clone().text().then(function(t){try{return new Response(JSON.stringify(pr(JSON.parse(t))),{status:r.status,statusText:r.statusText,headers:r.headers})}catch(e){return r}})})};" +
+            "var opl=HP.play;HP.play=function(){if(jz.hold){try{this.muted=true}catch(e){}return Promise.reject(new DOMException('blocked','NotAllowedError'))}return opl.apply(this,arguments)};" +
             "try{Object.defineProperty(document,'hidden',{configurable:true,get:function(){return false}});" +
             "Object.defineProperty(document,'visibilityState',{configurable:true,get:function(){return 'visible'}});" +
             "document.addEventListener('visibilitychange',function(e){e.stopImmediatePropagation()},true);document.hasFocus=function(){return true};window.addEventListener('blur',function(e){e.stopImmediatePropagation()},true)}catch(e){}" +
@@ -189,6 +195,8 @@ public final class Web {
             "function setQ(h){var p=P();if(!p)return;try{if(!h){p.setPlaybackQualityRange('auto','auto');p.setPlaybackQuality('auto');return}" +
             "var a=p.getAvailableQualityLevels(),best=null;for(var i=0;i<a.length;i++){var x=L[a[i]];if(x&&x<=h&&(!best||x>L[best]))best=a[i]}" +
             "if(!best||p.getPlaybackQuality()===best)return;p.setPlaybackQualityRange(best,best);p.setPlaybackQuality(best)}catch(e){}}" +
+            "function setQA(){var p=P();if(!p)return;try{var a=p.getAvailableQualityLevels(),mn=null,mx=null;for(var i=0;i<a.length;i++){var x=L[a[i]];if(!x)continue;if(!mx||x>L[mx])mx=a[i];if(x>=480&&(!mn||x<L[mn]))mn=a[i]}if(mn&&mx)p.setPlaybackQualityRange(mn,mx)}catch(e){}}" +
+            "jz.qa=function(){jz.wq=-1;jz.qt=0;jz.qn=0;setQA()};" +
             "jz.play=function(){jz.want=true;var v=V();if(v){var r=v.play();if(r&&r.catch)r.catch(function(){})}};" +
             "jz.pause=function(){jz.want=false;var v=V();if(v)jz.rp(v)};" +
             "jz.standby=function(){jz.hold=1;jz.want=false;var v=V();if(v){v.muted=true;jz.rp(v);try{v.currentTime=0}catch(e){}}};" +
@@ -210,12 +218,12 @@ public final class Web {
             "var b=document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-ad-skip-button-container button');if(b)b.click()}" +
             "else{if(v.muted&&!jz.hold){try{if(p&&p.unMute)p.unMute()}catch(e){}v.muted=false}" +
             "if(v.volume<1){v.volume=1;try{if(p&&p.setVolume)p.setVolume(100)}catch(e){}}}" +
-            "if(ad)jz.mu=1;" +
+            "if(ad){jz.mu=1;jz.adT=Date.now()}else jz.lc=v.currentTime;" +
             "if(jz.sp&&!ad&&v.playbackRate!==jz.sp)v.playbackRate=jz.sp;" +
-            "if(jz.wq&&!ad&&jz.qn<3&&!v.paused&&v.readyState>=3&&Date.now()-jz.qt>5000){jz.qt=Date.now();jz.qn++;setQ(jz.wq)}" +
+            "if(jz.wq&&!ad&&jz.qn<6&&(!v.paused||jz.hold)&&v.readyState>=2&&Date.now()-jz.qt>3000){jz.qt=Date.now();jz.qn++;if(jz.wq===-1)setQA();else setQ(jz.wq)}" +
             "var bf=v.buffered.length?v.buffered.end(v.buffered.length-1):0;" +
-            "var e2=v.ended&&!ad;" +
-            "window.JP&&JP.st(JSON.stringify({p:!v.paused,c:v.currentTime,d:isFinite(v.duration)?v.duration:0,b:bf,e:e2,r:v.playbackRate," +
+            "var e2=v.ended&&!ad&&Date.now()-(jz.adT||0)>2500;" +
+            "window.JP&&JP.st(JSON.stringify({p:!v.paused,c:ad?(jz.lc||0):v.currentTime,d:(ad||!isFinite(v.duration))?0:v.duration,b:bf,e:e2,r:v.playbackRate," +
             "rs:v.readyState,w:v.videoWidth,h:v.videoHeight,s:(v.readyState<3&&!v.paused)||ad,q:qs()}))}," + "400)})();";
 
     private static HostView pl;

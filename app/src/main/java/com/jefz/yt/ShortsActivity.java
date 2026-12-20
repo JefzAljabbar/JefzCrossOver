@@ -36,10 +36,10 @@ public class ShortsActivity extends Activity {
     private final List<Video> list = ShortsPool.list;
     private int cur = -1;
     private FrameLayout box, holder;
-    private TextView msg;
+    private TextView msg, qChip;
     private float d, dx0, dy0, off;
     private int mode;
-    private boolean paused, animating, started, fetching;
+    private boolean paused, animating, started, fetching, consumed, active;
     private VelocityTracker vt;
     private final Pg[] pg = new Pg[3];   // 0 sebelum, 1 sekarang, 2 berikutnya
 
@@ -87,7 +87,22 @@ public class ShortsActivity extends Activity {
         back.setImageResource(R.drawable.ic_back);
         back.setPadding(Math.round(14 * d), Math.round(14 * d), Math.round(14 * d), Math.round(14 * d));
         back.setOnClickListener(v -> finish());
-        box.addView(back, new FrameLayout.LayoutParams(Math.round(52 * d), Math.round(52 * d), Gravity.TOP | Gravity.START));
+        int sbH = 0, rid = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        if (rid > 0) sbH = getResources().getDimensionPixelSize(rid);
+        FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(Math.round(52 * d), Math.round(52 * d), Gravity.TOP | Gravity.START);
+        bl.topMargin = sbH;
+        box.addView(back, bl);
+        qChip = new TextView(this);
+        qChip.setTextColor(0xFFFFFFFF); qChip.setTextSize(12);
+        qChip.setPadding(Math.round(12 * d), Math.round(6 * d), Math.round(12 * d), Math.round(6 * d));
+        android.graphics.drawable.GradientDrawable qg = new android.graphics.drawable.GradientDrawable();
+        qg.setColor(0x551C1C1C); qg.setStroke(Math.round(d), 0x66FFFFFF); qg.setCornerRadius(20 * d);
+        qChip.setBackground(qg);
+        qChip.setText(qLabel());
+        qChip.setOnClickListener(v -> pickQuality());
+        FrameLayout.LayoutParams ql = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+        ql.topMargin = sbH + Math.round(10 * d); ql.rightMargin = Math.round(14 * d);
+        box.addView(qChip, ql);
         setContentView(box);
         getWindow().setStatusBarColor(0); getWindow().setNavigationBarColor(0);
         box.addOnLayoutChangeListener((vw, a, t, c2, bt, e1, e2, e3, e4) -> { if (started && !animating && mode == 0) setOff(0); });
@@ -148,7 +163,7 @@ public class ShortsActivity extends Activity {
     private void readyCb(final Pg p, final ShortsPool.Slot s) {
         if (p.slot != s) return;
         p.thumb.animate().alpha(0f).setDuration(140).withEndAction(() -> { if (p.slot == s) p.thumb.setVisibility(View.GONE); }).start();
-        if (p == pg[1] && !paused) s.js("jz.go()");
+        if (p == pg[1] && !paused && active) s.js("jz.go()");
     }
 
     /** Pastikan video berikutnya (2 ke depan) sudah dimuat siaga; buang yang jauh. */
@@ -271,6 +286,23 @@ public class ShortsActivity extends Activity {
         if (p.slot != null) p.slot.js(paused ? "jz.pause()" : "jz.go()");
     }
 
+    private String qLabel() {
+        String q = Store.shortsQuality(this);
+        return q.equals("auto") ? "Auto" : q + "p";
+    }
+
+    private void pickQuality() {
+        final String[] vals = {"auto", "1080", "720", "480", "360", "240", "144"};
+        String[] labels = {"Auto (recommended)", "1080p", "720p", "480p", "360p", "240p", "144p"};
+        int sel = 0;
+        for (int i = 0; i < vals.length; i++) if (vals[i].equals(Store.shortsQuality(this))) sel = i;
+        GlassMenu.show(this, qChip, labels, sel, i -> {
+            Store.setShortsQuality(this, vals[i]);
+            qChip.setText(qLabel());
+            ShortsPool.applyQuality(this);
+        });
+    }
+
     private void leave(int tab) {
         if (onLeave != null) onLeave.onLeave(tab);
         setResult(RESULT_OK, new Intent().putExtra("tab", tab));
@@ -278,22 +310,45 @@ public class ShortsActivity extends Activity {
     }
 
     // ---------------- siklus hidup ----------------
+    private void pauseCurrent() {
+        if (started && pg[1].slot != null) pg[1].slot.js("jz.pause()");
+    }
+
+    /** Keluar dari Shorts: semua berhenti seketika; yang sudah ditonton dibuang, yang siaga tetap siaga (senyap, jeda). */
+    private void release() {
+        if (!started || consumed) return;
+        consumed = true; active = false;
+        for (Pg p : pg) if (p.slot != null) p.slot.js("jz.standby()");
+        for (Pg p : pg) p.host.removeAllViews();
+        holder.removeAllViews();
+        ShortsPool.consume(cur);   // video yang sedang diputar langsung dihancurkan = suara berhenti saat itu juga
+        ShortsPool.park();
+    }
+
+    @Override public void finish() {
+        release();
+        super.finish();
+    }
+
     @Override protected void onPause() {
         super.onPause();
-        if (started && pg[1].slot != null) pg[1].slot.js("jz.pause()");
+        active = false;
+        pauseCurrent();
+    }
+
+    @Override protected void onStop() {
+        super.onStop();
+        pauseCurrent();
     }
 
     @Override protected void onResume() {
         super.onResume();
-        if (started && !paused) activate();
+        active = true;
+        if (started && !paused && !consumed) activate();
     }
 
     @Override protected void onDestroy() {
-        if (started) {
-            for (Pg p : pg) p.host.removeAllViews();
-            holder.removeAllViews();
-            ShortsPool.consume(cur);   // yang sudah ditonton dibuang; yang siaga dipakai di pembukaan berikutnya
-        }
+        release();
         ShortsPool.park();
         ShortsPool.warm(getApplicationContext());
         super.onDestroy();

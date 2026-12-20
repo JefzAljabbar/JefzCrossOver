@@ -80,9 +80,13 @@ public final class Auth {
 
     /** Panggil endpoint InnerTube dan kembalikan JSON mentah. */
     public static String raw(Context c, String endpoint, JSONObject extra, boolean needLogin) throws Exception {
+        return raw(c, endpoint, extra, needLogin, "WEB");
+    }
+
+    public static String raw(Context c, String endpoint, JSONObject extra, boolean needLogin, String client) throws Exception {
         if (needLogin && !loggedIn(c)) throw new IOException("Please log in first");
         if (loggedIn(c)) syncCookies(c);
-        JSONObject cl = new JSONObject().put("clientName", "WEB").put("clientVersion", Web.clientVersion())
+        JSONObject cl = new JSONObject().put("clientName", client).put("clientVersion", Web.clientVersion())
                 .put("hl", "en").put("gl", "ID");
         JSONObject body = new JSONObject().put("context", new JSONObject().put("client", cl));
         Iterator<String> k = extra.keys();
@@ -363,9 +367,16 @@ public final class Auth {
 
     /** Saran + riwayat pencarian akun lewat WebView (InnerTube, same-origin). q kosong = riwayat pencarian akun. {teks, "1" bila dari riwayat}. */
     public static List<String[]> suggest(Context c, String q) throws Exception {
-        String s = raw(c, "search/get_search_suggestions", new JSONObject().put("input", q), false);
         List<String[]> out = new ArrayList<>();
-        collectSugg(new JSONObject(s), out, new HashSet<>());
+        Exception last = null;
+        for (String client : new String[]{"WEB", "MWEB"}) {   // web desktop lalu mobile (mobile = yang menampilkan riwayat pencarian akun)
+            try {
+                String s = raw(c, "search/get_search_suggestions", new JSONObject().put("input", q), false, client);
+                collectSugg(new JSONObject(s), out, new HashSet<>());
+                if (!out.isEmpty()) return out;
+            } catch (Exception e) { last = e; }
+        }
+        if (out.isEmpty() && last != null) throw last;
         return out;
     }
 
@@ -375,7 +386,7 @@ public final class Auth {
             JSONObject r = j.optJSONObject("searchSuggestionRenderer");
             if (r != null) {
                 String t = txt(r.optJSONObject("suggestion")).trim();
-                if (!t.isEmpty() && seen.add(t.toLowerCase())) out.add(new String[]{t, r.toString().contains("feedbackToken") ? "1" : "0"});
+                if (!t.isEmpty() && seen.add(t.toLowerCase())) String rs = r.toString(); out.add(new String[]{t, (rs.contains("feedbackToken") || rs.contains("\"HISTORY\"") || rs.contains("historySuggestion")) ? "1" : "0"});
                 return;
             }
             Iterator<String> k = j.keys();
