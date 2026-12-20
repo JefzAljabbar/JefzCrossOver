@@ -386,7 +386,10 @@ public final class Auth {
             JSONObject r = j.optJSONObject("searchSuggestionRenderer");
             if (r != null) {
                 String t = txt(r.optJSONObject("suggestion")).trim();
-                if (!t.isEmpty() && seen.add(t.toLowerCase())) String rs = r.toString(); out.add(new String[]{t, (rs.contains("feedbackToken") || rs.contains("\"HISTORY\"") || rs.contains("historySuggestion")) ? "1" : "0"});
+                if (!t.isEmpty() && seen.add(t.toLowerCase())) {
+                    String rs = r.toString();
+                    out.add(new String[]{t, (rs.contains("feedbackToken") || rs.contains("\"HISTORY\"") || rs.contains("historySuggestion")) ? "1" : "0"});
+                }
                 return;
             }
             Iterator<String> k = j.keys();
