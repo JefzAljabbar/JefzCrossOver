@@ -22,7 +22,17 @@ final class VideoPool {
     static int count(Context c) { return AppPrefs.num(c, "vp_count", 10); }
     static int res(Context c) { return AppPrefs.num(c, "vp_res", 144); }
     static int gap(Context c) { return AppPrefs.num(c, "vp_gap", 700); }
+    /** Batas keras jumlah WebView siaga yang dipertahankan (pengaman memori). */
+    static final int CAP = 40;
     private static List<Video> last;
+
+    /** Refresh daftar: buang semua video siaga & daftar terakhir. */
+    static void reset() {
+        queue.clear();
+        for (Web.HostView w : new ArrayList<>(m.values())) destroy(w);
+        m.clear();
+        last = null;
+    }
 
     /** Pengaturan berubah / saklar diubah: buang semua video siaga lalu siapkan ulang sesuai pengaturan. */
     static void refresh(Context c) {
@@ -44,12 +54,13 @@ final class VideoPool {
         String cur = Streams.vid(PlayerHolder.url);
         List<String> want = new ArrayList<>();
         for (Video v : vs) if ("v".equals(v.type) && want.size() < count(c) && !v.id.equals(cur) && !want.contains(v.id)) want.add(v.id);
-        for (Iterator<Map.Entry<String, Web.HostView>> it = m.entrySet().iterator(); it.hasNext(); ) {
+        queue.clear();
+        for (String id : want) if (!m.containsKey(id)) queue.add(id);
+        // Yang sudah dimuat TIDAK dibuang saat di-scroll (supaya tak dimuat berulang); hanya dibuang saat refresh, atau bila lewat batas CAP (paling lama dulu)
+        for (Iterator<Map.Entry<String, Web.HostView>> it = m.entrySet().iterator(); it.hasNext() && m.size() + queue.size() > CAP; ) {
             Map.Entry<String, Web.HostView> e = it.next();
             if (!want.contains(e.getKey())) { it.remove(); destroy(e.getValue()); }
         }
-        queue.clear();
-        for (String id : want) if (!m.containsKey(id)) queue.add(id);
         if (!pumping && !queue.isEmpty()) { pumping = true; pump(); }
     }
 

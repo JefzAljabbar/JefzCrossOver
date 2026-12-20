@@ -178,7 +178,7 @@ public final class Web {
     private static final String PJS =
             "(function(){if(window.jz)return;if(/[?&]jzh=1/.test(location.search))window.__JZ_HOLD=1;var jz=window.jz={vid:'',wq:0,qt:0,want:!window.__JZ_HOLD,hold:window.__JZ_HOLD?1:0};" +
             "var HP=HTMLMediaElement.prototype,op=HP.pause;jz.rp=function(v){op.call(v)};" +
-            "var jq=location.search.match(/[?&]jzq=(\\d+)/);if(jq){jz.lo=1;jz.wq=+jq[1];jz.t0=Date.now();jz.ln=0;var jl=location.search.match(/[?&]jzl=(\\d+)/);jz.lm=jl?+jl[1]:240}" +
+            "var jq=location.search.match(/[?&]jzq=(\\d+)/);if(jq){jz.lo=1;jz.wq=+jq[1];jz.t0=Date.now();jz.ln=0;jz.nl=/[?&]jzn=1/.test(location.search)?1:0;var jl=location.search.match(/[?&]jzl=(\\d+)/);jz.lm=jl?+jl[1]:240}" +
             "HP.pause=function(){if(jz.want!==false)return;op.call(this)};" +
             "var AK=['adPlacements','playerAds','adSlots','adBreakHeartbeatParams','adBreakParams'];" +
             "function pr(o){try{if(window.jz&&jz.ab===0)return o;if(o&&typeof o==='object'){for(var i=0;i<AK.length;i++)if(AK[i] in o)delete o[AK[i]];if(o.playerResponse)pr(o.playerResponse);if(o.response&&o.response.playerResponse)pr(o.response.playerResponse)}}catch(e){}return o}" +
@@ -208,9 +208,10 @@ public final class Web {
             "jz.pause=function(){jz.want=false;var v=V();if(v)jz.rp(v)};" +
             "jz.standby=function(){jz.hold=1;jz.want=false;var v=V();if(v){v.muted=true;jz.rp(v);try{v.currentTime=0}catch(e){}}};" +
             "jz.rel=function(){jz.hold=0;jz.want=true;jz.t0=Date.now();var v=V();if(v){v.loop=false;v.muted=false}jz.play()};" +
-            "jz.sw=function(id,t,h){var p=P();if(!p||!p.loadVideoById)return;jz.vid=id;jz.hold=0;jz.want=true;jz.lo=1;jz.wq=h;jz.t0=Date.now();jz.ln=0;jz.lm=240;jz.qt=0;jz.qn=0;jz.swp=1;jz.swt=Date.now();jz.swS=t||0;" +
+            "jz.sw=function(id,t,h){var p=P();if(!p||!p.loadVideoById)return false;jz.vid=id;jz.hold=0;jz.want=true;jz.lo=1;jz.nl=1;jz.wq=h;jz.t0=Date.now();jz.ln=0;jz.lm=240;jz.qt=0;jz.qn=0;jz.swp=1;jz.swt=Date.now();jz.swS=t||0;" +
             "try{history.replaceState(history.state,'','/watch?v='+id)}catch(e){}" +
-            "try{p.loadVideoById({videoId:id,startSeconds:t||0})}catch(e){}};" +
+            "var v0=V();if(v0){var f0=function(){jz.swp=0;v0.removeEventListener('emptied',f0)};v0.addEventListener('emptied',f0)}" +
+            "try{p.loadVideoById({videoId:id,startSeconds:t||0})}catch(e){return false}return true};" +
             "jz.go=function(){jz.hold=0;jz.want=true;var v=V();if(v){v.loop=true;v.muted=false}jz.play()};" +
             "jz.seek=function(t){var v=V();if(v)v.currentTime=t};" +
             "jz.rate=function(r){var v=V();if(v)v.playbackRate=r;jz.sp=r};" +
@@ -236,7 +237,7 @@ public final class Web {
             "var lq=a2.length?lowQ(a2):null,bb=v.buffered.length?v.buffered.end(v.buffered.length-1)-v.currentTime:0,go=false;" +
             "if(jz.lo===1){if(!lq){if(Date.now()-jz.t0>12000)go=true}" +
             "else if(jz.wq&&L[lq]>=jz.wq)jz.lo=0;" +
-            "else{if(p2.getPlaybackQuality()!==lq&&jz.ln<3&&Date.now()-(jz.ls||0)>1500){jz.ls=Date.now();jz.ln++;try{p2.setPlaybackQualityRange(lq,lq);p2.setPlaybackQuality(lq)}catch(e){}}" +
+            "else{if(!jz.nl&&p2.getPlaybackQuality()!==lq&&jz.ln<3&&Date.now()-(jz.ls||0)>1500){jz.ls=Date.now();jz.ln++;try{p2.setPlaybackQualityRange(lq,lq);p2.setPlaybackQuality(lq)}catch(e){}}" +
             "if(v.readyState>=3&&!v.paused&&v.currentTime>0.5&&(bb>=5||Date.now()-jz.t0>9000))go=true}}" +
             "if(go){jz.lo=0;setQ(jz.wq);jz.qt=Date.now();jz.qn=5}}" +
             "if(jz.wq&&!jz.lo&&!ad&&jz.qn<6&&(!v.paused||jz.hold)&&v.readyState>=2&&Date.now()-jz.qt>3000){jz.qt=Date.now();jz.qn++;if(jz.wq===-1)setQA();else setQ(jz.wq)}" +
@@ -373,9 +374,11 @@ public final class Web {
         player(c);
         curVid = vid;
         String t = startMs > 1500 ? "&t=" + (startMs / 1000) + "s" : "";
-        final String url = "https://m.youtube.com/watch?v=" + vid + t + "&jzq=" + Math.max(0, quality);
+        final String url = "https://m.youtube.com/watch?v=" + vid + t + "&jzn=1&jzq=" + Math.max(0, quality);
         if (pageWatch) {   // halaman sudah hidup: ganti video lewat pemutar YouTube di halaman yang sama
-            pl.evaluateJavascript("window.jz&&jz.sw(" + JSONObject.quote(vid) + "," + (startMs > 1500 ? startMs / 1000 : 0) + "," + Math.max(0, quality) + ")", null);
+            pl.evaluateJavascript("window.jz?jz.sw(" + JSONObject.quote(vid) + "," + (startMs > 1500 ? startMs / 1000 : 0) + "," + Math.max(0, quality) + "):false", r -> {
+                if (!"true".equals(r) && vid.equals(curVid) && pl != null) { pageWatch = false; pl.loadUrl(url); }   // pemutar halaman tak bisa mengganti video: langsung muat biasa
+            });
             ui.postDelayed(() -> {   // cadangan: bila video baru tak kunjung siap, muat ulang halaman seperti biasa
                 if (vid.equals(curVid) && pl != null && !WebPlayer.get(app).ready()) { pageWatch = false; pl.loadUrl(url); }
             }, 3500);

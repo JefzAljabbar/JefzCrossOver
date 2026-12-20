@@ -113,7 +113,7 @@ final class FeedList {
         warmSoon();
     }
 
-    void reload() { if (loader != null) load(loader, cacheKey); }
+    void reload() { VideoPool.reset(); if (loader != null) load(loader, cacheKey); }
 
     private void fetch(final boolean first) {
         loading = true;
