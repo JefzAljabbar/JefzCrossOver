@@ -119,7 +119,7 @@ public final class Cards {
             @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), r); }
         });
         ImageView bg = new ImageView(a);
-        blur(a, it.thumb, bg);
+        blur(a, it.art(), bg);
         bg.setColorFilter(0xB0050505, PorterDuff.Mode.SRC_OVER);   // lebih gelap dari blur latar biasa
         bg.setAlpha(0.55f);
         f.addView(bg, new FrameLayout.LayoutParams(-1, -1));
@@ -137,12 +137,12 @@ public final class Cards {
         ImageView iv = new ImageView(a);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         tf.addView(iv, new FrameLayout.LayoutParams(-1, -1));
-        if (!it.thumb.isEmpty())
-            Glide.with(a).load(it.thumb).transform(new RoundedCorners(Math.round(12 * d)))
+        if (!it.art().isEmpty())
+            Glide.with(a).load(it.art()).transform(new RoundedCorners(Math.round(12 * d)))
                     .transition(DrawableTransitionOptions.withCrossFade(250)).into(iv);
         if (isP) {
             TextView mb = new TextView(a);
-            mb.setText(it.meta.isEmpty() ? (it.isAlbum() ? "Album" : "Mix / Playlist") : it.kind() + " • " + it.meta);
+            mb.setText(it.meta.isEmpty() ? it.kind() : it.kind() + " • " + it.meta);
             mb.setTextColor(JTheme.text()); mb.setTextSize(11);
             mb.setPadding(Math.round(7 * d), Math.round(2 * d), Math.round(7 * d), Math.round(2 * d));
             GradientDrawable g2 = new GradientDrawable();
@@ -207,9 +207,9 @@ public final class Cards {
         ImageView iv = new ImageView(a);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         tf.addView(iv, new FrameLayout.LayoutParams(-1, -1));
-        if (!it.thumb.isEmpty())
-            Glide.with(a).load(it.thumb).transform(new RoundedCorners(Math.round(8 * d))).into(iv);
-        String bt = it.isAlbum() ? "Album" : it.type.equals("p") ? "Mix/List" : it.dur;
+        if (!it.art().isEmpty())
+            Glide.with(a).load(it.art()).transform(new RoundedCorners(Math.round(8 * d))).into(iv);
+        String bt = isP ? it.kind() : it.dur;
         if (!bt.isEmpty()) {
             TextView b = new TextView(a);
             b.setText(bt); b.setTextColor(JTheme.text()); b.setTextSize(11);

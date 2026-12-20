@@ -275,7 +275,7 @@ public class MainActivity extends Activity {
         c.setGravity(Gravity.CENTER_HORIZONTAL);
         ImageView iv = new ImageView(this);
         c.addView(iv, new LinearLayout.LayoutParams(dp(56), dp(56)));
-        if (!v.thumb.isEmpty()) com.bumptech.glide.Glide.with(this).load(v.thumb)
+        if (!v.art().isEmpty()) com.bumptech.glide.Glide.with(this).load(v.art())
                 .transform(new com.bumptech.glide.load.resource.bitmap.CircleCrop()).into(iv);
         TextView t = new TextView(this);
         t.setText(v.title); t.setTextColor(JTheme.text()); t.setTextSize(11); t.setSingleLine(true);
@@ -921,9 +921,9 @@ public class MainActivity extends Activity {
         ImageView iv = new ImageView(this);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         tf.addView(iv, new FrameLayout.LayoutParams(-1, -1));
-        if (!v.thumb.isEmpty()) com.bumptech.glide.Glide.with(this).load(v.thumb)
+        if (!v.art().isEmpty()) com.bumptech.glide.Glide.with(this).load(v.art())
                 .transform(new com.bumptech.glide.load.resource.bitmap.RoundedCorners(dp(10))).into(iv);
-        String bt = isP ? "Mix/List" : v.dur;
+        String bt = isP ? v.kind() : v.dur;
         if (!bt.isEmpty()) Cards.badge(this, tf, bt, d);
         c.addView(tf, new LinearLayout.LayoutParams(dp(176), dp(99) + (isP ? dp(16) : 0)));
         TextView t = new TextView(this);

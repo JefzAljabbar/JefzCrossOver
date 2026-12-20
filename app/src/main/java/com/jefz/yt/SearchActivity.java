@@ -14,16 +14,17 @@ import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.BaseAdapter;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
-import android.widget.EditText;
 
 import org.json.JSONArray;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -31,11 +32,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Pencarian: riwayat + saran saat mengetik (seperti YouTube), lalu hasil dengan scroll tanpa batas. */
+/**
+ * Pencarian: riwayat + saran saat mengetik (seperti YouTube), lalu hasil dengan scroll tanpa batas.
+ *
+ * Riwayat = pencarian lokal aplikasi (langsung, realtime) + riwayat AKUN (disimpan terpisah, hanya dari akun).
+ * Riwayat akun diambil dari DUA sumber sekaligus: saran server kotak kosong (cepat) dan Aktivitas Google (lengkap).
+ * Keduanya digabung; sumber yang gagal tidak pernah menghapus yang sudah ada.
+ */
 public class SearchActivity extends Activity {
     private final List<String> sugg = new ArrayList<>();
-    private final Set<String> hist = new HashSet<>();   // saran yang berasal dari riwayat (akun Google / lokal)
-    private final Map<String, List<String>> pubCache = new HashMap<>();   // saran global per teks ketikan
+    private final Set<String> hist = new HashSet<>();   // saran bertanda riwayat (ikon jam)
+    private final Map<String, List<String[]>> srvCache = new HashMap<>();   // saran server per teks ketikan: {teks, "1" bila riwayat akun}
     private BaseAdapter sa;
     private ListView sl;
     private FeedList fl;
@@ -51,7 +58,17 @@ public class SearchActivity extends Activity {
     private String lastGo = "";
     private long lastGoAt;
     private String noteMsg = "";
-    private boolean fallbackBusy;
+
+    // ---- riwayat akun ----
+    private static final String ACCT_KEY = "acct_search_hist5", ACCT_TS = "acct_search_hist5_ts";   // kunci baru: simpanan lama tercampur lokal
+    private static final int MAX_ACCT = 60, MAX_SHOWN = 80, MAX_HIST_TYPING = 6, MAX_PUBLIC = 8;
+    private static final long FRESH_MS = 60_000L;
+    private volatile List<String> acct = new ArrayList<>();   // HANYA dari akun
+    private volatile boolean acctLoaded, destroyed;
+    private int srcPending;
+    private String errScr = "", errSrv = "";
+    private FrameLayout stackHost;
+    private MyActivityScraper act;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -95,7 +112,7 @@ public class SearchActivity extends Activity {
         go.setOnClickListener(v -> go(q.getText().toString()));   // cadangan bila keyboard tidak mengirim aksi "cari"
         bar.addView(go, new LinearLayout.LayoutParams(Math.round(48 * d), Math.round(48 * d)));
         root.addView(bar, new LinearLayout.LayoutParams(-1, -2));
-        note = new TextView(this);   // info status riwayat akun Google
+        note = new TextView(this);   // status riwayat akun
         note.setTextColor(JTheme.sub()); note.setTextSize(12);
         note.setPadding(p, p / 2, p, 0);
         note.setVisibility(View.GONE);
@@ -134,7 +151,9 @@ public class SearchActivity extends Activity {
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
         stack.addView(root, new FrameLayout.LayoutParams(-1, -1));
         setContentView(Net.wrap(this, stack));
-        if (Auth.loggedIn(this)) { stackHost = stack; loadSavedHist(); histVerified = !histCache.isEmpty(); }   // halaman Aktivitas Google (tersembunyi): riwayat akun
+
+        if (Auth.loggedIn(this)) { stackHost = stack; loadSavedAcct(); }
+        else noteMsg = "Belum masuk akun: hanya riwayat di perangkat ini. Masuk lewat tab You untuk riwayat akun.";
 
         q.setOnEditorActionListener((v, id, e) -> {
             if (e != null && e.getAction() != KeyEvent.ACTION_DOWN) return true;   // Enter dikirim DOWN+UP: proses sekali
@@ -151,7 +170,7 @@ public class SearchActivity extends Activity {
             }
         });
         showSuggest();
-        startActivityHistory();
+        startAccountHistory();
         q.requestFocus();
         getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
     }
@@ -195,11 +214,7 @@ public class SearchActivity extends Activity {
         if (text.equalsIgnoreCase(lastGo) && now - lastGoAt < 600) return;   // aksi ganda (Enter + tombol) = satu pencarian
         lastGo = text; lastGoAt = now;
 
-        Store.addSearch(this, text);   // selalu dicatat lokal: tetap ada walau riwayat akun belum/ gagal dimuat
-        if (Auth.loggedIn(this)) {     // langsung teratas & disimpan (riwayat akun dicatat YouTube sendiri lewat Auth.recordSearch)
-            mergeHist(new ArrayList<String>());
-            saveHist();
-        }
+        Store.addSearch(this, text);   // lokal: langsung teratas di daftar (riwayat akun dicatat YouTube lewat Auth.recordSearch)
         setQuery(text);
         showingResults = true;
         if (pending != null) h.removeCallbacks(pending);
@@ -209,80 +224,85 @@ public class SearchActivity extends Activity {
         fl.load(FeedList.search(this, text, null));
     }
 
-    // ---------- riwayat akun ----------
-
-    private volatile List<String> histCache = new ArrayList<>();   // riwayat akun terakhir yang berhasil dimuat
-    private volatile boolean destroyed;
-    private static final String DEEP_KEY = "acct_search_hist4", DEEP_TS = "acct_search_hist4_ts";
-    private static final int MAX_HIST = 50;                       // batas riwayat yang disimpan
-    private static final int MAX_HIST_TYPING = 6;                 // riwayat yang tampil saat mengetik (sisanya saran YouTube)
-    private static final int MAX_PUBLIC = 8;
-    private static final long FRESH_MS = 60_000L;                 // riwayat tersimpan dianggap segar 1 menit
-    private FrameLayout stackHost;
-    private volatile boolean histVerified;   // true: histCache berasal dari Aktivitas Google / simpanan sebelumnya
-    private MyActivityScraper act;
+    // ---------- riwayat akun: simpanan ----------
 
     private android.content.SharedPreferences store() { return getSharedPreferences("store", MODE_PRIVATE); }
 
-    /**
-     * Gabung tanpa menghapus: pencarian dari aplikasi ini (paling baru) di depan, lalu data baru dari server
-     * (urutan terbaru dulu), lalu sisa daftar lama. Tanpa duplikat, maks MAX_HIST. Tidak pernah mengecilkan daftar.
-     */
-    private synchronized void mergeHist(java.util.Collection<String> fresh) {
-        LinkedHashSet<String> m = new LinkedHashSet<>();
-        Set<String> low = new HashSet<>();
-        for (String x : Store.searches(this)) if (low.add(x.toLowerCase())) m.add(x);
-        for (String x : fresh) if (low.add(x.toLowerCase())) m.add(x);
-        for (String x : histCache) if (low.add(x.toLowerCase())) m.add(x);
-        List<String> out = new ArrayList<>(m);
-        histCache = out.size() > MAX_HIST ? new ArrayList<>(out.subList(0, MAX_HIST)) : out;
-    }
-
-    private void loadSavedHist() {
+    private void loadSavedAcct() {
         try {
-            JSONArray a = new JSONArray(store().getString(DEEP_KEY, "[]"));
+            JSONArray a = new JSONArray(store().getString(ACCT_KEY, "[]"));
             List<String> l = new ArrayList<>();
-            for (int i = 0; i < a.length() && l.size() < MAX_HIST; i++) l.add(a.getString(i));
-            mergeHist(l);
+            for (int i = 0; i < a.length() && l.size() < MAX_ACCT; i++) l.add(a.getString(i));
+            acct = l; acctLoaded = !l.isEmpty();
         } catch (Throwable ignored) { }
     }
 
-    private void saveHist() {
-        List<String> c = histCache;
+    private void saveAcct() {
+        List<String> c = acct;
         if (c.isEmpty()) return;   // jangan pernah menimpa simpanan dengan daftar kosong
         JSONArray a = new JSONArray();
-        for (int i = 0; i < c.size() && i < MAX_HIST; i++) a.put(c.get(i));
-        store().edit().putString(DEEP_KEY, a.toString()).apply();
+        for (int i = 0; i < c.size() && i < MAX_ACCT; i++) a.put(c.get(i));
+        store().edit().putString(ACCT_KEY, a.toString()).apply();
     }
 
-    /** Muat riwayat pencarian asli dari Aktivitas Google (maks 50). Dilewati bila daftar tersimpan masih segar. */
-    private void startActivityHistory() {
-        if (stackHost == null || destroyed) return;
-        boolean fresh = histVerified && !histCache.isEmpty() && System.currentTimeMillis() - store().getLong(DEEP_TS, 0) < FRESH_MS;
+    /** Gabung tanpa menghapus: data baru (terbaru dulu) di depan, lalu sisa daftar lama. Mengembalikan true bila berubah. */
+    private synchronized boolean mergeAcct(Collection<String> fresh) {
+        LinkedHashSet<String> m = new LinkedHashSet<>();
+        Set<String> low = new HashSet<>();
+        for (String x : fresh) { String t = x == null ? "" : x.trim(); if (!t.isEmpty() && low.add(t.toLowerCase())) m.add(t); }
+        for (String x : acct) if (low.add(x.toLowerCase())) m.add(x);
+        List<String> out = new ArrayList<>(m);
+        if (out.size() > MAX_ACCT) out = new ArrayList<>(out.subList(0, MAX_ACCT));
+        boolean changed = !out.equals(acct);
+        acct = out;
+        if (!out.isEmpty()) { acctLoaded = true; noteMsg = ""; }
+        return changed;
+    }
+
+    // ---------- riwayat akun: pengambilan (2 sumber paralel) ----------
+
+    private void startAccountHistory() {
+        if (!Auth.loggedIn(this) || destroyed) return;
+        boolean fresh = acctLoaded && System.currentTimeMillis() - store().getLong(ACCT_TS, 0) < FRESH_MS;
         if (fresh) return;
+        errScr = ""; errSrv = "";
+        srcPending = stackHost != null ? 2 : 1;
+        startServerHistory(0);                    // cepat: saran server untuk kotak kosong
+        if (stackHost != null) startScraper();    // lengkap: Aktivitas Google
+    }
+
+    private void startScraper() {
         if (act != null) { act.destroy(); act = null; }
         act = new MyActivityScraper(this, stackHost);
-        act.start(this, MAX_HIST, (items, done, status) -> {
+        act.start(this, MAX_ACCT, (items, done, status) -> {
             if (destroyed) return;
-            if (!items.isEmpty()) {
-                List<String> before = histCache;
-                mergeHist(items);   // digabung, BUKAN mengganti: hasil parsial tidak menghapus riwayat
-                histVerified = true;
-                if (!histCache.equals(before) && !showingResults) refreshList(false);
-                if (done) { saveHist(); store().edit().putLong(DEEP_TS, System.currentTimeMillis()).apply(); }
-            }
+            if (!items.isEmpty() && mergeAcct(items) && !showingResults) refreshList(false);
             if (done) {
-                if (act != null) { act.destroy(); act = null; }   // bebaskan WebView berat setelah selesai
-                if (items.isEmpty() && histCache.isEmpty() && !status.isEmpty()) {
-                    noteMsg = "Aktivitas Google: " + status;
-                    if (!showingResults) refreshList(false);
-                }
+                if (act != null) { act.destroy(); act = null; }   // bebaskan WebView berat
+                if (items.isEmpty()) errScr = status == null ? "" : status;
+                sourceDone();
             }
         });
     }
 
-    /** Cadangan sementara (sebelum Aktivitas Google selesai): saran server kotak kosong. */
-    private LinkedHashSet<String> histChain(StringBuilder err) {
+    private void startServerHistory(final int attempt) {
+        new Thread(() -> {
+            final StringBuilder err = new StringBuilder();
+            final LinkedHashSet<String> got = serverHistory(err);
+            runOnUiThread(() -> {
+                if (destroyed) return;
+                if (!got.isEmpty()) {
+                    if (mergeAcct(got) && !showingResults) refreshList(false);
+                    sourceDone();
+                } else if (attempt < 2) {   // koneksi bisa belum siap saat halaman baru dibuka
+                    h.postDelayed(() -> { if (!destroyed) startServerHistory(attempt + 1); }, 1500);
+                } else { errSrv = err.toString(); sourceDone(); }
+            });
+        }).start();
+    }
+
+    /** Saran server kotak kosong = pencarian terakhir akun. Hanya penanda riwayat yang tegas; yang lemah hanya bila tak ada lainnya. */
+    private LinkedHashSet<String> serverHistory(StringBuilder err) {
         LinkedHashSet<String> got = new LinkedHashSet<>();
         try {
             LinkedHashSet<String> weak = new LinkedHashSet<>();
@@ -298,27 +318,18 @@ public class SearchActivity extends Activity {
         return got;
     }
 
-    /** Kotak kosong + belum ada riwayat sama sekali: coba jalur server (koneksi bisa belum siap saat halaman baru dibuka). */
-    private void loadFallbackHistory(final int attempt) {
-        if (fallbackBusy || destroyed) return;
-        fallbackBusy = true;
-        new Thread(() -> {
-            final StringBuilder err = new StringBuilder();
-            final LinkedHashSet<String> got = histChain(err);
-            runOnUiThread(() -> {
-                fallbackBusy = false;
-                if (destroyed) return;
-                if (!got.isEmpty()) {
-                    mergeHist(got); saveHist();
-                    if (!showingResults) refreshList(false);
-                } else if (attempt < 3) {
-                    h.postDelayed(() -> { if (!destroyed && histCache.isEmpty()) loadFallbackHistory(attempt + 1); }, 1500);
-                } else if (histCache.isEmpty()) {
-                    noteMsg = "Tidak ada riwayat akun" + (err.length() == 0 ? "" : " — " + err);
-                    if (!showingResults) refreshList(false);
-                }
-            });
-        }).start();
+    private void sourceDone() {
+        if (--srcPending > 0) return;
+        if (!acct.isEmpty()) {
+            saveAcct();
+            store().edit().putLong(ACCT_TS, System.currentTimeMillis()).apply();
+        } else {   // dua-duanya gagal dan belum ada simpanan: tampilkan alasannya
+            StringBuilder sb = new StringBuilder("Riwayat akun tidak termuat");
+            if (!errScr.isEmpty()) sb.append(" — Aktivitas Google: ").append(errScr);
+            if (!errSrv.isEmpty()) sb.append(" — Server: ").append(errSrv);
+            noteMsg = sb.toString();
+        }
+        if (!showingResults) refreshList(false);
     }
 
     // ---------- daftar saran ----------
@@ -330,57 +341,66 @@ public class SearchActivity extends Activity {
         refreshList(true);
     }
 
-    /** Hanya memperbarui ISI daftar (tidak mengubah mana yang tampil). allowFetch: boleh memuat saran global. */
+    /** Riwayat tampil: pencarian lokal (terbaru, langsung) lalu riwayat akun; tanpa duplikat. */
+    private List<String> combined(boolean withAccount) {
+        LinkedHashSet<String> m = new LinkedHashSet<>();
+        Set<String> low = new HashSet<>();
+        for (String x : Store.searches(this)) if (low.add(x.toLowerCase())) m.add(x);
+        if (withAccount) for (String x : acct) if (low.add(x.toLowerCase())) m.add(x);
+        List<String> out = new ArrayList<>(m);
+        return out.size() > MAX_SHOWN ? new ArrayList<>(out.subList(0, MAX_SHOWN)) : out;
+    }
+
+    /** Hanya memperbarui ISI daftar (tidak mengubah mana yang tampil). allowFetch: boleh memuat saran server. */
     private void refreshList(boolean allowFetch) {
         final String s = q.getText().toString().trim();
         final String low = s.toLowerCase();
-        final boolean in = Auth.loggedIn(this);
         List<String> mine = new ArrayList<>();
-        List<String> source = in ? histCache : Store.searches(this);
-        for (String x : source) {
+        for (String x : combined(Auth.loggedIn(this))) {
             if (s.isEmpty() || x.toLowerCase().contains(low)) mine.add(x);
             if (!s.isEmpty() && mine.size() >= MAX_HIST_TYPING) break;
         }
-        List<String> pub = s.isEmpty() ? null : pubCache.get(low);
-        applySuggest(mine, pub == null ? new ArrayList<String>() : pub);
+        List<String[]> srv = s.isEmpty() ? null : srvCache.get(low);
+        applySuggest(mine, srv == null ? new ArrayList<String[]>() : srv);
 
-        boolean empty = s.isEmpty() && mine.isEmpty();
         note.setText(noteMsg);
-        note.setVisibility(empty && !noteMsg.isEmpty() ? View.VISIBLE : View.GONE);
+        note.setVisibility(s.isEmpty() && !noteMsg.isEmpty() ? View.VISIBLE : View.GONE);
 
         if (!allowFetch) return;
         if (pending != null) h.removeCallbacks(pending);
-        if (!s.isEmpty() && pub == null) {
-            pending = () -> fetchPublic(s);
+        if (!s.isEmpty() && srv == null) {
+            pending = () -> fetchServer(s);
             h.postDelayed(pending, 150);
-        } else if (s.isEmpty() && in && histCache.isEmpty() && !histVerified) {
-            pending = () -> loadFallbackHistory(0);
+        } else if (s.isEmpty() && Auth.loggedIn(this) && !acctLoaded && srcPending <= 0) {
+            pending = this::startAccountHistory;   // belum ada riwayat akun & tidak ada proses berjalan: coba lagi
             h.post(pending);
         }
     }
 
-    /** Saran global YouTube untuk teks yang diketik (muncul setelah riwayat yang cocok). */
-    private void fetchPublic(final String s) {
+    /** Saran server untuk teks yang diketik: entri bertanda riwayat akun ikut tampil sebagai riwayat. */
+    private void fetchServer(final String s) {
         final String key = s.toLowerCase();
         new Thread(() -> {
-            final List<String> got = new ArrayList<>();
-            try { for (String[] x : Auth.suggest(this, s)) got.add(x[0]); } catch (Throwable ignored) { }
-            if (got.isEmpty()) try { for (String[] x : Auth.suggestFlagged(this, s)) got.add(x[0]); } catch (Throwable ignored) { }
+            List<String[]> got = new ArrayList<>();
+            try { got = Auth.suggest(this, s); } catch (Throwable ignored) { }
+            if (got.isEmpty()) try { got = Auth.suggestFlagged(this, s); } catch (Throwable ignored) { }
+            final List<String[]> res = got;
             runOnUiThread(() -> {
-                if (destroyed || got.isEmpty()) return;
-                pubCache.put(key, got);
+                if (destroyed || res.isEmpty()) return;
+                srvCache.put(key, res);
                 if (!showingResults && q.getText().toString().trim().equals(s)) refreshList(false);
             });
         }).start();
     }
 
-    /** Susun daftar: riwayat dulu (ikon jam), lalu saran global (ikon kaca pembesar), tanpa duplikat. */
-    private void applySuggest(List<String> mine, List<String> pub) {
+    /** Susun daftar: riwayat (ikon jam) = lokal/akun yang cocok + entri server bertanda riwayat; lalu saran umum (kaca pembesar). */
+    private void applySuggest(List<String> mine, List<String[]> srv) {
         sugg.clear(); hist.clear();
         Set<String> seen = new HashSet<>();
         for (String x : mine) if (seen.add(x.toLowerCase())) { sugg.add(x); hist.add(x); }
+        for (String[] x : srv) if (x[1].equals("1") && seen.add(x[0].toLowerCase())) { sugg.add(x[0]); hist.add(x[0]); }
         int n = 0;
-        for (String x : pub) if (n < MAX_PUBLIC && seen.add(x.toLowerCase())) { sugg.add(x); n++; }
+        for (String[] x : srv) if (!x[1].equals("1") && n < MAX_PUBLIC && seen.add(x[0].toLowerCase())) { sugg.add(x[0]); n++; }
         sa.notifyDataSetChanged();
     }
 
@@ -388,11 +408,11 @@ public class SearchActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (!showingResults) refreshList(false);   // riwayat terbaru langsung tampil saat kembali ke halaman ini
+        if (!showingResults) refreshList(false);   // pencarian terbaru langsung tampil saat kembali ke halaman ini
     }
 
     @Override protected void onStop() {
-        if (Auth.loggedIn(this)) saveHist();
+        saveAcct();
         super.onStop();
     }
 

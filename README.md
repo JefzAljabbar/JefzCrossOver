@@ -75,5 +75,8 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 - Shorts: blur live tidak lagi berkedip — frame hitam pekat (video belum/sedang memuat) diabaikan, frame dirata-ratakan dengan sebelumnya, peralihan warna 800 ms dan blur lebih halus (mode "calm" khusus Shorts; pemutar biasa tidak berubah selain mengabaikan frame hitam pekat).
 
 ### v2.1.49
-- Search: hasil tidak lagi tertimpa saran; tombol cari + Enter; X membersihkan & fokus kembali; Back dari hasil kembali ke saran; saran YouTube saat mengetik; riwayat digabung (tidak ditimpa) & langsung realtime.
-- Card Album ("Album - ...") bergaya sama dengan Mix.
+- Search: hasil tidak lagi tertimpa saran; tombol cari + Enter; X membersihkan & fokus kembali; Back dari hasil kembali ke saran.
+
+### v2.1.50
+- Search: riwayat akun dipisah dari riwayat lokal (kunci simpanan baru) dan diambil dari 2 sumber paralel (saran server kotak kosong + Aktivitas Google), digabung tanpa menimpa. Lokal tidak lagi menghalangi pengambilan riwayat akun. Saat mengetik, entri bertanda riwayat dari server ikut tampil sebagai riwayat. Alasan kegagalan tampil di bawah kotak cari.
+- Kartu koleksi: Mix, Album, dan playlist satu channel kini SATU gaya (kartu bertumpuk). Koleksi yang datang sebagai kartu video (gambar bertumpuk / playlistId di endpoint) dikenali sebagai koleksi; renderer gridPlaylist/compactPlaylist dibaca; thumbnail kosong diganti gambar video pembuka; lencana "Mix"/"Album"/"Playlist" mengikuti jenisnya (juga di baris horizontal).

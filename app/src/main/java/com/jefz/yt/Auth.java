@@ -125,7 +125,7 @@ public final class Auth {
 
     /** Album Mix yang boleh tampil di Beranda: HANYA yang judulnya berawalan "Mix -" (juga "Mix –"/"Mix —"). */
     private static boolean isMix(Video v) {
-        return v.type.equals("p") && v.title.trim().matches("(?is)^mix\\s*[-\u2013\u2014].*");
+        return v.type.equals("p") && (VID_COLL.contains(v.id) || v.title.trim().matches("(?is)^(mix|album)\\s*[-\u2013\u2014].*"));
     }
 
     /** Di dalam rak (shelf/richSection) yang dibuang dari beranda murni, ambil HANYA Mix-nya. */
@@ -177,6 +177,41 @@ public final class Auth {
     private static String lastUrl(JSONObject th) {
         JSONArray a = th == null ? null : th.optJSONArray("thumbnails");
         return a != null && a.length() > 0 ? a.optJSONObject(a.length() - 1).optString("url") : "";
+    }
+
+    /** id koleksi (album/playlist) yang datang sebagai kartu video: tetap tampil di Beranda sebagai kartu koleksi. */
+    private static final java.util.Set<String> VID_COLL = java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+
+    private static String anyPid(Object o) {
+        if (o instanceof JSONObject) {
+            JSONObject j = (JSONObject) o;
+            String pid = j.optString("playlistId");
+            if (!pid.isEmpty()) return pid;
+            Iterator<String> k = j.keys();
+            while (k.hasNext()) { String r = anyPid(j.opt(k.next())); if (!r.isEmpty()) return r; }
+        } else if (o instanceof JSONArray) {
+            JSONArray a = (JSONArray) o;
+            for (int i = 0; i < a.length(); i++) { String r = anyPid(a.opt(i)); if (!r.isEmpty()) return r; }
+        }
+        return "";
+    }
+
+    /** URL gambar pertama yang ditemukan di dalam objek (array "thumbnails"), terbesar dulu. */
+    private static String anyThumb(Object o) {
+        if (o instanceof JSONObject) {
+            JSONObject j = (JSONObject) o;
+            JSONArray a = j.optJSONArray("thumbnails");
+            if (a != null && a.length() > 0 && a.optJSONObject(0) != null && !a.optJSONObject(0).optString("url").isEmpty()) {
+                String u = a.optJSONObject(a.length() - 1).optString("url");
+                return u.startsWith("//") ? "https:" + u : u;
+            }
+            Iterator<String> k = j.keys();
+            while (k.hasNext()) { String r = anyThumb(j.opt(k.next())); if (!r.isEmpty()) return r; }
+        } else if (o instanceof JSONArray) {
+            JSONArray a = (JSONArray) o;
+            for (int i = 0; i < a.length(); i++) { String r = anyThumb(a.opt(i)); if (!r.isEmpty()) return r; }
+        }
+        return "";
     }
 
     private static String ytimg(String id) { return "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg"; }
@@ -231,13 +266,21 @@ public final class Auth {
                 return;
             }
             JSONObject pl = j.optJSONObject("playlistRenderer");
+            if (pl == null) pl = j.optJSONObject("gridPlaylistRenderer");
+            if (pl == null) pl = j.optJSONObject("compactPlaylistRenderer");
             if (pl != null) {
                 String id = pl.optString("playlistId");
                 JSONArray tn = pl.optJSONArray("thumbnails");
-                String t = tn != null && tn.length() > 0 ? lastUrl(tn.optJSONObject(0)) : "";
+                String t = tn != null && tn.length() > 0 ? lastUrl(tn.optJSONObject(0)) : anyThumb(pl);
+                String wv = watchVid(pl);
+                if (t.isEmpty() && !wv.isEmpty()) t = ytimg(wv);
+                String vc = pl.optString("videoCount");
+                if (vc.isEmpty()) vc = txt(pl.optJSONObject("videoCountText"));
+                String meta = vc.isEmpty() ? "" : (vc.matches("\\d+") ? vc + " video" : vc);
+                String by = txt(pl.optJSONObject("shortBylineText"));
+                if (by.isEmpty()) by = txt(pl.optJSONObject("longBylineText"));
                 if (!id.isEmpty() && seen.add(id))
-                    out.add(new Video(id, txt(pl.optJSONObject("title")), txt(pl.optJSONObject("shortBylineText")), t,
-                            pl.optString("videoCount").isEmpty() ? "" : pl.optString("videoCount") + " video", watchVid(pl), "p"));
+                    out.add(new Video(id, txt(pl.optJSONObject("title")), by, t, meta, wv, "p"));
                 return;
             }
             JSONObject reel = j.optJSONObject("reelItemRenderer");
@@ -266,10 +309,16 @@ public final class Auth {
                     out.add(new Video(id, t == null ? "" : t.toString(), "", u == null ? "" : u.toString(), "", "", "c"));
                     return;
                 }
+                JSONObject ci = lv.optJSONObject("contentImage");
+                boolean coll = ci != null && findKey(ci, "collectionThumbnailViewModel") != null;   // gambar bertumpuk = koleksi (Mix/album/playlist)
+                if (!isV && !isP && !isC && coll) isP = true;   // album, podcast, dsb.
+                if (isP && id.startsWith("MPRE")) { String ap = anyPid(lv); if (!ap.isEmpty()) id = ap; }
                 String vidOfMix = "";
-                if (isV) {   // kartu Mix yang datang sebagai video: ada playlistId berawalan RD di endpoint-nya
+                boolean fromVid = false;
+                if (isV) {   // kartu Mix/album/playlist yang datang sebagai video: ada playlistId di endpoint-nya
                     String rd = rdPid(lv);
-                    if (!rd.isEmpty()) { vidOfMix = id; id = rd; isV = false; isP = true; }
+                    if (rd.isEmpty() && coll) rd = anyPid(lv);   // album / playlist satu channel
+                    if (!rd.isEmpty()) { vidOfMix = id; id = rd; isV = false; isP = true; fromVid = true; }
                 }
                 if ((isV || isP) && !id.isEmpty() && seen.add(id)) {
                     Object t = p(lv, "metadata", "lockupMetadataViewModel", "title", "content");
@@ -289,8 +338,10 @@ public final class Auth {
                     if (isP) {
                         Object u = p(lv, "contentImage", "collectionThumbnailViewModel", "primaryThumbnail", "thumbnailViewModel", "image", "sources", "#0", "url");
                         th = u != null ? u.toString() : (id.startsWith("RD") && id.length() == 13 ? ytimg(id.substring(2)) : "");
-                        if (!vidOfMix.isEmpty()) th = ytimg(vidOfMix);
+                        if (!vidOfMix.isEmpty() && (id.startsWith("RD") || th.isEmpty())) th = ytimg(vidOfMix);
+                        if (th.isEmpty()) { String sv = !vidOfMix.isEmpty() ? vidOfMix : watchVid(lv); if (!sv.isEmpty()) th = ytimg(sv); }
                     }
+                    if (isP && fromVid) VID_COLL.add(id);
                     out.add(new Video(id, t == null ? "" : t.toString(), ch == null ? "" : ch.toString(), th, mt.toString(), isP ? (vidOfMix.isEmpty() ? watchVid(lv) : vidOfMix) : durIn(lv.opt("contentImage")), isP ? "p" : "v"));
                 }
                 return;
