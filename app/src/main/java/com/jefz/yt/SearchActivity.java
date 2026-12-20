@@ -113,7 +113,7 @@ public class SearchActivity extends Activity {
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
         stack.addView(root, new FrameLayout.LayoutParams(-1, -1));
         setContentView(Net.wrap(this, stack));
-        if (Auth.loggedIn(this)) { loadSavedHist(); histVerified = !histCache.isEmpty(); act = new MyActivityScraper(this, stack); scraper = new SuggestScraper(this, stack); }   // halaman cari YouTube sungguhan (tersembunyi): saran + riwayat akun
+        if (Auth.loggedIn(this)) { stackHost = stack; loadSavedHist(); histVerified = !histCache.isEmpty(); }   // halaman cari YouTube sungguhan (tersembunyi): saran + riwayat akun
 
         q.setOnEditorActionListener((v, id, e) -> { go(q.getText().toString()); return true; });
         q.addTextChangedListener(new TextWatcher() {
@@ -130,7 +130,11 @@ public class SearchActivity extends Activity {
     private void go(String text) {
         text = text.trim();
         if (text.isEmpty()) return;
-        if (!Auth.loggedIn(this)) Store.addSearch(this, text);   // riwayat akun dicatat YouTube sendiri (Auth.recordSearch)
+        if (Auth.loggedIn(this)) {   // pencarian baru langsung masuk teratas di daftar tersimpan (tanpa perlu muat ulang)
+            List<String> nl = new ArrayList<>(); nl.add(text);
+            for (String x : histCache) if (!x.equalsIgnoreCase(text) && nl.size() < MAX_HIST) nl.add(x);
+            histCache = nl; if (histVerified) saveHist();
+        } else Store.addSearch(this, text);   // riwayat akun dicatat YouTube sendiri (Auth.recordSearch)
         InputMethodManager im = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
         im.hideSoftInputFromWindow(q.getWindowToken(), 0);
         sl.setVisibility(View.GONE); fl.sr.setVisibility(View.VISIBLE);
@@ -139,7 +143,10 @@ public class SearchActivity extends Activity {
 
     private volatile List<String> histCache = new ArrayList<>();   // riwayat akun terakhir yang berhasil dimuat (kotak kosong)
     private volatile boolean destroyed;
-    private static final String DEEP_KEY = "acct_search_hist4";
+    private static final String DEEP_KEY = "acct_search_hist4", DEEP_TS = "acct_search_hist4_ts";
+    private static final int MAX_HIST = 50;                       // batas riwayat yang ditampilkan
+    private static final long FRESH_MS = 5 * 60_000L;             // riwayat tersimpan dianggap segar 5 menit: tidak perlu muat ulang
+    private FrameLayout stackHost;
 
     private android.content.SharedPreferences store() { return getSharedPreferences("store", MODE_PRIVATE); }
 
@@ -156,14 +163,14 @@ public class SearchActivity extends Activity {
         try {
             JSONArray a = new JSONArray(store().getString(DEEP_KEY, "[]"));
             List<String> l = new ArrayList<>();
-            for (int i = 0; i < a.length(); i++) l.add(a.getString(i));
+            for (int i = 0; i < a.length() && l.size() < MAX_HIST; i++) l.add(a.getString(i));
             mergeHist(l);
         } catch (Throwable ignored) { }
     }
 
     private void saveHist() {
         JSONArray a = new JSONArray();
-        for (String x : histCache) a.put(x);
+        for (int i = 0; i < histCache.size() && i < MAX_HIST; i++) a.put(histCache.get(i));
         store().edit().putString(DEEP_KEY, a.toString()).apply();
     }
 
@@ -211,18 +218,26 @@ public class SearchActivity extends Activity {
         return got;
     }
 
-    /** Muat riwayat pencarian asli dari Aktivitas Google, bertahap; setiap kemajuan langsung ditampilkan. */
+    /** Muat riwayat pencarian asli dari Aktivitas Google (maks 50). Dilewati bila daftar tersimpan masih segar. */
     private void startActivityHistory() {
-        if (act == null) return;
-        act.start(this, (items, done, status) -> {
+        if (stackHost == null) return;
+        boolean fresh = histVerified && !histCache.isEmpty() && System.currentTimeMillis() - store().getLong(DEEP_TS, 0) < FRESH_MS;
+        if (fresh) return;
+        if (act == null) act = new MyActivityScraper(this, stackHost);
+        act.start(this, MAX_HIST, (items, done, status) -> {
             if (destroyed) return;
             if (!items.isEmpty()) {
-                histCache = new ArrayList<>(items); histVerified = true; saveHist();
-                if (!q.getText().toString().trim().isEmpty()) showSuggest();
-                else showAccount("", new LinkedHashSet<String>(), "");
+                List<String> top = items.size() > MAX_HIST ? new ArrayList<>(items.subList(0, MAX_HIST)) : items;
+                if (!top.equals(histCache)) {   // hanya gambar ulang bila isinya memang berubah (tanpa kedip)
+                    histCache = new ArrayList<>(top); histVerified = true;
+                    if (!q.getText().toString().trim().isEmpty()) showSuggest();
+                    else showAccount("", new LinkedHashSet<String>(), "");
+                }
+                if (done) { saveHist(); store().edit().putLong(DEEP_TS, System.currentTimeMillis()).apply(); }
             }
             if (done) {
                 actStatus = status;
+                if (act != null) { act.destroy(); act = null; }   // bebaskan WebView berat setelah selesai
                 if (items.isEmpty() && !status.isEmpty()) { note.setText("Aktivitas Google: " + status); note.setVisibility(View.VISIBLE); }
             }
         });
@@ -251,7 +266,8 @@ public class SearchActivity extends Activity {
                     h.postDelayed(() -> { if (q.getText().toString().trim().isEmpty()) loadAccount(s, attempt + 1); }, 1500);
                     return;
                 }
-                if (!got.isEmpty() || !s.isEmpty() || scraper == null) { showAccount(s, got, err.toString()); return; }
+                if (!got.isEmpty() || !s.isEmpty() || stackHost == null) { showAccount(s, got, err.toString()); return; }
+                if (scraper == null) scraper = new SuggestScraper(this, stackHost);
                 scraper.query(s, rows -> {   // cadangan terakhir untuk kotak kosong
                     if (!q.getText().toString().trim().isEmpty()) return;
                     LinkedHashSet<String> g2 = new LinkedHashSet<>();

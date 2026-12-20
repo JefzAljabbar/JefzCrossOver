@@ -123,9 +123,9 @@ public final class Auth {
         return new Page(only, st[0], null, null, null);
     }
 
-    /** Album Mix YouTube: playlist otomatis (id berawalan RD) atau berjudul "Mix". */
+    /** Album Mix yang boleh tampil di Beranda: HANYA yang judulnya berawalan "Mix -" (juga "Mix –"/"Mix —"). */
     private static boolean isMix(Video v) {
-        return v.type.equals("p") && (v.id.startsWith("RD") || v.title.trim().toLowerCase().startsWith("mix"));
+        return v.type.equals("p") && v.title.trim().matches("(?is)^mix\\s*[-\u2013\u2014].*");
     }
 
     /** Di dalam rak (shelf/richSection) yang dibuang dari beranda murni, ambil HANYA Mix-nya. */

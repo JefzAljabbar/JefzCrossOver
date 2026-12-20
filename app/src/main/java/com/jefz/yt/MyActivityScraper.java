@@ -33,7 +33,7 @@ final class MyActivityScraper {
     private final WebView w;
     private final Handler h = new Handler(Looper.getMainLooper());
     private boolean ready;
-    private int gen, urlIdx;
+    private int gen, urlIdx, limit = 50;
 
     @SuppressLint("SetJavaScriptEnabled")
     MyActivityScraper(Context c, ViewGroup host) {
@@ -56,7 +56,8 @@ final class MyActivityScraper {
         try { w.stopLoading(); ViewGroup p = (ViewGroup) w.getParent(); if (p != null) p.removeView(w); w.destroy(); } catch (Throwable ignored) { }
     }
 
-    void start(Context c, CB cb) {
+    void start(Context c, int limit, CB cb) {
+        this.limit = limit;
         final int g = ++gen;
         Auth.syncCookies(c);
         urlIdx = 0; ready = false;
@@ -98,14 +99,17 @@ final class MyActivityScraper {
                 }
             } catch (Throwable ignored) { }
             if (url.contains("accounts.google.com")) { cb.update(have, true, "Aktivitas Google meminta login ulang"); return; }
-            if (rows.size() > have.size()) { have.clear(); have.addAll(rows); cb.update(new ArrayList<>(have), false, ""); }
+            if (rows.size() > have.size()) {
+                have.clear(); have.addAll(rows.size() > limit ? rows.subList(0, limit) : rows);
+                if (have.size() < limit) cb.update(new ArrayList<>(have), false, "");   // yang terakhir (penuh) dikirim bersama 'done'
+            }
             final int n = have.size();
             final int st = n == last ? stable + 1 : 0;
             if (n == 0 && tries == 14 && urlIdx == 0) {   // halaman khusus pencarian kosong: coba halaman aktivitas YouTube umum
                 urlIdx = 1; ready = false; w.loadUrl(URLS[1]);
             }
-            if ((n > 0 && st >= 7) || tries > 90) { cb.update(new ArrayList<>(have), true, n == 0 ? "tidak ada riwayat di Aktivitas Google" : ""); return; }
-            h.postDelayed(() -> poll(g, cb, tries + 1, st, n, have), 800);
+            if ((n > 0 && (n >= limit || st >= 4)) || tries > 70) { cb.update(new ArrayList<>(have), true, n == 0 ? "tidak ada riwayat di Aktivitas Google" : ""); return; }
+            h.postDelayed(() -> poll(g, cb, tries + 1, st, n, have), 600);
         });
     }
 }
