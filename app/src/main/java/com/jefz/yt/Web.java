@@ -224,7 +224,7 @@ public final class Web {
             "jz.go=function(){jz.hold=0;jz.want=true;var v=V();if(v){v.loop=true;v.muted=false}jz.play()};" +
             "jz.seek=function(t){var v=V();if(v)v.currentTime=t};" +
             "jz.rate=function(r){var v=V();if(v)v.playbackRate=r;jz.sp=r};" +
-            "jz.fit=function(m){var v=V();if(v)v.style.setProperty('object-fit',m,'important')};" +
+            "jz.fit=function(m){jz.fitm=m;var v=V();if(v)v.style.setProperty('object-fit',m,'important')};" +
             "jz.q=function(h){jz.lo=0;jz.wq=h;jz.qt=0;jz.qn=0;setQ(h)};" +
             "var ended=false;" +
             "setInterval(function(){var v=V();if(!v)return;" +
@@ -233,6 +233,7 @@ public final class Web {
             "if(jz.vid&&m&&m!==jz.vid){if(!v.paused)jz.rp(v);return}" +
             "if(jz.swp){var vd=null;try{vd=P().getVideoData()}catch(e){}if((vd&&vd.video_id===jz.vid)||(Date.now()-jz.swt>2500&&v.readyState>=3&&v.currentTime<jz.swS+4))jz.swp=0;else return}" +
             "if(!v.classList.contains('jz-k'))v.classList.add('jz-k');" +
+            "if(jz.fitm&&v.style.getPropertyValue('object-fit')!==jz.fitm)v.style.setProperty('object-fit',jz.fitm,'important');" +
             "var pr=['transform','contain','filter','perspective','backdrop-filter','clip-path'];" +
             "for(var e=v.parentElement;e;e=e.parentElement){if(!e.__jz){e.__jz=1;for(var i=0;i<pr.length;i++)e.style.setProperty(pr[i],'none','important');e.style.setProperty('will-change','auto','important')}}" +
             "var p=P(),ad=!!(p&&jz.ab!==0&&p.classList.contains('ad-showing'));" +

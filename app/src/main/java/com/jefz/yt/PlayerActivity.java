@@ -108,7 +108,7 @@ public class PlayerActivity extends Activity {
     }
 
     private void glass(View v, int radiusDp, int tint) {
-        v.setBackground(new Blur.Glass(v, pageSrc, radiusDp * d, tint, 0x55FFFFFF, d));
+        v.setBackground(new Blur.Glass(v, pageSrc, radiusDp * d, tint, 0x33FFFFFF, d));
         glassViews.add(v);
     }
 
@@ -118,7 +118,7 @@ public class PlayerActivity extends Activity {
         c.setCompoundDrawablePadding(dp(6));
         c.setCompoundDrawablesWithIntrinsicBounds(icon, 0, 0, 0);
         c.setPadding(dp(14), dp(9), dp(14), dp(9));
-        glass(c, 22, 0x55000000);
+        glass(c, 22, 0x88000000);
         c.setOnClickListener(l);
         return c;
     }
@@ -197,21 +197,21 @@ public class PlayerActivity extends Activity {
         header.setOrientation(LinearLayout.VERTICAL);
         header.setPadding(dp(4), dp(10), dp(4), dp(10));
         title = new TextView(this);
-        title.setTextColor(0xFFFFFFFF); title.setTextSize(17); title.setTypeface(null, android.graphics.Typeface.BOLD); title.setText("Loading…");
+        title.setTextColor(0xFFFFFFFF); title.setTextSize(17); Fonts.bold(title); title.setText("Loading…");
         header.addView(title);
 
         // baris channel: logo + nama + subscriber + tombol berlangganan
         LinearLayout chRow = new LinearLayout(this);
         chRow.setGravity(Gravity.CENTER_VERTICAL);
         chRow.setPadding(dp(10), dp(6), dp(10), dp(6));
-        glass(chRow, 22, 0x44000000);
+        glass(chRow, 22, 0x99000000);
         chAvatar = new ImageView(this);
         chRow.addView(chAvatar, new LinearLayout.LayoutParams(dp(40), dp(40)));
         LinearLayout chTx = new LinearLayout(this);
         chTx.setOrientation(LinearLayout.VERTICAL);
         chTx.setPadding(dp(10), 0, dp(10), 0);
         chName = new TextView(this);
-        chName.setTextColor(0xFFFFFFFF); chName.setTextSize(15); chName.setTypeface(null, android.graphics.Typeface.BOLD); chName.setSingleLine(true);
+        chName.setTextColor(0xFFFFFFFF); chName.setTextSize(15); Fonts.bold(chName); chName.setSingleLine(true);
         chSubs = new TextView(this);
         chSubs.setTextColor(0xFFD0D0D0); chSubs.setTextSize(11);
         chTx.addView(chName); chTx.addView(chSubs);
@@ -246,7 +246,7 @@ public class PlayerActivity extends Activity {
         header.addView(stRow);
         desc = new TextView(this);
         desc.setTextColor(0xFFEDEDED); desc.setTextSize(13); desc.setVisibility(View.GONE);
-        desc.setPadding(dp(12), dp(10), dp(12), dp(10)); glass(desc, 14, 0x44000000);
+        desc.setPadding(dp(12), dp(10), dp(12), dp(10)); glass(desc, 14, 0x99000000);
         LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(-1, -2);
         dl.topMargin = dp(6);
         header.addView(desc, dl);
@@ -273,9 +273,9 @@ public class PlayerActivity extends Activity {
         LinearLayout cc = new LinearLayout(this);
         cc.setOrientation(LinearLayout.VERTICAL);
         cc.setPadding(dp(14), dp(12), dp(14), dp(12));
-        glass(cc, 16, 0x44000000);
+        glass(cc, 16, 0x99000000);
         cCount = new TextView(this);
-        cCount.setText("Comments"); cCount.setTextColor(0xFFFFFFFF); cCount.setTextSize(14); cCount.setTypeface(null, android.graphics.Typeface.BOLD);
+        cCount.setText("Comments"); cCount.setTextColor(0xFFFFFFFF); cCount.setTextSize(14); Fonts.bold(cCount);
         cPreview = new TextView(this);
         cPreview.setTextColor(0xFFD0D0D0); cPreview.setTextSize(13); cPreview.setMaxLines(2);
         cPreview.setPadding(0, dp(6), 0, 0);
@@ -385,13 +385,13 @@ public class PlayerActivity extends Activity {
         qt.setOrientation(LinearLayout.VERTICAL);
         qTitle = new TextView(this);
         qTitle.setTextColor(0xFFFFFFFF); qTitle.setTextSize(17); qTitle.setSingleLine(true);
-        qTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+        Fonts.bold(qTitle);
         qSub = new TextView(this);
         qSub.setTextColor(0xFFC8C8C8); qSub.setTextSize(12); qSub.setSingleLine(true);
         qt.addView(qTitle); qt.addView(qSub);
         qh.addView(qt, new LinearLayout.LayoutParams(0, -2, 1f));
         ImageView qx = ibtn(R.drawable.ic_close, v -> { wantQueue = false; updatePanes(); });
-        glass(qx, 20, 0x55000000);
+        glass(qx, 20, 0x88000000);
         qh.addView(qx, new LinearLayout.LayoutParams(dp(38), dp(38)));
         bc.addView(qh);
         LinearLayout qc = new LinearLayout(this);
@@ -399,12 +399,12 @@ public class PlayerActivity extends Activity {
         final ImageView rep = ibtn(R.drawable.ic_repeat, null);
         rep.setAlpha(0.6f);
         rep.setOnClickListener(v -> { loopQueue = !loopQueue; rep.setAlpha(loopQueue ? 1f : 0.6f); hud(loopQueue ? "Repeat on" : "Repeat off"); });
-        glass(rep, 20, 0x55000000);
+        glass(rep, 20, 0x88000000);
         LinearLayout.LayoutParams ql = new LinearLayout.LayoutParams(dp(38), dp(38));
         ql.rightMargin = dp(8);
         qc.addView(rep, ql);
         ImageView shuf = ibtn(R.drawable.ic_shuffle, v -> shuffleQueue());
-        glass(shuf, 20, 0x55000000);
+        glass(shuf, 20, 0x88000000);
         qc.addView(shuf, new LinearLayout.LayoutParams(dp(38), dp(38)));
         bc.addView(qc);
         bar.addView(bc, new FrameLayout.LayoutParams(-1, -2));
@@ -420,6 +420,7 @@ public class PlayerActivity extends Activity {
 
         stack.addView(col, new FrameLayout.LayoutParams(-1, -1));
         setContentView(stack);
+        Fonts.watch(stack);
         getWindow().getDecorView().setOnApplyWindowInsetsListener((v, ins) -> {
             col.setPadding(ins.getSystemWindowInsetLeft(), ins.getSystemWindowInsetTop(), ins.getSystemWindowInsetRight(), ins.getSystemWindowInsetBottom());
             FrameLayout.LayoutParams sp = (FrameLayout.LayoutParams) ambStrip.getLayoutParams();
@@ -801,12 +802,18 @@ public class PlayerActivity extends Activity {
 
     private void bind(Info si, boolean start) {
         info = si;
-        liked = false; disliked = false; subscribed = false; updRate(); setSubStyle();
+        // status suka & berlangganan diambil dari akun (bukan selalu "belum"); perubahan lokal terbaru menang atas data cache
+        String ls = Auth.likeLocal(si.id);
+        if (ls == null) ls = si.likeStatus;
+        liked = "LIKE".equals(ls); disliked = "DISLIKE".equals(ls);
+        likeCount = si.likes;
+        subscribed = si.subscribed;
+        updRate(); setSubStyle();
         title.setText(si.name);
         chName.setText(si.uploader);
         chSubs.setText(si.subs);
         if (si.avatar != null && !si.avatar.isEmpty()) Glide.with(this).load(si.avatar).transform(new CircleCrop()).into(chAvatar);
-        if (si.likes >= 0) likeP.setText(Cards.count(si.likes));
+        showLikeCount();
         stats.setText(si.stats);
         desc.setText(si.desc);
         PlayerHolder.title = si.name; PlayerHolder.channel = si.uploader; PlayerHolder.thumb = si.thumb;
@@ -893,18 +900,30 @@ public class PlayerActivity extends Activity {
         likeP.setTextColor(liked ? 0xFF7FD6FF : 0xFFFFFFFF); disP.setTextColor(disliked ? 0xFF7FD6FF : 0xFFFFFFFF);
     }
 
+    private long likeCount = -1;
+
+    private void showLikeCount() { likeP.setText(likeCount >= 0 ? Cards.count(likeCount) : "Like"); }
+
     private void rate(boolean like) {
         if (!Auth.loggedIn(this)) { Toast.makeText(this, "Log in via the You tab", Toast.LENGTH_SHORT).show(); return; }
         if (PlayerHolder.url.isEmpty()) return;
-        final String id = PlayerHolder.url.replaceAll(".*v=", "");
-        final String ep;
-        if (like) { liked = !liked; disliked = false; ep = liked ? "like/like" : "like/removelike"; }
-        else { disliked = !disliked; liked = false; ep = disliked ? "like/dislike" : "like/removelike"; }
-        updRate();
-        new Thread(() -> {
-            try { Auth.raw(this, ep, new JSONObject().put("target", new JSONObject().put("videoId", id)), true); }
-            catch (Throwable e) { runOnUiThread(() -> Toast.makeText(this, "Failed: " + e.getMessage(), Toast.LENGTH_SHORT).show()); }
-        }).start();
+        final String id = Streams.vid(PlayerHolder.url);
+        final boolean pl = liked, pd = disliked; final long pc = likeCount;
+        if (like) { liked = !liked; disliked = false; }
+        else { disliked = !disliked; liked = false; }
+        // jumlah suka ikut berubah seketika (optimistis)
+        if (likeCount >= 0) likeCount = Math.max(0, pc + (liked ? 1 : 0) - (pl ? 1 : 0));
+        final String st = liked ? "LIKE" : disliked ? "DISLIKE" : "INDIFFERENT";
+        updRate(); showLikeCount();
+        if (info != null) { info.likeStatus = st; info.likes = likeCount; }   // cache info ikut benar saat video dibuka lagi
+        Auth.rate(this, id, st, (ok, err) -> {
+            if (ok || isDestroyed()) return;
+            if (!id.equals(Streams.vid(PlayerHolder.url))) return;
+            liked = pl; disliked = pd; likeCount = pc;   // gagal: kembalikan seperti di akun
+            if (info != null) { info.likeStatus = pl ? "LIKE" : pd ? "DISLIKE" : "INDIFFERENT"; info.likes = pc; }
+            updRate(); showLikeCount();
+            Toast.makeText(this, "Failed: " + err, Toast.LENGTH_SHORT).show();
+        });
     }
 
     private String channelId() { return info == null ? null : info.channelId; }
@@ -920,11 +939,12 @@ public class PlayerActivity extends Activity {
         if (!Auth.loggedIn(this)) { Toast.makeText(this, "Log in via the You tab", Toast.LENGTH_SHORT).show(); return; }
         final boolean target = !subscribed;
         subscribed = target; setSubStyle();
+        if (info != null) info.subscribed = target;
         final String c = cid;
         new Thread(() -> {
             try { Auth.raw(this, target ? "subscription/subscribe" : "subscription/unsubscribe",
                     new JSONObject().put("channelIds", new org.json.JSONArray().put(c)), true); }
-            catch (Throwable e) { runOnUiThread(() -> { subscribed = !target; setSubStyle(); Toast.makeText(this, "Failed: " + e.getMessage(), Toast.LENGTH_SHORT).show(); }); }
+            catch (Throwable e) { runOnUiThread(() -> { subscribed = !target; if (info != null) info.subscribed = !target; setSubStyle(); Toast.makeText(this, "Failed: " + e.getMessage(), Toast.LENGTH_SHORT).show(); }); }
         }).start();
     }
 

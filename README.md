@@ -51,3 +51,11 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 
 ### v2.1.14
 - Search: dikembalikan ke cara v2.1.10 (riwayat akun muncul saat mengetik, tetap ada setelah dikosongkan) + coba ulang otomatis saat halaman dibuka.
+
+### v2.1.39
+- Font: SF Pro kini pasti terpakai. Penyebabnya `setTypeface(null, BOLD)` yang diam-diam jatuh ke Roboto Bold; diganti `Fonts.bold()` (file baru `Fonts.java`), ditambah penyapu `Fonts.watch()` di semua halaman + menu dropdown, di atas font tema.
+- Warna: kartu komentar, channel, pill aksi, kartu feed, bubble kaca & menu dibuat lebih gelap (aksen hanya semburat tipis di tepi/isi), tidak lagi mencolok.
+- Shorts: tampilan tembus ke status bar (termasuk poni) + blur live ikut sampai atas; tombol Quality tepat di bawah status bar, tombol Fullscreen di kanan Quality dengan tinggi sama. Fullscreen kini benar-benar bekerja (utuh dengan latar blur live ⇄ isi layar penuh), pilihan diingat.
+- Shorts: ikon channel (avatar) + nama di bubble (ketuk = buka channel); tata letak caption/bubble/tombol dirapikan mengikuti tinggi status bar & bilah navigasi.
+- Like: status suka & berlangganan diambil dari akun (bukan selalu "belum"), jumlah suka ikut berubah, gagal = dikembalikan; antrean tunggal supaya ketukan cepat tidak saling menimpa; Shorts kini benar-benar mengirim like ke akun (sebelumnya hanya lokal) dan sinkron dengan halaman video.
+- Komentar Shorts: dropdown dari bawah ke atas (`CommentSheet.java`); tutup dengan geser ke bawah, ketuk area kosong, tombol X, atau Back.

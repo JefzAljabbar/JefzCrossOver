@@ -175,13 +175,13 @@ public class MainActivity extends Activity {
         row.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView name = new TextView(this);
         name.setText("JefzYT"); name.setTextColor(JTheme.text()); name.setTextSize(21);
-        name.setTypeface(null, android.graphics.Typeface.BOLD);
+        Fonts.bold(name);
         name.setPadding(dp(6), 0, 0, 0);
         row.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
         ImageView sIcon = new ImageView(this);
         sIcon.setImageResource(R.drawable.ic_search);
         sIcon.setPadding(dp(10), dp(10), dp(10), dp(10));
-        searchBtn = sIcon; sIcon.setBackground(new Blur.Glass(sIcon, searchSrc, 26 * d, 0x55000000, 0x66FFFFFF, d));
+        searchBtn = sIcon; sIcon.setBackground(new Blur.Glass(sIcon, searchSrc, 26 * d, 0x88000000, 0x66FFFFFF, d));
         sIcon.setOnClickListener(v -> startActivity(new Intent(this, SearchActivity.class)));
         row.addView(sIcon, new LinearLayout.LayoutParams(dp(46), dp(46)));
         header.addView(row, new LinearLayout.LayoutParams(-1, dp(54)));
@@ -223,7 +223,7 @@ public class MainActivity extends Activity {
                 g.setColor(JTheme.accent()); g.setCornerRadius(30 * d);
                 chipViews[i].setBackground(g); chipViews[i].setTextColor(JTheme.onAccent());
             } else {
-                chipViews[i].setBackground(new Blur.Glass(chipViews[i], chipSrc, 30 * d, 0x55000000, 0x66FFFFFF, d)); chipViews[i].setTextColor(JTheme.text());
+                chipViews[i].setBackground(new Blur.Glass(chipViews[i], chipSrc, 30 * d, 0x88000000, 0x66FFFFFF, d)); chipViews[i].setTextColor(JTheme.text());
             }
         }
     }
@@ -249,7 +249,7 @@ public class MainActivity extends Activity {
         subsAll = new ImageView(this);   // tombol di tepi kanan: semua channel (vertikal)
         subsAll.setImageResource(R.drawable.ic_playlist);
         subsAll.setPadding(dp(10), dp(10), dp(10), dp(10));
-        subsAll.setBackground(new Blur.Glass(subsAll, subsSrc, 22 * d, 0x66000000, 0x66FFFFFF, d));
+        subsAll.setBackground(new Blur.Glass(subsAll, subsSrc, 22 * d, 0x99000000, 0x66FFFFFF, d));
         subsAll.setOnClickListener(v -> ListActivity.start(this, "All subscriptions", "browse", "FEchannels"));
         FrameLayout.LayoutParams ap = new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END | Gravity.TOP);
         ap.rightMargin = dp(8); ap.topMargin = dp(24);
@@ -547,7 +547,7 @@ public class MainActivity extends Activity {
     /** Gelembung kaca; tab aktif lebih terang. */
     private void styleTabs() {
         for (int i = 0; i < 5; i++) {
-            tabs[i].setBackground(new Blur.Glass(tabs[i], navSrc, 22 * d, i == tab ? 0x66FFFFFF : 0x55000000, i == tab ? 0xAAFFFFFF : 0x55FFFFFF, d));
+            tabs[i].setBackground(new Blur.Glass(tabs[i], navSrc, 22 * d, i == tab ? 0x44FFFFFF : 0x88000000, i == tab ? 0xAAFFFFFF : 0x55FFFFFF, d));
             tabs[i].setAlpha(1f);
         }
     }
@@ -875,7 +875,7 @@ public class MainActivity extends Activity {
     private TextView section(String t, View.OnClickListener l) {
         TextView c = new TextView(this);
         c.setText(t + "  ›"); c.setTextColor(JTheme.text()); c.setTextSize(21);
-        c.setTypeface(null, android.graphics.Typeface.BOLD);
+        Fonts.bold(c);
         c.setPadding(dp(4), dp(18), dp(4), dp(8));
         c.setOnClickListener(l);
         return c;
@@ -966,7 +966,7 @@ public class MainActivity extends Activity {
         tx.setOrientation(LinearLayout.VERTICAL);
         tx.setPadding(dp(16), 0, 0, 0);
         nameT.setText(in ? "Loading…" : "Not signed in"); nameT.setTextColor(JTheme.text()); nameT.setTextSize(26);
-        nameT.setTypeface(null, android.graphics.Typeface.BOLD);
+        Fonts.bold(nameT);
         handleT.setTextColor(JTheme.sub()); handleT.setTextSize(13);
         tx.addView(nameT); tx.addView(handleT);
         prof.addView(tx, new LinearLayout.LayoutParams(0, -2, 1f));

@@ -93,7 +93,7 @@ final class Blur {
     static final class Glass extends android.graphics.drawable.Drawable {
         private final View v; private final Src s; private final float r; private final int tint;
         private final Paint bp = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
-        private final Paint tp = new Paint(), ap = new Paint(), sp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint tp = new Paint(), ap = new Paint(), sp = new Paint(Paint.ANTI_ALIAS_FLAG), dim = new Paint();
         private final Path path = new Path();
         private final RectF rf = new RectF();
         private final Rect src = new Rect();
@@ -102,6 +102,7 @@ final class Blur {
         Glass(View view, Src source, float radius, int tintColor, int strokeColor, float strokeW) {
             v = view; s = source; r = radius; tint = tintColor;
             tp.setColor(tintColor);
+            dim.setColor(0x38000000);
             sp.setStyle(Paint.Style.STROKE); sp.setColor(strokeColor); sp.setStrokeWidth(Math.max(1f, strokeW));
         }
 
@@ -121,12 +122,13 @@ final class Blur {
                 if (t < bm.getHeight() && l < bm.getWidth()) { src.set(l, t, rr, bb); c.drawBitmap(bm, src, b, bp); }
             }
             c.drawRect(rf, tp);
+            c.drawRect(rf, dim);   // peredam: bubble tidak ikut menyala bila latarnya terang
             int ac = Ambient.accent() & 0xFFFFFF;
-            ap.setColor(ac | 0x40000000);
+            ap.setColor(ac | 0x14000000);
             c.drawRect(rf, ap);
             c.restore();
             int oc = sp.getColor();
-            sp.setColor(ac | 0xAA000000);
+            sp.setColor(ac | 0x4D000000);
             c.drawRoundRect(rf, r, r, sp);
             sp.setColor(oc);
         }

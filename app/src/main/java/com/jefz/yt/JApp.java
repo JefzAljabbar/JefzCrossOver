@@ -17,6 +17,7 @@ public class JApp extends Application {
     @Override public void onCreate() {
         super.onCreate();
         Net.ctx = this;
+        Fonts.init(this);
         Web.init(this);
         JTheme.load(this);
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {

@@ -52,5 +52,6 @@ public class LauncherActivity extends Activity {
         });
         go.setOnClickListener(v -> { f.delete(); startActivity(new Intent(this, MainActivity.class)); finish(); });
         setContentView(root);
+        Fonts.watch(root);
     }
 }

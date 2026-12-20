@@ -54,8 +54,8 @@ public class ListActivity extends Activity {
         root.addView(top, new LinearLayout.LayoutParams(-1, -2));
 
         TextView t = new TextView(this);
-        t.setText(title); t.setTextColor(JTheme.text()); t.setTextSize(30); t.setTypeface(null, android.graphics.Typeface.BOLD);
-        t.setTypeface(null, android.graphics.Typeface.BOLD);
+        t.setText(title); t.setTextColor(JTheme.text()); t.setTextSize(30); Fonts.bold(t);
+        Fonts.bold(t);
         t.setPadding(p + 4, 0, p, p);
         root.addView(t);
 

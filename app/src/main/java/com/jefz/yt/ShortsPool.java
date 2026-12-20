@@ -130,7 +130,7 @@ final class ShortsPool {
             }
             @Override public void onPageFinished(WebView view, String url) {
                 view.evaluateJavascript(Web.script(), null);
-                view.evaluateJavascript(Eq.syncJs(app) + ";window.jz&&(jz.vid=" + JSONObject.quote(s.vid) + ");window.jz&&" + qjs(app), null);
+                view.evaluateJavascript(Eq.syncJs(app) + ";window.jz&&(jz.vid=" + JSONObject.quote(s.vid) + ");window.jz&&" + qjs(app) + ";window.jz&&" + fitJs(), null);
             }
             @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail d) {
                 drop(s.vid); return true;
@@ -150,6 +150,17 @@ final class ShortsPool {
         int h = 0;
         try { h = Integer.parseInt(Store.shortsQuality(c)); } catch (Exception ignored) { }
         return h > 0 ? "jz.q(" + h + ")" : "jz.qa()";
+    }
+
+    /** Mode tampil Shorts: true = isi layar (crop, tembus status bar), false = utuh (contain, latar blur live terlihat). */
+    static boolean cover;
+
+    static String fitJs() { return "jz.fit('" + (cover ? "cover" : "contain") + "')"; }
+
+    static void applyFit(boolean on) {
+        cover = on;
+        String j = fitJs();
+        for (Slot s : slots.values()) s.js(j);
     }
 
     static void applyQuality(Context c) {

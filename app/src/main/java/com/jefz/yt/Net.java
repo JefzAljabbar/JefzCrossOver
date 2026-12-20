@@ -40,6 +40,7 @@ public final class Net {
             Cards.blur(a, Ambient.top, a1); Cards.blur(a, Ambient.bot, a2);
         }
         f.addView(content, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        Fonts.watch(f);   // SF Pro dipastikan terpakai di semua teks (termasuk item list yang muncul belakangan)
         // ikon status bar / nav bar gelap untuk tema terang
         android.view.View dv = a.getWindow().getDecorView();
         int fl = dv.getSystemUiVisibility();
@@ -67,8 +68,15 @@ public final class Net {
     /** Warnai kartu mengikuti aksen latar (isi tipis + garis tepi aksen). */
     static void tintPane(GradientDrawable g, float density) {
         int ac = Ambient.accent() & 0x00FFFFFF;
-        g.setColor(ac | 0x1F000000);
-        g.setStroke(Math.max(1, Math.round(density)), ac | 0x66000000);
+        int sw = Math.max(1, Math.round(density));
+        if (JTheme.cur().light) {   // tema terang: tetap lembut
+            g.setColor(ac | 0x14000000);
+            g.setStroke(sw, ac | 0x40000000);
+            return;
+        }
+        // gelap: isi = aksen yang digelapkan (bukan aksen terang), tepi hanya semburat tipis
+        g.setColor(0xAA000000 | (Gloss.shade(ac, 0.20f) & 0x00FFFFFF));
+        g.setStroke(sw, ac | 0x30000000);
     }
 
     /** Kartu yang warnanya mengikuti aksen latar saat ini. */

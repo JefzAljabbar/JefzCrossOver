@@ -108,10 +108,11 @@ public final class Cards {
         });
         ImageView bg = new ImageView(a);
         blur(a, it.thumb, bg);
-        bg.setAlpha(0.7f);
+        bg.setColorFilter(0xB0050505, PorterDuff.Mode.SRC_OVER);   // lebih gelap dari blur latar biasa
+        bg.setAlpha(0.55f);
         f.addView(bg, new FrameLayout.LayoutParams(-1, -1));
         View shine = new View(a);
-        shine.setBackground(Net.paneAccent(18, d));
+        shine.setBackground(Net.paneAccent(18, d));   // sudah digelapkan di Net.tintPane
         f.addView(shine, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout c = new LinearLayout(a);
@@ -153,7 +154,7 @@ public final class Cards {
         c.addView(tf, new LinearLayout.LayoutParams(-1, w * 9 / 16 + (isP ? Math.round(12 * d) : 0)));
         TextView t = new TextView(a);
         t.setText(it.title); t.setTextColor(JTheme.text()); t.setTextSize(15);
-        t.setTypeface(null, android.graphics.Typeface.BOLD);
+        Fonts.bold(t);
         t.setMaxLines(2); t.setPadding(p / 2, p, p / 2, 0);
         c.addView(t);
         TextView s = new TextView(a);
@@ -165,7 +166,7 @@ public final class Cards {
 
         GradientDrawable fg = new GradientDrawable();
         fg.setCornerRadius(r);
-        fg.setStroke(Math.max(1, Math.round(d)), 0x66FFFFFF);
+        fg.setStroke(Math.max(1, Math.round(d)), 0x2EFFFFFF);
         f.setForeground(fg);
         return f;
     }

@@ -29,6 +29,7 @@ final class GlassMenu {
             t.setOnClickListener(v -> { pw[0].dismiss(); pick.on(idx); });
             box.addView(t);
         }
+        Fonts.apply(box);
         ScrollView sv = new ScrollView(a);
         sv.addView(box);
         int sw = a.getResources().getDisplayMetrics().widthPixels, sh = a.getResources().getDisplayMetrics().heightPixels;
@@ -43,7 +44,7 @@ final class GlassMenu {
         Blur.Src src = new Blur.Src();
         View decor = a.getWindow().getDecorView();
         if (Blur.enabled) src.setRect(Blur.bitmapRect(Collections.singletonList(decor), x, y, w, h, false), x, y, w, h);
-        sv.setBackground(new Blur.Glass(sv, src, 16 * d, 0x99000000, 0x66FFFFFF, d));
+        sv.setBackground(new Blur.Glass(sv, src, 16 * d, 0xCC000000, 0x44FFFFFF, d));
         pw[0] = new PopupWindow(sv, w, h, true);
         pw[0].setBackgroundDrawable(new ColorDrawable(0));
         pw[0].setOutsideTouchable(true);

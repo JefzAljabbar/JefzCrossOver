@@ -99,7 +99,7 @@ public class EqPanel extends ScrollView {
         titleRow.addView(titleIc, new LinearLayout.LayoutParams(dp(26), dp(26)));
         TextView t = new TextView(c);
         t.setText("J'EQ"); t.setTextColor(JTheme.text()); t.setTextSize(22);
-        t.setTypeface(null, android.graphics.Typeface.BOLD);
+        Fonts.bold(t);
         t.setPadding(dp(8), 0, 0, 0);
         titleRow.addView(t);
         titleRow.setPadding(dp(4), 0, 0, 0);
@@ -141,7 +141,7 @@ public class EqPanel extends ScrollView {
     private TextView label(String s, int sp) {
         TextView t = new TextView(cx);
         t.setText(s); t.setTextColor(sp >= 15 ? JTheme.text() : JTheme.sub()); t.setTextSize(sp);
-        if (sp >= 14) t.setTypeface(null, android.graphics.Typeface.BOLD);
+        if (sp >= 14) Fonts.bold(t);
         return t;
     }
 

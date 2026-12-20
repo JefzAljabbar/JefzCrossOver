@@ -538,10 +538,97 @@ public final class Auth {
         if (in.name.isEmpty()) in.name = vid;
         java.util.regex.Matcher m = LIKES.matcher(raw);
         if (m.find()) { try { in.likes = Long.parseLong(m.group(1)); } catch (Exception ignored) { } }
+        in.likeStatus = likeStatusOf(root, raw);
+        in.subscribed = subscribedOf(root);
         List<Video> out = new ArrayList<>();
         walk(root, out, new HashSet<>(Collections.singleton(vid)), new String[5]);
         in.related.addAll(out);
         return in;
+    }
+
+    // ================= suka (sinkron akun) =================
+    private static final java.util.regex.Pattern LSTAT = java.util.regex.Pattern.compile("\"likeStatus\"\\s*:\\s*\"(LIKE|DISLIKE|INDIFFERENT)\"");
+    private static final Map<String, Object[]> LCACHE = new HashMap<>();   // vid -> {status, waktu}: perubahan lokal terbaru (layar lain ikut sinkron)
+
+    /** Status suka video ini menurut akun: LIKE / DISLIKE / INDIFFERENT, "" bila tidak diketahui (belum login). */
+    private static String likeStatusOf(JSONObject root, String raw) {
+        try {
+            JSONObject b = findKey(root, "likeButtonRenderer");
+            if (b != null && !b.optString("likeStatus").isEmpty()) return b.optString("likeStatus");
+            JSONObject e = findKey(root, "likeStatusEntity");
+            if (e != null && !e.optString("likeStatus").isEmpty()) return e.optString("likeStatus");
+        } catch (Throwable ignored) { }
+        java.util.regex.Matcher m = LSTAT.matcher(raw);
+        return m.find() ? m.group(1) : "";
+    }
+
+    private static boolean subscribedOf(JSONObject root) {
+        try {
+            JSONObject s = findKey(root, "subscribeButtonRenderer");
+            return s != null && s.optBoolean("subscribed");
+        } catch (Throwable e) { return false; }
+    }
+
+    /** Perubahan like lokal yang masih baru (<3 menit) menang atas data server yang mungkin belum diperbarui/ter-cache. */
+    static String likeLocal(String vid) {
+        synchronized (LCACHE) {
+            Object[] o = LCACHE.get(vid);
+            if (o != null && System.currentTimeMillis() - (Long) o[1] < 180_000) return (String) o[0];
+        }
+        return null;
+    }
+
+    private static final java.util.concurrent.ExecutorService LIKE_Q = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    interface RateCb { void done(boolean ok, String err); }
+
+    /** Kirim like/dislike/hapus ke akun YouTube. status: LIKE / DISLIKE / INDIFFERENT. Berurutan (antrean tunggal) agar ketukan cepat tidak saling menimpa. */
+    static void rate(final Context c, final String vid, final String status, final RateCb cb) {
+        final Context app = c.getApplicationContext();
+        synchronized (LCACHE) { LCACHE.put(vid, new Object[]{status, System.currentTimeMillis()}); }
+        LIKE_Q.execute(() -> {
+            String err = null;
+            try {
+                String ep = status.equals("LIKE") ? "like/like" : status.equals("DISLIKE") ? "like/dislike" : "like/removelike";
+                raw(app, ep, new JSONObject().put("target", new JSONObject().put("videoId", vid)), true);
+            } catch (Throwable e) { err = e.getMessage() == null ? e.toString() : e.getMessage(); }
+            final String er = err;
+            if (er != null) synchronized (LCACHE) { LCACHE.remove(vid); }
+            if (cb != null) new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> cb.done(er == null, er));
+        });
+    }
+
+    /** Info ringkas satu video (Shorts): channel, avatar, status suka, jumlah suka. Satu panggilan "next". */
+    static final class Meta {
+        String name = "", avatar = "", channelId = "", likeStatus = "";
+        long likes = -1;
+    }
+
+    static Meta videoMeta(Context c, String vid) throws Exception {
+        String raw = raw(c, "next", new JSONObject().put("videoId", vid), false);
+        JSONObject root = new JSONObject(raw);
+        Meta m = new Meta();
+        JSONObject ow = findKey(root, "videoOwnerRenderer");
+        if (ow != null) {
+            m.name = txt(ow.optJSONObject("title"));
+            m.avatar = lastUrl(ow.optJSONObject("thumbnail"));
+            m.channelId = findUC(ow);
+        } else {
+            JSONObject rp = findKey(root, "reelPlayerHeaderRenderer");
+            if (rp != null) {
+                m.name = txt(rp.optJSONObject("channelTitleText"));
+                m.avatar = lastUrl(rp.optJSONObject("channelThumbnail"));
+                m.channelId = findUC(rp);
+            }
+        }
+        if (m.avatar == null) m.avatar = "";
+        if (m.channelId == null) m.channelId = "";
+        java.util.regex.Matcher lm = LIKES.matcher(raw);
+        if (lm.find()) { try { m.likes = Long.parseLong(lm.group(1)); } catch (Exception ignored) { } }
+        m.likeStatus = likeStatusOf(root, raw);
+        String loc = likeLocal(vid);
+        if (loc != null) m.likeStatus = loc;
+        return m;
     }
 
     /** Komentar teratas: {nama, tanggal, isi, jumlah like}. Mendukung format lama (commentRenderer) dan baru (commentEntityPayload). */
