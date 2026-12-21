@@ -271,6 +271,14 @@ public final class Web {
         return PJS + "\n" + eqJs;
     }
 
+    /** Semua WebView yang memutar (utama, siaga, Shorts), supaya setelan J'EQ sampai ke semuanya. */
+    static final java.util.Set<WebView> views = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+    static void evalAll(final String code) {
+        ui.post(() -> {
+            for (WebView v : new java.util.ArrayList<>(views)) try { v.evaluateJavascript(code, null); } catch (Throwable ignored) { }
+        });
+    }
+
     static void eval(final String code) {
         ui.post(() -> { if (pl != null) pl.evaluateJavascript(code, null); });
     }
@@ -337,6 +345,7 @@ public final class Web {
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, true);
         final StBridge br = new StBridge(poolId == null ? "" : poolId, poolId == null);
         w.setTag(br);
+        views.add(w);
         w.addJavascriptInterface(br, "JP");
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {

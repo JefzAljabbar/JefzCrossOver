@@ -30,5 +30,5 @@ final class Eq {
         return "window.jzEq&&jzEq(" + JSONObject.quote(json(c)) + ");window.jz&&(jz.ab=" + (adblock ? 1 : 0) + ")";
     }
 
-    static void sync(Context c) { Web.eval(syncJs(c)); }
+    static void sync(Context c) { Web.evalAll(syncJs(c)); }
 }

@@ -108,6 +108,7 @@ final class ShortsPool {
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, true);
         w.addJavascriptInterface(new Bridge(s), "JP");
+        Web.views.add(w);
         final String pre = "window.__JZ_HOLD=1;";
         boolean doc = false;
         try {
