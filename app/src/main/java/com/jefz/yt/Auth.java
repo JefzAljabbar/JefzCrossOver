@@ -105,6 +105,9 @@ public final class Auth {
         List<Video> out = new ArrayList<>();
         String[] st = new String[5];   // 4 = token dari continuationItemRenderer (utama); 0 token, 1 judul channel, 2 avatar, 3 jumlah subscriber
         walk(new JSONObject(s), out, new HashSet<>(), st);
+        // daftar playlist milik akun (tab You) tetap utuh; selain itu hanya koleksi "Mix -" yang lolos
+        boolean library = "FEplaylist_aggregation".equals(extra.optString("browseId"));
+        if (!library) { List<Video> keep = new ArrayList<>(); for (Video v : out) if (v.allowed()) keep.add(v); out = keep; }
         return new Page(out, st[0], st[1], st[2], st[3]);
     }
 
@@ -119,13 +122,13 @@ public final class Auth {
         st[5] = "1";
         walk(root, out, new HashSet<>(), st);
         List<Video> only = new ArrayList<>();
-        for (Video v : out) if (v.type.equals("v") || isMix(v)) only.add(v);   // video + album Mix (RD...) tetap tampil
+        for (Video v : out) if ((v.type.equals("v") || isMix(v)) && v.allowed()) only.add(v);   // video + album Mix (RD...) tetap tampil
         return new Page(only, st[0], null, null, null);
     }
 
     /** Album Mix yang boleh tampil di Beranda: HANYA yang judulnya berawalan "Mix -" (juga "Mix –"/"Mix —"). */
     private static boolean isMix(Video v) {
-        return v.type.equals("p") && (VID_COLL.contains(v.id) || v.title.trim().matches("(?is)^(mix|album)\\s*[-\u2013\u2014].*"));
+        return v.type.equals("p") && v.isAlbumMix();
     }
 
     /** Di dalam rak (shelf/richSection) yang dibuang dari beranda murni, ambil HANYA Mix-nya. */
@@ -643,7 +646,7 @@ public final class Auth {
         in.subscribed = subscribedOf(root);
         List<Video> out = new ArrayList<>();
         walk(root, out, new HashSet<>(Collections.singleton(vid)), new String[5]);
-        in.related.addAll(out);
+        for (Video v : out) if (v.allowed()) in.related.add(v);   // hanya video + koleksi "Mix -"
         return in;
     }
 

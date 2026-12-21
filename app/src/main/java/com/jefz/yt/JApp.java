@@ -19,6 +19,7 @@ public class JApp extends Application {
         Net.ctx = this;
         Fonts.init(this);
         Web.init(this);
+        PlayerHolder.get(this);   // pasang autoplay global sejak proses hidup (tidak bergantung pada layar pemutar)
         JTheme.load(this);
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             private final Map<Activity, String> seen = new WeakHashMap<>();

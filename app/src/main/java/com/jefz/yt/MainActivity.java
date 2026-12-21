@@ -366,7 +366,7 @@ public class MainActivity extends Activity {
             refreshMini();
         });
         mini.addView(close, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        mini.setOnClickListener(v -> openPlayer());
+        mini.setOnClickListener(v -> expandFromMini());   // ketuk = animasi yang SAMA dengan tarik (halus), bukan buka layar mendadak
         mini.setOnTouchListener(new View.OnTouchListener() {   // video mini membesar mengikuti jari sampai penuh
             float y0, p; boolean drag;
             public boolean onTouch(View v, android.view.MotionEvent e) {
@@ -440,10 +440,22 @@ public class MainActivity extends Activity {
         expDim.setAlpha(p);
     }
 
+    /** Ketuk mini player: video membesar ke pemutar dengan jalur yang sama seperti ditarik (PlayerActivity dibangun tanpa WebView, dipindah sekali di akhir). */
+    private void expandFromMini() {
+        if (expOn) return;
+        if (PlayerHolder.player == null || !PlayerHolder.active()) { openPlayer(); return; }
+        startExpand();
+        animateExpand(0f, 1f, true, 260, new android.view.animation.AccelerateDecelerateInterpolator());
+    }
+
     private void animateExpand(float from, float to, final boolean open) {
+        animateExpand(from, to, open, open ? 180 : 160, new DecelerateInterpolator());
+    }
+
+    private void animateExpand(float from, float to, final boolean open, long dur, android.view.animation.Interpolator ip) {
         android.animation.ValueAnimator an = android.animation.ValueAnimator.ofFloat(from, to);
-        an.setDuration(open ? 180 : 160);
-        an.setInterpolator(new DecelerateInterpolator());
+        an.setDuration(dur);
+        an.setInterpolator(ip);
         an.addUpdateListener(x -> applyExpand((float) x.getAnimatedValue()));
         if (open) {   // PlayerActivity dibangun SELAGI animasi jalan, tanpa WebView: video tetap diputar di sini (tidak tersendat oleh pembuatan layar)
             PlayerHolder.released = false; PlayerHolder.takeOver = null;

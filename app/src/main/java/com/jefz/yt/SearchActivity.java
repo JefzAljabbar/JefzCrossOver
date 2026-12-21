@@ -35,9 +35,10 @@ import java.util.Set;
 /**
  * Pencarian: riwayat + saran saat mengetik (seperti YouTube), lalu hasil dengan scroll tanpa batas.
  *
- * Riwayat = pencarian lokal aplikasi (langsung, realtime) + riwayat AKUN (disimpan terpisah, hanya dari akun).
- * Riwayat akun diambil dari DUA sumber sekaligus: saran server kotak kosong (cepat) dan Aktivitas Google (lengkap).
- * Keduanya digabung; sumber yang gagal tidak pernah menghapus yang sudah ada.
+ * Kotak kosong: HANYA riwayat pencarian AKUN, tanpa daftar rekomendasi lain. Sumbernya dua, paralel: Aktivitas Google
+ * (MyActivityScraper) dan WebView (InnerTube / saran sesi akun yang bertanda riwayat). Keduanya digabung; sumber yang gagal
+ * tidak pernah menghapus yang sudah ada.
+ * Saat mengetik: riwayat akun yang cocok DI ATAS, lalu entri riwayat dari server, lalu seluruh saran YouTube.
  */
 public class SearchActivity extends Activity {
     private final List<String> sugg = new ArrayList<>();
@@ -61,7 +62,7 @@ public class SearchActivity extends Activity {
 
     // ---- riwayat akun ----
     private static final String ACCT_KEY = "acct_search_hist5", ACCT_TS = "acct_search_hist5_ts";   // kunci baru: simpanan lama tercampur lokal
-    private static final int MAX_ACCT = 60, MAX_SHOWN = 80, MAX_HIST_TYPING = 6, MAX_PUBLIC = 8;
+    private static final int MAX_ACCT = 60, MAX_SHOWN = 80, MAX_HIST_TYPING = 8, MAX_PUBLIC = 10;
     private static final long FRESH_MS = 60_000L;
     private volatile List<String> acct = new ArrayList<>();   // HANYA dari akun
     private volatile boolean acctLoaded, destroyed;
@@ -153,7 +154,7 @@ public class SearchActivity extends Activity {
         setContentView(Net.wrap(this, stack));
 
         if (Auth.loggedIn(this)) { stackHost = stack; loadSavedAcct(); }
-        else noteMsg = "Belum masuk akun: hanya riwayat di perangkat ini. Masuk lewat tab You untuk riwayat akun.";
+        else noteMsg = "Masuk lewat tab You untuk menampilkan riwayat pencarian akun.";
 
         q.setOnEditorActionListener((v, id, e) -> {
             if (e != null && e.getAction() != KeyEvent.ACTION_DOWN) return true;   // Enter dikirim DOWN+UP: proses sekali
@@ -214,7 +215,7 @@ public class SearchActivity extends Activity {
         if (text.equalsIgnoreCase(lastGo) && now - lastGoAt < 600) return;   // aksi ganda (Enter + tombol) = satu pencarian
         lastGo = text; lastGoAt = now;
 
-        Store.addSearch(this, text);   // lokal: langsung teratas di daftar (riwayat akun dicatat YouTube lewat Auth.recordSearch)
+        if (Auth.loggedIn(this)) { mergeAcct(java.util.Collections.singleton(text)); saveAcct(); }   // dicatat YouTube ke akun (Auth.recordSearch); di sini langsung teratas
         setQuery(text);
         showingResults = true;
         if (pending != null) h.removeCallbacks(pending);
@@ -301,20 +302,13 @@ public class SearchActivity extends Activity {
         }).start();
     }
 
-    /** Saran server kotak kosong = pencarian terakhir akun. Hanya penanda riwayat yang tegas; yang lemah hanya bila tak ada lainnya. */
+    /** Riwayat akun dari server lewat WebView: HANYA entri yang bertanda riwayat tegas (bukan rekomendasi/saran umum). */
     private LinkedHashSet<String> serverHistory(StringBuilder err) {
         LinkedHashSet<String> got = new LinkedHashSet<>();
-        try {
-            LinkedHashSet<String> weak = new LinkedHashSet<>();
-            for (String[] x : Auth.suggest(this, "")) { if (x[1].equals("1")) got.add(x[0]); else if (x[1].equals("2")) weak.add(x[0]); }
-            if (got.isEmpty()) got.addAll(weak);
-        } catch (Throwable e) { err.append("InnerTube: ").append(e.getMessage()); }
+        try { for (String[] x : Auth.suggest(this, "")) if (x[1].equals("1")) got.add(x[0]); }
+        catch (Throwable e) { err.append("InnerTube: ").append(e.getMessage()); }
         if (got.isEmpty()) try { for (String[] x : Auth.suggestFlagged(this, "")) if (x[1].equals("1")) got.add(x[0]); }
-        catch (Throwable e) { err.append(" | flagged: ").append(e.getMessage()); }
-        if (got.isEmpty()) try { got.addAll(Auth.accountSuggest(this, "")); }
         catch (Throwable e) { err.append(" | WebView: ").append(e.getMessage()); }
-        if (got.isEmpty()) try { got.addAll(Auth.accountSuggestOk(this, "")); }
-        catch (Throwable e) { err.append(" | OkHttp: ").append(e.getMessage()); }
         return got;
     }
 
@@ -341,13 +335,9 @@ public class SearchActivity extends Activity {
         refreshList(true);
     }
 
-    /** Riwayat tampil: pencarian lokal (terbaru, langsung) lalu riwayat akun; tanpa duplikat. */
-    private List<String> combined(boolean withAccount) {
-        LinkedHashSet<String> m = new LinkedHashSet<>();
-        Set<String> low = new HashSet<>();
-        for (String x : Store.searches(this)) if (low.add(x.toLowerCase())) m.add(x);
-        if (withAccount) for (String x : acct) if (low.add(x.toLowerCase())) m.add(x);
-        List<String> out = new ArrayList<>(m);
+    /** Riwayat yang tampil: HANYA dari akun (Aktivitas Google / WebView). Tanpa riwayat lokal perangkat. */
+    private List<String> combined() {
+        List<String> out = new ArrayList<>(acct);
         return out.size() > MAX_SHOWN ? new ArrayList<>(out.subList(0, MAX_SHOWN)) : out;
     }
 
@@ -356,11 +346,15 @@ public class SearchActivity extends Activity {
         final String s = q.getText().toString().trim();
         final String low = s.toLowerCase();
         List<String> mine = new ArrayList<>();
-        for (String x : combined(Auth.loggedIn(this))) {
-            if (s.isEmpty() || x.toLowerCase().contains(low)) mine.add(x);
-            if (!s.isEmpty() && mine.size() >= MAX_HIST_TYPING) break;
+        if (Auth.loggedIn(this)) {
+            List<String> all = combined();
+            if (s.isEmpty()) mine.addAll(all);
+            else {   // mengetik: awalan yang cocok dulu, baru yang mengandung teks
+                for (String x : all) if (x.toLowerCase().startsWith(low) && mine.size() < MAX_HIST_TYPING) mine.add(x);
+                for (String x : all) if (!x.toLowerCase().startsWith(low) && x.toLowerCase().contains(low) && mine.size() < MAX_HIST_TYPING) mine.add(x);
+            }
         }
-        List<String[]> srv = s.isEmpty() ? null : srvCache.get(low);
+        List<String[]> srv = s.isEmpty() ? null : srvCache.get(low);   // kotak kosong: tanpa saran/rekomendasi server
         applySuggest(mine, srv == null ? new ArrayList<String[]>() : srv);
 
         note.setText(noteMsg);
@@ -393,7 +387,7 @@ public class SearchActivity extends Activity {
         }).start();
     }
 
-    /** Susun daftar: riwayat (ikon jam) = lokal/akun yang cocok + entri server bertanda riwayat; lalu saran umum (kaca pembesar). */
+    /** Susun daftar: riwayat akun (ikon jam) paling atas, lalu entri riwayat dari server, lalu semua saran YouTube (kaca pembesar). */
     private void applySuggest(List<String> mine, List<String[]> srv) {
         sugg.clear(); hist.clear();
         Set<String> seen = new HashSet<>();

@@ -80,3 +80,10 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 ### v2.1.50
 - Search: riwayat akun dipisah dari riwayat lokal (kunci simpanan baru) dan diambil dari 2 sumber paralel (saran server kotak kosong + Aktivitas Google), digabung tanpa menimpa. Lokal tidak lagi menghalangi pengambilan riwayat akun. Saat mengetik, entri bertanda riwayat dari server ikut tampil sebagai riwayat. Alasan kegagalan tampil di bawah kotak cari.
 - Kartu koleksi: Mix, Album, dan playlist satu channel kini SATU gaya (kartu bertumpuk). Koleksi yang datang sebagai kartu video (gambar bertumpuk / playlistId di endpoint) dikenali sebagai koleksi; renderer gridPlaylist/compactPlaylist dibaca; thumbnail kosong diganti gambar video pembuka; lencana "Mix"/"Album"/"Playlist" mengikuti jenisnya (juga di baris horizontal).
+
+### v2.1.51
+- Autoplay: kini pendengar GLOBAL (`PlayerHolder`), bukan lagi milik PlayerActivity. Video selesai → langsung lanjut & putar walau app di latar / mini player / layar mati (butuh "Playing in background" aktif). Video berikutnya diambil tanpa layar (antrean/loop dihormati, daftar terkait ikut diperbarui, tidak memutar ulang video yang baru saja diputar, coba ulang bila jaringan putus sesaat, CPU dijaga bangun selama peralihan).
+- Koleksi: hanya yang berjudul "Mix -" ("Album Mix -") yang tampil; album/single/EP/playlist lain disembunyikan di semua tempat (Beranda, Search, Channel, Subscriptions, video terkait, cache lama). Daftar playlist milik akun di tab You tetap utuh.
+- Tarik ke mini player: hanya dari area video (tidak lagi dari seluruh halaman/daftar/komentar).
+- Mini player/notifikasi → pemutar: ketuk mini kini memakai animasi yang sama dengan menarik (halus); dari notifikasi, WebView dipasang setelah animasi selesai dengan thumbnail sebagai penutup (tidak tersendat).
+- Search: daftar rekomendasi dihapus. Kotak kosong = hanya riwayat akun (Aktivitas Google / WebView), tanpa riwayat lokal & saran umum. Mengetik: riwayat akun yang cocok di atas (awalan dulu), lalu riwayat dari server, lalu seluruh saran YouTube.

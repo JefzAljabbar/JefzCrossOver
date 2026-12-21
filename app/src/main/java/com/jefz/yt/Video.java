@@ -12,6 +12,8 @@ public final class Video {
     private static final Pattern M_ALBUM = Pattern.compile("(?is)^\\s*(album|single|ep)\\b.*");
     private static final Pattern M_COUNT = Pattern.compile("(?is)^\\s*\\d[\\d.,]*\\+?\\s*(videos?|songs?|tracks?|lagu)\\b.*");
     private static final Pattern VID11   = Pattern.compile("[A-Za-z0-9_-]{11}");
+    /** Satu-satunya koleksi yang boleh tampil: judul berawalan "Mix -" (juga "Mix –", "Mix —", "Mix:" dan "Album Mix -"). */
+    private static final Pattern T_ALBUM_MIX = Pattern.compile("(?is)^\\s*(album\\s+)?mix\\s*" + SEP + ".*");
 
     public final String id, title, channel, thumb, meta, dur, type;
     public Video(String id, String title, String channel, String thumb) { this(id, title, channel, thumb, "", "", "v"); }
@@ -33,6 +35,18 @@ public final class Video {
     /** Album: judul "Album - ...", id OLAK5uy_ (album resmi), atau keterangan "Album/Single/EP". */
     public boolean isAlbum() {
         return T_ALBUM.matcher(title).matches() || id.startsWith("OLAK5uy_") || M_ALBUM.matcher(meta).matches();
+    }
+
+    /** Judul berawalan "Mix -" / "Album Mix -". */
+    public boolean isAlbumMix() { return T_ALBUM_MIX.matcher(title).matches(); }
+
+    /**
+     * Penyaring tunggal untuk seluruh aplikasi: koleksi (album, single, EP, playlist, Mix lain) disembunyikan,
+     * KECUALI yang judulnya berawalan "Mix -". Video, Shorts, channel dan unduhan tidak disentuh.
+     */
+    public boolean allowed() {
+        boolean coll = type.equals("p") || (type.equals("v") && isMix());
+        return !coll || isAlbumMix();
     }
 
     /** Teks lencana: "Album", "Mix", atau "Playlist". */

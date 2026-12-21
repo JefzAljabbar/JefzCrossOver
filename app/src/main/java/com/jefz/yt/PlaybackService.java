@@ -71,7 +71,7 @@ public class PlaybackService extends Service {
                 public CharSequence getCurrentContentTitle(Player p) { return PlayerHolder.title; }
                 public PendingIntent createCurrentContentIntent(Player p) {
                     Intent i = new Intent(PlaybackService.this, PlayerActivity.class)
-                            .setData(Uri.parse(PlayerHolder.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            .setData(Uri.parse(PlayerHolder.url)).putExtra("selfTake", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);   // dari notifikasi: video dipasang setelah animasi (halus)
                     return PendingIntent.getActivity(PlaybackService.this, 0, i,
                             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
                 }

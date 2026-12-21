@@ -34,6 +34,8 @@ final class FeedList {
     OnPage onPage;
     Runnable onDone;
     boolean skipShorts;
+    /** true: tampilkan semua koleksi apa adanya (mis. daftar playlist milik akun); false: hanya koleksi "Mix -". */
+    boolean keepAllColl;
     boolean loadAllOnFilter;   // true: saat ada kata cari/filter, muat halaman berikutnya terus sampai habis
     private Loader loader;
     private String cacheKey;
@@ -95,7 +97,7 @@ final class FeedList {
         items.clear();
         Auth.Page cp = key == null ? null : Cache.get(a, key);
         if (cp != null) {
-            for (Video v : cp.items) if (!(skipShorts && v.type.equals("s"))) items.add(v);
+            for (Video v : cp.items) if (!(skipShorts && v.type.equals("s")) && (keepAllColl || v.allowed())) items.add(v);
             token = cp.next;
         }
         loading = true;   // cegah applyFilter memulai muat halaman lanjutan sebelum halaman pertama
@@ -134,6 +136,7 @@ final class FeedList {
                     int added = 0;
                     for (Video v : p.items) {
                         if (skipShorts && v.type.equals("s")) continue;
+                        if (!keepAllColl && !v.allowed()) continue;
                         if (have.add(v.id)) { items.add(v); added++; }
                     }
                     token = p.next; loading = false; pb.setVisibility(View.GONE);

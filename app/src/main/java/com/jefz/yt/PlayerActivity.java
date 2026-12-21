@@ -66,7 +66,7 @@ public class PlayerActivity extends Activity {
     private ListView qList;
     private BaseAdapter qAdapter;
     private TextView qTitle, qSub;
-    private boolean wantComments, wantQueue = true, loopQueue;
+    private boolean wantComments, wantQueue = true;
     private float downRawX, downRawY, dragBase, lastY, vy;
     private long lastT;
 
@@ -84,15 +84,21 @@ public class PlayerActivity extends Activity {
         ph.animate().alpha(0f).setDuration(220).withEndAction(() -> ph.setVisibility(View.GONE)).start();
     }
     private final Player.Listener ended = new Player.Listener() {
-        @Override public void onPlaybackStateChanged(int st) {
-            if (st == Player.STATE_READY) hidePh();
-            if (st != Player.STATE_ENDED || !AppPrefs.on(PlayerActivity.this, "autoplay")) return;
-            List<Video> q = PlayerHolder.queue;
-            if (q != null && PlayerHolder.qIndex + 1 < q.size()) { PlayerHolder.qIndex++; open(q.get(PlayerHolder.qIndex).url()); }
-            else if (q != null && loopQueue && !q.isEmpty()) { PlayerHolder.qIndex = 0; open(q.get(0).url()); }
-            else if (!related.isEmpty()) { PlayerHolder.queue = null; PlayerHolder.queueTitle = null; open(related.get(0).url()); }
-        }
+        @Override public void onPlaybackStateChanged(int st) { if (st == Player.STATE_READY) hidePh(); }
     };
+
+    /**
+     * Autoplay saat video selesai. Dipicu pendengar GLOBAL di PlayerHolder (jalan walau layar ini sudah tertutup);
+     * selagi layar ini hidup, perpindahan lewat sini supaya UI (judul, daftar, antrean) ikut diperbarui.
+     */
+    private void autoAdvance() {
+        List<Video> q = PlayerHolder.queue;
+        if (q != null && PlayerHolder.qIndex + 1 < q.size()) { PlayerHolder.qIndex++; open(q.get(PlayerHolder.qIndex).url()); return; }
+        if (q != null && PlayerHolder.loopQueue && !q.isEmpty()) { PlayerHolder.qIndex = 0; open(q.get(0).url()); return; }
+        Video r = PlayerHolder.firstFresh(related);
+        if (r == null) r = PlayerHolder.firstFresh(PlayerHolder.related);
+        if (r != null) { PlayerHolder.queue = null; PlayerHolder.queueTitle = null; open(r.url()); }
+    }
 
     private static final int LAYOUT_FLAGS = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
             | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
@@ -136,6 +142,7 @@ public class PlayerActivity extends Activity {
         };
         player = PlayerHolder.get(this);
         player.addListener(ended);
+        PlayerHolder.autoHandler = () -> runOnUiThread(this::autoAdvance);
         PlayerHolder.handler = dir -> runOnUiThread(() -> { if (dir > 0) nextVideo(); else prevVideo(); });
         playerH = Math.min(getResources().getDisplayMetrics().widthPixels, getResources().getDisplayMetrics().heightPixels) * 9 / 16;
 
@@ -167,6 +174,8 @@ public class PlayerActivity extends Activity {
         // ---- video + kontrol ----
         pv = new FrameLayout(this);   // wadah WebView pemutar (video YouTube)
         deferAttach = getIntent().getBooleanExtra("defer", false);
+        final boolean selfTake = b == null && getIntent().getBooleanExtra("selfTake", false) && !deferAttach;   // dari notifikasi / status bar
+        if (selfTake) deferAttach = true;
         if (!deferAttach) Web.attach(pv);
         box = new FrameLayout(this);
         box.setBackgroundColor(0xFF000000);
@@ -397,8 +406,8 @@ public class PlayerActivity extends Activity {
         LinearLayout qc = new LinearLayout(this);
         qc.setPadding(dp(14), dp(6), dp(10), 0);
         final ImageView rep = ibtn(R.drawable.ic_repeat, null);
-        rep.setAlpha(0.6f);
-        rep.setOnClickListener(v -> { loopQueue = !loopQueue; rep.setAlpha(loopQueue ? 1f : 0.6f); hud(loopQueue ? "Repeat on" : "Repeat off"); });
+        rep.setAlpha(PlayerHolder.loopQueue ? 1f : 0.6f);
+        rep.setOnClickListener(v -> { PlayerHolder.loopQueue = !PlayerHolder.loopQueue; rep.setAlpha(PlayerHolder.loopQueue ? 1f : 0.6f); hud(PlayerHolder.loopQueue ? "Repeat on" : "Repeat off"); });
         glass(rep, 20, 0x88000000);
         LinearLayout.LayoutParams ql = new LinearLayout.LayoutParams(dp(38), dp(38));
         ql.rightMargin = dp(8);
@@ -437,6 +446,7 @@ public class PlayerActivity extends Activity {
             stack.setVisibility(View.INVISIBLE);
             PlayerHolder.takeOver = () -> runOnUiThread(this::takeOverNow);
             if (PlayerHolder.released) stack.post(this::takeOverNow);
+            if (selfTake) { PlayerHolder.takeOver = null; if (!PlayerHolder.thumb.isEmpty()) showPh(PlayerHolder.thumb); }   // thumbnail menutupi kotak video selama animasi
         }
 
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
@@ -450,9 +460,10 @@ public class PlayerActivity extends Activity {
                 boolean ok = box.getWidth() > 0;
                 if (ok) { computeGeo(); applyP(1f); }
                 stack.setVisibility(View.VISIBLE);
-                if (ok) animateP(1f, 0f, 240, () -> fromY = -1); else fromY = -1;
+                final Runnable done = () -> { fromY = -1; if (selfTake) { takeOverNow(); h.postDelayed(this::hidePh, 350); } };
+                if (ok) animateP(1f, 0f, 240, done); else done.run();
             });
-        } else fromY = -1;
+        } else { fromY = -1; if (selfTake) stack.post(() -> { takeOverNow(); h.postDelayed(this::hidePh, 350); }); }
     }
 
     private boolean deferAttach;
@@ -544,7 +555,7 @@ public class PlayerActivity extends Activity {
         });
     }
 
-    /** Tarik ke bawah dari area mana pun (video, info, daftar yang sudah di atas) = seluruh halaman mengecil ke mini player. */
+    /** Tarik ke bawah dari area VIDEO = halaman mengecil ke mini player (animasi tetap seluruh halaman, pemicunya hanya area video). */
     @Override public boolean dispatchTouchEvent(MotionEvent e) {
         int a = e.getActionMasked();
         if (a == MotionEvent.ACTION_DOWN) {
@@ -580,13 +591,12 @@ public class PlayerActivity extends Activity {
         return super.dispatchTouchEvent(e);
     }
 
+    /** Tarik-ke-mini HANYA dari area video (kotak pemutar). Daftar, info, komentar & antrean di bawahnya tidak memicu apa pun. */
     private boolean canStartDrag(float x, float y) {
         int[] loc = new int[2];
         box.getLocationOnScreen(loc);
         boolean inBox = x >= loc[0] && x <= loc[0] + box.getWidth() && y >= loc[1] && y <= loc[1] + box.getHeight();
-        if (inBox) return y < loc[1] + box.getHeight() - dp(44);   // jangan bentrok dengan slider
-        ListView l = commentsPane.getVisibility() == View.VISIBLE ? cv : (queuePane.getVisibility() == View.VISIBLE ? qList : lv);
-        return !l.canScrollVertically(-1);
+        return inBox && y < loc[1] + box.getHeight() - dp(44);   // sisakan dasar kotak untuk slider durasi
     }
 
     // ---- transisi: SELURUH halaman mengecil ke posisi mini player (dan sebaliknya), tepat mengikuti jari ----
@@ -817,6 +827,7 @@ public class PlayerActivity extends Activity {
         stats.setText(si.stats);
         desc.setText(si.desc);
         PlayerHolder.title = si.name; PlayerHolder.channel = si.uploader; PlayerHolder.thumb = si.thumb;
+        PlayerHolder.markPlayed(si.id);
         Cards.blurAccent(this, si.thumb, ambient);   // aksen awal dari video ini (frame live menyusul)
         Cards.blur(this, si.thumb, ambStrip);
         Ambient.top = si.thumb; Ambient.bot = si.thumb;   // halaman lain (Search, Channel, dll) ikut latar video
@@ -878,7 +889,7 @@ public class PlayerActivity extends Activity {
     private void nextVideo() {
         List<Video> q = PlayerHolder.queue;
         if (q != null && PlayerHolder.qIndex + 1 < q.size()) { PlayerHolder.qIndex++; open(q.get(PlayerHolder.qIndex).url()); }
-        else if (!related.isEmpty()) { PlayerHolder.queue = null; PlayerHolder.queueTitle = null; open(related.get(0).url()); }
+        else if (PlayerHolder.firstFresh(related) != null) { Video r = PlayerHolder.firstFresh(related); PlayerHolder.queue = null; PlayerHolder.queueTitle = null; open(r.url()); }
         else hud("No next video");
     }
 
@@ -1064,7 +1075,7 @@ public class PlayerActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        PlayerHolder.handler = null;
+        PlayerHolder.handler = null; PlayerHolder.autoHandler = null;   // autoplay beralih ke jalur tanpa layar
         if (Web.frameCb == frameCb) Web.frameCb = null;
         h.removeCallbacks(pageTick);
         player.removeListener(ended);
