@@ -1,7 +1,10 @@
 package com.jefz.yt;
 
+import android.animation.ValueAnimator;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.os.Handler;
+import android.os.Looper;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -54,8 +57,39 @@ final class Ambient {
             hsv[2] = 0.95f;
             na = Color.HSVToColor(hsv);
         }
-        if (na == accent) return;
-        accent = na;
-        for (Runnable x : new ArrayList<>(ls)) x.run();
+        ui.post(() -> fadeTo(na));
+    }
+
+    private static final Handler ui = new Handler(Looper.getMainLooper());
+    private static ValueAnimator anim;
+    private static int target;
+
+    /** Aksen berganti bertahap (rona berputar lewat jalur terpendek), bukan loncat. */
+    private static void fadeTo(final int na) {
+        if (na == target || (target != 0 && near(na, target))) return;
+        target = na;
+        if (anim != null) anim.cancel();
+        final float[] a = new float[3], b = new float[3], m = new float[3];
+        Color.colorToHSV(accent(), a);
+        Color.colorToHSV(na, b);
+        if (a[1] < 0.08f) a[0] = b[0];   // abu-abu tidak punya rona: pakai rona lawannya
+        if (b[1] < 0.08f) b[0] = a[0];
+        final float dh = ((b[0] - a[0] + 540f) % 360f) - 180f;
+        anim = ValueAnimator.ofFloat(0f, 1f);
+        anim.setDuration(900);
+        anim.addUpdateListener(v -> {
+            float t = (float) v.getAnimatedValue();
+            m[0] = (a[0] + dh * t + 360f) % 360f;
+            m[1] = a[1] + (b[1] - a[1]) * t;
+            m[2] = a[2] + (b[2] - a[2]) * t;
+            accent = t >= 1f ? na : Color.HSVToColor(m);
+            for (Runnable x : new ArrayList<>(ls)) x.run();
+        });
+        anim.start();
+    }
+
+    /** Selisih sangat kecil (frame video berurutan) diabaikan supaya tidak menggambar ulang terus. */
+    private static boolean near(int x, int y) {
+        return Math.abs(Color.red(x) - Color.red(y)) + Math.abs(Color.green(x) - Color.green(y)) + Math.abs(Color.blue(x) - Color.blue(y)) < 12;
     }
 }

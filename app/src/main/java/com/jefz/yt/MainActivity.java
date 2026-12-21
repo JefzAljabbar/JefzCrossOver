@@ -834,7 +834,7 @@ public class MainActivity extends Activity {
         int[] loc = new int[2];
         v.getLocationOnScreen(loc);
         if (x < loc[0] || x > loc[0] + v.getWidth() || y < loc[1] || y > loc[1] + v.getHeight()) return false;
-        if (v instanceof HorizontalScrollView || v instanceof SeekBar || v instanceof EqPanel.Tgl) return true;
+        if (v instanceof HorizontalScrollView || v instanceof SeekBar || v instanceof EqPanel.Tgl || v instanceof ToneKnob) return true;
         if (v instanceof android.view.ViewGroup) {
             android.view.ViewGroup g = (android.view.ViewGroup) v;
             for (int i = 0; i < g.getChildCount(); i++) if (inHScroll(g.getChildAt(i), x, y)) return true;

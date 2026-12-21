@@ -1,11 +1,11 @@
 (function(){if(window.jzEq)return;
-var S={enabled:true,chMode:0,freq:120,lowDb:0,highDb:0,limiter:true,
+var S={enabled:true,chMode:0,freq:120,lowDb:0,highDb:0,limiter:false,leak:15,
   rvOn:true,rvRoom:0,rvHf:0,rvDecay:1651,rvRatio:0.97,rvLevel:13,rvDiff:0,rvDens:100,sharp:true,
   tnOn:true,tnBass:0,tnTreble:0,tnBassF:90,tnTrebleF:10000};
 // Setelan terakhir disimpan di halaman, supaya WebView/halaman baru langsung memakai nilai yang benar.
 function load(o){for(var k in S)if(typeof o[k]===typeof S[k])S[k]=o[k];}
 try{load(JSON.parse(localStorage.getItem('jzEq'))||{})}catch(e){}
-var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: null, highG: null, lowC: null, highC: null, lowT: null, highT: null, wired: '', dry: null, wet: null, rv: null, irKey: '', irTimer: 0, split: null, tLo: null, tHi: null, anIn: null, anCv: null, rvBad: 0, rvAt: 0, wasRun: false, mode: null, fir: null, firT: 0, merger: null, n: 0 };
+var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: null, highG: null, lowC: null, highC: null, lowT: null, highT: null, lowX: null, highX: null, wired: '', dry: null, wet: null, rv: null, irKey: '', irTimer: 0, split: null, tLo: null, tHi: null, anIn: null, anCv: null, rvBad: 0, rvAt: 0, wasRun: false, mode: null, fir: null, firT: 0, merger: null, n: 0 };
 
   // Crossover FIR "tajam" (brickwall, fase linear): redaman stopband FIR_ATT dB, zona transisi firWidth(fc) Hz.
   // Low + High = sinyal asli tertunda (jumlah rata), tetapi tiap band hampir tidak membawa isi band lawannya.
@@ -71,17 +71,22 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     A.lowC = limiter(ctx); A.highC = limiter(ctx);
     A.lowT = ctx.createGain(); A.highT = ctx.createGain();
     A.lpOut[3].connect(A.lowT); A.hpOut[3].connect(A.highT);
+    A.lowX = ctx.createGain(); A.highX = ctx.createGain(); // kebocoran ke kanal seberang
+    A.lowX.gain.value = A.highX.gain.value = S.leak / 100;
     A.merger = ctx.createChannelMerger(2);
     A.merger.connect(ctx.destination);
     wire(); params(); reverbOut(); buildReverb();
     return ctx;
   }
 
-  function wireBand(G, C, out, last, idxs) {
-    G.disconnect(); C.disconnect(); last.disconnect();
-    if (S.limiter) { G.connect(C); C.connect(out[0]); }
-    else G.connect(S.sharp ? last : out[0]); // FIR tanpa limiter: tidak perlu filter tambahan
+  function wireBand(G, C, out, last, idxs, X) {
+    G.disconnect(); C.disconnect(); last.disconnect(); X.disconnect();
+    // Mode tajam: FIR sudah memisahkan, filter tambahan tidak dipakai (dulu membuat lubang di titik crossover saat L+R dijumlah).
+    var to = S.sharp ? last : out[0];
+    if (S.limiter) { G.connect(C); C.connect(to); }
+    else G.connect(to);
     for (var i = 0; i < idxs.length; i++) last.connect(A.merger, 0, idxs[i]);
+    if (idxs.length < 2) { last.connect(X); X.connect(A.merger, 0, 1 - idxs[0]); } // Mono sudah ke dua kanal
   }
   // Bessel I0 untuk jendela Kaiser
   function i0(x) { var q = x * x / 4, s = 1, t = 1, k = 1; while (k < 300) { t *= q / (k * k); s += t; if (t < 1e-14 * s) break; k++; } return s; }
@@ -191,8 +196,8 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     A.wired = key;
     var lo = S.chMode === 2 ? [0, 1] : [S.chMode === 1 ? 0 : 1];
     var hi = S.chMode === 2 ? [0, 1] : [S.chMode === 1 ? 1 : 0];
-    wireBand(A.lowG, A.lowC, A.lpOut, A.lowT, lo);
-    wireBand(A.highG, A.highC, A.hpOut, A.highT, hi);
+    wireBand(A.lowG, A.lowC, A.lpOut, A.lowT, lo, A.lowX);
+    wireBand(A.highG, A.highC, A.hpOut, A.highT, hi, A.highX);
   }
   // ---- FIR tajam: dibangun ulang (dengan crossfade) saat frekuensi berubah ----
   function firBuild() {
@@ -257,11 +262,9 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
   function params() {
     if (!A.ctx) return;
     var t = A.ctx.currentTime;
-    A.lp.concat(A.hp).forEach(function (n) { n.frequency.setTargetAtTime(S.freq, t, 0.02); });
-    // Mode tajam: filter sesudah limiter digeser menjauh agar titik crossover tidak berlubang.
-    var off = S.sharp ? 1.25 : 1;
-    A.lpOut.forEach(function (n) { n.frequency.setTargetAtTime(S.freq * off, t, 0.02); });
-    A.hpOut.forEach(function (n) { n.frequency.setTargetAtTime(S.freq / off, t, 0.02); });
+    A.lp.concat(A.hp, A.lpOut, A.hpOut).forEach(function (n) { n.frequency.setTargetAtTime(S.freq, t, 0.02); });
+    var k = Math.max(0, Math.min(1, S.leak / 100)); // 0 = anti bocor, 1 = mono (L = R)
+    A.lowX.gain.setTargetAtTime(k, t, 0.02); A.highX.gain.setTargetAtTime(k, t, 0.02);
     applyMode();
     A.tLo.frequency.setTargetAtTime(S.tnBassF, t, 0.02); A.tHi.frequency.setTargetAtTime(S.tnTrebleF, t, 0.02);
     A.tLo.gain.setTargetAtTime(S.tnOn ? S.tnBass : 0, t, 0.02); A.tHi.gain.setTargetAtTime(S.tnOn ? S.tnTreble : 0, t, 0.02);

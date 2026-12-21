@@ -4,6 +4,9 @@ import android.app.Activity;
 import android.app.Application;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.WebView;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -14,6 +17,14 @@ import java.io.StringWriter;
 
 /** Menyimpan log crash supaya bisa ditampilkan saat aplikasi dibuka lagi. */
 public class JApp extends Application {
+    private Activity front;
+
+    private static void redraw(View v) {
+        if (v.getVisibility() != View.VISIBLE || v instanceof WebView) return;
+        v.invalidate();
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) redraw(((ViewGroup) v).getChildAt(i));
+    }
+
     @Override public void onCreate() {
         super.onCreate();
         Net.ctx = this;
@@ -21,12 +32,14 @@ public class JApp extends Application {
         Web.init(this);
         PlayerHolder.get(this);   // pasang autoplay global sejak proses hidup (tidak bergantung pada layar pemutar)
         JTheme.load(this);
+        Ambient.listen(() -> { if (front != null) redraw(front.getWindow().getDecorView()); });   // gradasi aksen terlihat di semua halaman
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             private final Map<Activity, String> seen = new WeakHashMap<>();
             private int started;
             private boolean skip(Activity a) { return a instanceof PlayerActivity || a instanceof ShortsActivity; }
             @Override public void onActivityCreated(Activity a, Bundle b) { seen.put(a, JTheme.cur().id); }
             @Override public void onActivityResumed(final Activity a) {
+                front = a;
                 if (skip(a)) return;
                 String prev = seen.get(a);
                 String now = JTheme.cur().id;
@@ -36,7 +49,7 @@ public class JApp extends Application {
                 }
             }
             @Override public void onActivityStarted(Activity a) { started++; }
-            @Override public void onActivityPaused(Activity a) { }
+            @Override public void onActivityPaused(Activity a) { if (front == a) front = null; }
             @Override public void onActivityStopped(Activity a) {
                 // app keluar dari layar (termasuk PiP ditutup / layar mati) + "Playing in background" off => jeda
                 if (--started <= 0 && !AppPrefs.on(JApp.this, "bg_play") && PlayerHolder.player != null) {

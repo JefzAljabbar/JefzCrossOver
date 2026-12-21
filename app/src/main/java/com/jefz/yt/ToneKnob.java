@@ -47,7 +47,7 @@ final class ToneKnob extends View {
         setFocusable(true);
         gd = new GestureDetector(c, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) { return true; }
-            @Override public boolean onDoubleTap(MotionEvent e) { fromUser(def); return true; }
+            @Override public boolean onDoubleTap(MotionEvent e) { drag = false; askReset(); return true; }
             @Override public void onLongPress(MotionEvent e) { performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); dialog(); }
         });
     }
@@ -137,6 +137,12 @@ final class ToneKnob extends View {
         if (k == KeyEvent.KEYCODE_DPAD_RIGHT || k == KeyEvent.KEYCODE_DPAD_UP) { fromUser(value + s); return true; }
         if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_DOWN) { fromUser(value - s); return true; }
         return super.onKeyDown(k, ev);
+    }
+
+    private void askReset() {
+        new AlertDialog.Builder(getContext()).setMessage("Reset " + title + " ke bawaan?")
+                .setPositiveButton("Reset", (d, w) -> fromUser(def))
+                .setNegativeButton("Batal", null).show();
     }
 
     private void dialog() {

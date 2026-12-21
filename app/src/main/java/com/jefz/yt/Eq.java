@@ -39,7 +39,7 @@ final class Eq {
         try {
             return new JSONObject().put("enabled", b(c, "enabled", true)).put("chMode", chMode(c))
                     .put("freq", f(c, "freq", 120)).put("lowDb", f(c, "lowDb", 0)).put("highDb", f(c, "highDb", 0))
-                    .put("limiter", b(c, "limiter", true)).put("sharp", b(c, "sharp", true))
+                    .put("limiter", b(c, "limiter", false)).put("sharp", b(c, "sharp", true)).put("leak", f(c, "leak", 15))
                     .put("tnOn", b(c, "tnOn", true)).put("tnBass", f(c, "tnBass", 0)).put("tnTreble", f(c, "tnTreble", 0))
                     .put("tnBassF", f(c, "tnBassF", 90)).put("tnTrebleF", f(c, "tnTrebleF", 10000))
                     .put("rvOn", b(c, "rvOn", true)).put("rvRoom", f(c, "rvRoom", 0)).put("rvHf", f(c, "rvHf", 0))

@@ -100,3 +100,11 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 - **Channel Mode** (dropdown) menggantikan "Tukar kanal L/R": Normal, Swap, Mono. Mono = crossover tetap bekerja, lalu Low+High dijumlah ke kedua kanal (L = R). Setelan "tukar" lama otomatis terbaca sebagai Swap.
 - **Reverb mati sendiri**: penyebab di kode — `buildReverb` berhenti lebih awal bila kunci IR sama, sehingga konvolver yang macet tidak pernah dibangun ulang walau saklar On/Off diputar (hanya berubah bila parameter diganti, mis. lewat Reset). Kini: Off = rantai dibongkar, On = konvolver baru; pengawas tiap 1 dtk (sinyal masuk ada tetapi konvolver diam 4 dtk → bangun ulang) + sambungan dipulihkan otomatis; konteks audio kembali "running" (mis. setelah app di latar) → reverb dibangun ulang; kegagalan membangun tidak lagi ditandai berhasil.
 
+
+### v2.1.56
+- Crossover tajam + limiter: filter tambahan sesudah limiter dibuang (membuat lubang ±16 dB di titik crossover saat L+R dijumlah / Mono).
+- Slider **Kebocoran CrossOver** (0% = anti bocor, 100% = mono; bawaan 15%) di kartu Crossover.
+- Limiter bawaan **Off**.
+- Kartu Volume: ikon reset dihapus (Reset Master tetap). Semua reset kartu dan ketuk 2x knob kini minta konfirmasi.
+- Memutar knob tidak lagi menggeser tab.
+- Warna aksen berganti bertahap (900 ms) di semua halaman.

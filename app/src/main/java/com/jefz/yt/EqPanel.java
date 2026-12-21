@@ -129,23 +129,24 @@ public class EqPanel extends ScrollView {
         TextView rs = label("Reset Master", 15);
         rs.setGravity(Gravity.CENTER); rs.setPadding(0, dp(12), 0, dp(12));
         rs.setOnClickListener(v -> master.run());
-        col.addView(pane("Volume master", "vol", false, master,
+        col.addView(pane("Volume master", "vol", false, null,
                 label("Terhubung ke volume media HP", 12), big, vol, rs));
 
         col.addView(pane("Tone", "tone", true, cardReset("Tone", "tnOn", "tnBass", "tnTreble", "tnBassF", "tnTrebleF"),
                 toggle("Tone aktif", "Rak Bass/Treble, sebelum crossover", "tnOn", true),
                 row2(knob("Bass", "tnBass", -15, 15, 0.5f, 0, true, 112), knob("Treble", "tnTreble", -15, 15, 0.5f, 0, true, 112)),
                 row2(knob("Bass Freq", "tnBassF", 20, 250, 1, 90, false, 84), knob("Treble Freq", "tnTrebleF", 5000, 15000, 10, 10000, false, 84))));
-        col.addView(pane("Crossover", "xo", true, cardReset("Crossover", "enabled", "sharp", "freq", "chMode", "swap"),
+        col.addView(pane("Crossover", "xo", true, cardReset("Crossover", "enabled", "sharp", "freq", "leak", "chMode", "swap"),
                 toggle("Crossover aktif", "Pisahkan bass dan mid/high ke kanal berbeda", "enabled", true),
-                toggle("Crossover tajam (anti-bocor)", "Suara tertunda ±0,1 dtk. Mati = IIR tanpa tunda FIR", "sharp", true),
+                toggle("Crossover tajam", "Suara tertunda ±0,1 dtk. Mati = IIR tanpa tunda FIR", "sharp", true),
                 slider("Frekuensi crossover", "Di bawah titik ini = Low (bass)", "freq", 40, 500, 5, 120, false),
+                slider("Kebocoran CrossOver", "0% = anti bocor · 100% = mono", "leak", 0, 100, 1, 15, false),
                 dropdown("Channel Mode", "Normal: Low → R, Mid/High → L · Swap: kebalikannya · Mono: L = R setelah crossover",
                         new String[]{"Normal", "Swap", "Mono"})));
         col.addView(pane("Gain & proteksi", "gain", false, cardReset("Gain & proteksi", "lowDb", "highDb", "limiter"),
                 slider("Gain Low", "Sub + bass", "lowDb", -12, 12, 0.5f, 0, true),
                 slider("Gain High", "Mid + high", "highDb", -12, 12, 0.5f, 0, true),
-                toggle("Limiter", "Cegah suara pecah saat gain dinaikkan", "limiter", true)));
+                toggle("Limiter", "Cegah suara pecah saat gain dinaikkan", "limiter", false)));
         col.addView(pane("Environmental Reverb", "rv", true, cardReset("Reverb", "rvOn", "rvRoom", "rvHf", "rvDecay", "rvRatio", "rvLevel", "rvDiff", "rvDens"),
                 toggle("Reverb aktif", "Diproses sebelum crossover", "rvOn", true),
                 slider("Room Level", "Level ruang (dB)", "rvRoom", -90, 0, 1, 0, true),
@@ -162,7 +163,7 @@ public class EqPanel extends ScrollView {
         if (db) return (v > 0 ? "+" : "") + (Math.round(v * 10) / 10f) + " dB";
         if (key.equals("rvRatio")) return String.format(java.util.Locale.US, "%.2f", v);
         if (key.equals("rvDecay")) return Math.round(v) + " ms";
-        if (key.equals("rvDiff") || key.equals("rvDens")) return Math.round(v) + " %";
+        if (key.equals("rvDiff") || key.equals("rvDens") || key.equals("leak")) return Math.round(v) + " %";
         return Math.round(v) + " Hz";
     }
 
@@ -177,7 +178,9 @@ public class EqPanel extends ScrollView {
 
     /** Reset satu kartu: hanya kunci miliknya yang kembali bawaan. */
     private Runnable cardReset(final String name, final String... keys) {
-        return () -> { Eq.resetKeys(cx, keys); refresh(); Toast.makeText(cx, name + " direset", Toast.LENGTH_SHORT).show(); };
+        return () -> new AlertDialog.Builder(cx).setMessage("Reset " + name + " ke bawaan?")
+                .setPositiveButton("Reset", (dg, w) -> { Eq.resetKeys(cx, keys); refresh(); Toast.makeText(cx, name + " direset", Toast.LENGTH_SHORT).show(); })
+                .setNegativeButton("Batal", null).show();
     }
 
     private ImageView icon(int res, String desc) {
@@ -204,13 +207,15 @@ public class EqPanel extends ScrollView {
         head.setGravity(Gravity.CENTER_VERTICAL);
         TextView t = label(title, 14); t.setTextColor(Ambient.accent()); accTx.add(t);
         head.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
-        ImageView rs = icon(R.drawable.ic_reset, "Reset " + title);
-        rs.setOnClickListener(v -> reset.run());
-        head.addView(rs, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        if (reset != null) {
+            ImageView rs = icon(R.drawable.ic_reset, "Reset " + title);
+            rs.setOnClickListener(v -> reset.run());
+            head.addView(rs, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        }
         final ImageView eye = hide ? icon(R.drawable.ic_eye, "Tampil / sembunyi") : null;
         if (eye != null) head.addView(eye, new LinearLayout.LayoutParams(dp(38), dp(38)));
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-1, -2);
-        hl.topMargin = -dp(6); hl.rightMargin = -dp(8);
+        hl.topMargin = reset == null ? 0 : -dp(6); hl.rightMargin = -dp(8);
         p.addView(head, hl);
         final List<View> fold = new ArrayList<>();
         for (int i = 0; i < kids.length; i++) {
