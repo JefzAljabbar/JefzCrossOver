@@ -82,6 +82,25 @@ public class SettingsActivity extends Activity {
             lp.bottomMargin = p / 2;
             list.addView(row, lp);
         }
+        LinearLayout adRow = new LinearLayout(this);
+        adRow.setGravity(Gravity.CENTER_VERTICAL);
+        adRow.setPadding(p + 4, p, p, p);
+        adRow.setBackground(Net.paneAccent(18, d));
+        LinearLayout adTx = new LinearLayout(this);
+        adTx.setOrientation(LinearLayout.VERTICAL);
+        TextView adL = new TextView(this);
+        adL.setText("Block ads"); adL.setTextColor(JTheme.text()); adL.setTextSize(15); Fonts.bold(adL);
+        TextView adS = new TextView(this);
+        adS.setText("Remove ads & skip video ads"); adS.setTextColor(JTheme.sub()); adS.setTextSize(12);
+        adTx.addView(adL); adTx.addView(adS);
+        adRow.addView(adTx, new LinearLayout.LayoutParams(0, -2, 1f));
+        EqPanel.Tgl adSw = new EqPanel.Tgl(this);
+        adSw.set(Eq.b(this, "adblock", true), false);
+        adSw.listen(on -> Eq.setB(this, "adblock", on));
+        adRow.addView(adSw);
+        LinearLayout.LayoutParams adLp = new LinearLayout.LayoutParams(-1, -2);
+        adLp.bottomMargin = p / 2;
+        list.addView(adRow, adLp);
         TextView vt = new TextView(this);
         vt.setText("Video preload (when the switch above is on)"); vt.setTextColor(JTheme.sub()); vt.setTextSize(13);
         vt.setPadding(p + 4, p, p, p / 2);

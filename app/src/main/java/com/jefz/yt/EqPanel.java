@@ -1,6 +1,8 @@
 package com.jefz.yt;
 
 import android.animation.ValueAnimator;
+import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -17,7 +19,7 @@ import android.widget.*;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Isi halaman J'EQ (dipakai sebagai tab di MainActivity): volume master, crossover L/R, gain, limiter, blokir iklan. */
+/** Isi halaman J'EQ (dipakai sebagai tab di MainActivity): volume master, tone, crossover L/R, gain, limiter, reverb. Tiap kartu punya reset; kartu tone/crossover/reverb bisa disembunyikan. */
 public class EqPanel extends ScrollView {
     private final float d;
     private final Context cx;
@@ -28,6 +30,7 @@ public class EqPanel extends ScrollView {
     private final List<GradientDrawable> panes = new ArrayList<>();
     private final List<TextView> accTx = new ArrayList<>();
     private final List<View> tgls = new ArrayList<>();
+    private final List<ImageView> accIc = new ArrayList<>();
 
     private ImageView titleIc;
 
@@ -37,6 +40,7 @@ public class EqPanel extends ScrollView {
         for (GradientDrawable g : accDr) g.setColor(ac);
         for (GradientDrawable g : panes) Net.tintPane(g, d);
         for (TextView t : accTx) t.setTextColor(ac);
+        for (ImageView v : accIc) v.setColorFilter(ac, android.graphics.PorterDuff.Mode.SRC_IN);
         for (View v : tgls) v.invalidate();
     }
 
@@ -119,18 +123,30 @@ public class EqPanel extends ScrollView {
             public void onStopTrackingTouch(SeekBar s) { }
         });
         redraw.add(() -> { vol.setProgress(am.getStreamVolume(AudioManager.STREAM_MUSIC)); big.setText(Math.round(vol.getProgress() * 100f / max) + "%"); });
-        col.addView(pane("Volume master", label("Terhubung ke volume media HP", 12), big, vol));
+        final Runnable master = () -> new AlertDialog.Builder(cx).setMessage("Reset semua setelan J'EQ ke bawaan?")
+                .setPositiveButton("Reset", (dg, w) -> { Eq.reset(cx); refresh(); })
+                .setNegativeButton("Batal", null).show();
+        TextView rs = label("Reset Master", 15);
+        rs.setGravity(Gravity.CENTER); rs.setPadding(0, dp(12), 0, dp(12));
+        rs.setOnClickListener(v -> master.run());
+        col.addView(pane("Volume master", "vol", false, master,
+                label("Terhubung ke volume media HP", 12), big, vol, rs));
 
-        col.addView(pane("Crossover",
+        col.addView(pane("Tone", "tone", true, cardReset("Tone", "tnOn", "tnBass", "tnTreble", "tnBassF", "tnTrebleF"),
+                toggle("Tone aktif", "Rak Bass/Treble, sebelum crossover", "tnOn", true),
+                row2(knob("Bass", "tnBass", -15, 15, 0.5f, 0, true, 112), knob("Treble", "tnTreble", -15, 15, 0.5f, 0, true, 112)),
+                row2(knob("Bass Freq", "tnBassF", 20, 250, 1, 90, false, 84), knob("Treble Freq", "tnTrebleF", 5000, 15000, 10, 10000, false, 84))));
+        col.addView(pane("Crossover", "xo", true, cardReset("Crossover", "enabled", "sharp", "freq", "chMode", "swap"),
                 toggle("Crossover aktif", "Pisahkan bass dan mid/high ke kanal berbeda", "enabled", true),
                 toggle("Crossover tajam (anti-bocor)", "Suara tertunda ±0,1 dtk. Mati = IIR tanpa tunda FIR", "sharp", true),
                 slider("Frekuensi crossover", "Di bawah titik ini = Low (bass)", "freq", 40, 500, 5, 120, false),
-                toggle("Tukar kanal L / R", "Normal: Low → R, Mid/High → L", "swap", false)));
-        col.addView(pane("Gain & proteksi",
+                dropdown("Channel Mode", "Normal: Low → R, Mid/High → L · Swap: kebalikannya · Mono: L = R setelah crossover",
+                        new String[]{"Normal", "Swap", "Mono"})));
+        col.addView(pane("Gain & proteksi", "gain", false, cardReset("Gain & proteksi", "lowDb", "highDb", "limiter"),
                 slider("Gain Low", "Sub + bass", "lowDb", -12, 12, 0.5f, 0, true),
                 slider("Gain High", "Mid + high", "highDb", -12, 12, 0.5f, 0, true),
                 toggle("Limiter", "Cegah suara pecah saat gain dinaikkan", "limiter", true)));
-        col.addView(pane("Environmental Reverb",
+        col.addView(pane("Environmental Reverb", "rv", true, cardReset("Reverb", "rvOn", "rvRoom", "rvHf", "rvDecay", "rvRatio", "rvLevel", "rvDiff", "rvDens"),
                 toggle("Reverb aktif", "Diproses sebelum crossover", "rvOn", true),
                 slider("Room Level", "Level ruang (dB)", "rvRoom", -90, 0, 1, 0, true),
                 slider("Reverb Decay", "Panjang gema (ms)", "rvDecay", 100, 7000, 1, 1651, false),
@@ -139,10 +155,6 @@ public class EqPanel extends ScrollView {
                 slider("HF Damping", "Rasio luruh frekuensi tinggi", "rvRatio", 0.1f, 2f, 0.01f, 0.97f, false),
                 slider("Diffusion", "Kehalusan pantulan (%)", "rvDiff", 0, 100, 1, 0, false),
                 slider("Density", "Kerapatan gema (%)", "rvDens", 0, 100, 1, 100, false)));
-        TextView rs = label("Reset J'EQ", 15);
-        rs.setGravity(Gravity.CENTER); rs.setPadding(0, dp(12), 0, dp(12));
-        rs.setOnClickListener(v -> { Eq.reset(cx); refresh(); });
-        col.addView(pane("Lainnya", toggle("Blokir iklan", "Buang iklan & lompati iklan video", "adblock", true), rs));
         refresh();
     }
 
@@ -163,20 +175,119 @@ public class EqPanel extends ScrollView {
         return t;
     }
 
-    private LinearLayout pane(String title, View... kids) {
+    /** Reset satu kartu: hanya kunci miliknya yang kembali bawaan. */
+    private Runnable cardReset(final String name, final String... keys) {
+        return () -> { Eq.resetKeys(cx, keys); refresh(); Toast.makeText(cx, name + " direset", Toast.LENGTH_SHORT).show(); };
+    }
+
+    private ImageView icon(int res, String desc) {
+        ImageView v = new ImageView(cx);
+        v.setImageResource(res); v.setContentDescription(desc);
+        v.setPadding(dp(8), dp(8), dp(8), dp(8));
+        v.setColorFilter(Ambient.accent(), android.graphics.PorterDuff.Mode.SRC_IN);
+        accIc.add(v);
+        return v;
+    }
+
+    /**
+     * Kartu dengan ikon reset (pojok kanan atas) dan, bila hide=true, ikon tampil/sembunyi.
+     * Saat disembunyikan hanya anak pertama (saklar utama) yang tampil. Bawaan: tersembunyi.
+     */
+    private LinearLayout pane(String title, final String card, boolean hide, final Runnable reset, View... kids) {
         LinearLayout p = new LinearLayout(cx);
         p.setOrientation(LinearLayout.VERTICAL);
         p.setPadding(dp(16), dp(12), dp(16), dp(12));
         GradientDrawable pg = Net.paneAccent(20, d);
         panes.add(pg);
         p.setBackground(pg);
+        LinearLayout head = new LinearLayout(cx);
+        head.setGravity(Gravity.CENTER_VERTICAL);
         TextView t = label(title, 14); t.setTextColor(Ambient.accent()); accTx.add(t);
-        p.addView(t);
-        for (View k : kids) p.addView(k, new LinearLayout.LayoutParams(-1, -2));
+        head.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+        ImageView rs = icon(R.drawable.ic_reset, "Reset " + title);
+        rs.setOnClickListener(v -> reset.run());
+        head.addView(rs, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        final ImageView eye = hide ? icon(R.drawable.ic_eye, "Tampil / sembunyi") : null;
+        if (eye != null) head.addView(eye, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-1, -2);
+        hl.topMargin = -dp(6); hl.rightMargin = -dp(8);
+        p.addView(head, hl);
+        final List<View> fold = new ArrayList<>();
+        for (int i = 0; i < kids.length; i++) {
+            p.addView(kids[i], new LinearLayout.LayoutParams(-1, -2));
+            if (hide && i > 0) fold.add(kids[i]);
+        }
+        if (eye != null) {
+            final Runnable apply = () -> {
+                boolean h = Eq.hidden(cx, card);
+                for (View v : fold) v.setVisibility(h ? View.GONE : View.VISIBLE);
+                eye.setImageResource(h ? R.drawable.ic_eye : R.drawable.ic_eye_off);
+            };
+            eye.setOnClickListener(v -> { Eq.setHidden(cx, card, !Eq.hidden(cx, card)); apply.run(); });
+            apply.run();
+        }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = dp(12);
         p.setLayoutParams(lp);
         return p;
+    }
+
+    private LinearLayout row2(View a, View b) {
+        LinearLayout r = new LinearLayout(cx);
+        r.setGravity(Gravity.CENTER_HORIZONTAL);
+        r.setPadding(0, dp(8), 0, dp(4));
+        r.addView(a, new LinearLayout.LayoutParams(0, -2, 1f));
+        r.addView(b, new LinearLayout.LayoutParams(0, -2, 1f));
+        return r;
+    }
+
+    private static String kfmt(float v, boolean bip) {
+        if (bip) return (v > 0 ? "+" : "") + (Math.round(v * 10) / 10f) + " dB";
+        return v >= 1000 ? String.format(java.util.Locale.US, "%.1f kHz", v / 1000f) : Math.round(v) + " Hz";
+    }
+
+    /** Knob putar (Tone): label di atas, nilai di bawah. Ketuk 2x = bawaan, tekan lama = ketik nilai. */
+    private View knob(String lb, final String key, float min, float max, float step, final float def, final boolean bip, int sizeDp) {
+        LinearLayout c = new LinearLayout(cx);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView name = label(lb, 13);
+        final ToneKnob k = new ToneKnob(cx);
+        k.configure(min, max, def, step, bip, lb);
+        tgls.add(k);
+        final TextView val = label("", 14);
+        k.listen((v, u) -> { val.setText(kfmt(v, bip)); if (u) Eq.setF(cx, key, v); });
+        redraw.add(() -> { k.set(Eq.f(cx, key, def)); val.setText(kfmt(k.get(), bip)); });
+        c.addView(name);
+        LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp));
+        kp.topMargin = dp(4); kp.bottomMargin = dp(2);
+        c.addView(k, kp);
+        c.addView(val);
+        return c;
+    }
+
+    /** Baris pilihan (dropdown bergaya kaca). Disimpan sebagai indeks bilangan bulat. */
+    private View dropdown(String lb, String sub, final String[] names) {
+        LinearLayout row = new LinearLayout(cx);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(8), 0, dp(8));
+        LinearLayout tx = new LinearLayout(cx);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        tx.addView(label(lb, 16)); tx.addView(label(sub, 12));
+        row.addView(tx, new LinearLayout.LayoutParams(0, -2, 1f));
+        final TextView pill = label("", 15);
+        pill.setGravity(Gravity.CENTER);
+        pill.setPadding(dp(14), dp(8), dp(12), dp(8));
+        GradientDrawable pg = Net.paneAccent(14, d);
+        panes.add(pg);
+        pill.setBackground(pg);
+        pill.setOnClickListener(v -> {
+            if (!(cx instanceof Activity)) return;
+            GlassMenu.show((Activity) cx, pill, names, Eq.chMode(cx), i -> { Eq.setI(cx, "chMode", i); pill.setText(names[i] + "  \u25BE"); });
+        });
+        row.addView(pill, new LinearLayout.LayoutParams(-2, -2));
+        redraw.add(() -> pill.setText(names[Math.max(0, Math.min(names.length - 1, Eq.chMode(cx)))] + "  \u25BE"));
+        return row;
     }
 
     /** Slider glossy sesuai contoh: kapsul gradasi aksen, bagian belum terisi redup, knob bulat putih-kebiruan. */

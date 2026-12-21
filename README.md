@@ -92,3 +92,11 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 - Environmental Reverb (sebelum crossover) di J'EQ.
 - Crossover tajam FIR (bisa dimatikan; IIR 96 dB/oktaf sebagai pilihan).
 - Setelan J'EQ dikirim ke semua WebView; headroom limiter.
+
+### v2.1.55
+- **Tone** (kartu baru di bawah Volume): knob putar Bass & Treble (±15 dB) + Bass Freq (20–250 Hz) & Treble Freq (5–15 kHz), saklar "Tone aktif". Rak shelf Web Audio dipasang SESUDAH reverb dan SEBELUM crossover. Knob: putar, ketuk 2x = bawaan, tekan lama = ketik nilai. (Q tidak ada: shelf Web Audio tidak punya parameter Q.)
+- **Kartu J'EQ**: tiap kartu punya ikon Reset (pojok kanan atas); Tone, Crossover, Reverb punya ikon tampil/sembunyi (bawaan: tersembunyi, hanya saklar utama yang tampil). Volume & Gain tanpa tampil/sembunyi. "Reset J'EQ" pindah ke kartu Volume sebagai **Reset Master** (dengan konfirmasi; tidak menyentuh blokir iklan & status tampil/sembunyi kartu).
+- **Blokir iklan** pindah ke Settings (Block ads).
+- **Channel Mode** (dropdown) menggantikan "Tukar kanal L/R": Normal, Swap, Mono. Mono = crossover tetap bekerja, lalu Low+High dijumlah ke kedua kanal (L = R). Setelan "tukar" lama otomatis terbaca sebagai Swap.
+- **Reverb mati sendiri**: penyebab di kode — `buildReverb` berhenti lebih awal bila kunci IR sama, sehingga konvolver yang macet tidak pernah dibangun ulang walau saklar On/Off diputar (hanya berubah bila parameter diganti, mis. lewat Reset). Kini: Off = rantai dibongkar, On = konvolver baru; pengawas tiap 1 dtk (sinyal masuk ada tetapi konvolver diam 4 dtk → bangun ulang) + sambungan dipulihkan otomatis; konteks audio kembali "running" (mis. setelah app di latar) → reverb dibangun ulang; kegagalan membangun tidak lagi ditandai berhasil.
+

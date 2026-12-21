@@ -1,10 +1,11 @@
 (function(){if(window.jzEq)return;
-var S={enabled:true,swap:false,freq:120,lowDb:0,highDb:0,limiter:true,
-  rvOn:true,rvRoom:0,rvHf:0,rvDecay:1651,rvRatio:0.97,rvLevel:13,rvDiff:0,rvDens:100,sharp:true};
+var S={enabled:true,chMode:0,freq:120,lowDb:0,highDb:0,limiter:true,
+  rvOn:true,rvRoom:0,rvHf:0,rvDecay:1651,rvRatio:0.97,rvLevel:13,rvDiff:0,rvDens:100,sharp:true,
+  tnOn:true,tnBass:0,tnTreble:0,tnBassF:90,tnTrebleF:10000};
 // Setelan terakhir disimpan di halaman, supaya WebView/halaman baru langsung memakai nilai yang benar.
 function load(o){for(var k in S)if(typeof o[k]===typeof S[k])S[k]=o[k];}
 try{load(JSON.parse(localStorage.getItem('jzEq'))||{})}catch(e){}
-var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: null, highG: null, lowC: null, highC: null, lowT: null, highT: null, wired: '', dry: null, wet: null, rv: null, irKey: '', irTimer: 0, mode: null, fir: null, firT: 0, merger: null, n: 0 };
+var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: null, highG: null, lowC: null, highC: null, lowT: null, highT: null, wired: '', dry: null, wet: null, rv: null, irKey: '', irTimer: 0, split: null, tLo: null, tHi: null, anIn: null, anCv: null, rvBad: 0, rvAt: 0, wasRun: false, mode: null, fir: null, firT: 0, merger: null, n: 0 };
 
   // Crossover FIR "tajam" (brickwall, fase linear): redaman stopband FIR_ATT dB, zona transisi firWidth(fc) Hz.
   // Low + High = sinyal asli tertunda (jumlah rata), tetapi tiap band hampir tidak membawa isi band lawannya.
@@ -48,6 +49,23 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     A.dry = ctx.createGain(); A.wet = ctx.createGain(); A.wet.gain.value = 0;
     var bus = ctx.createGain();
     A.bus = bus; mono.connect(A.dry); A.dry.connect(bus);
+    // Tone (Bass/Treble): rak shelf SESUDAH reverb, SEBELUM crossover. Crossover mengambil sinyal dari A.split.
+    A.tLo = ctx.createBiquadFilter(); A.tLo.type = 'lowshelf';
+    A.tHi = ctx.createBiquadFilter(); A.tHi.type = 'highshelf';
+    A.tLo.frequency.value = S.tnBassF; A.tHi.frequency.value = S.tnTrebleF;
+    A.tLo.gain.value = S.tnOn ? S.tnBass : 0; A.tHi.gain.value = S.tnOn ? S.tnTreble : 0;
+    A.split = ctx.createGain();
+    bus.connect(A.tLo); A.tLo.connect(A.tHi); A.tHi.connect(A.split);
+    // Pengawas reverb: bandingkan sinyal masuk (mono) dengan keluaran konvolver.
+    A.anIn = ctx.createAnalyser(); A.anIn.fftSize = 2048; mono.connect(A.anIn);
+    A.anCv = ctx.createAnalyser(); A.anCv.fftSize = 2048;
+    // Konteks kembali 'running' (mis. setelah app di latar / fokus audio hilang): bangun ulang reverb dari nol.
+    ctx.onstatechange = function () {
+      if (ctx.state !== 'running') return;
+      if (A.wasRun) buildReverb(true);
+      A.wasRun = true;
+    };
+    A.wasRun = ctx.state === 'running';
     A.lowG = ctx.createGain(); A.highG = ctx.createGain();
     A.lp[3].connect(A.lowG); A.hp[3].connect(A.highG);
     A.lowC = limiter(ctx); A.highC = limiter(ctx);
@@ -59,11 +77,11 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     return ctx;
   }
 
-  function wireBand(G, C, out, last, idx) {
+  function wireBand(G, C, out, last, idxs) {
     G.disconnect(); C.disconnect(); last.disconnect();
     if (S.limiter) { G.connect(C); C.connect(out[0]); }
     else G.connect(S.sharp ? last : out[0]); // FIR tanpa limiter: tidak perlu filter tambahan
-    last.connect(A.merger, 0, idx);
+    for (var i = 0; i < idxs.length; i++) last.connect(A.merger, 0, idxs[i]);
   }
   // Bessel I0 untuk jendela Kaiser
   function i0(x) { var q = x * x / 4, s = 1, t = 1, k = 1; while (k < 300) { t *= q / (k * k); s += t; if (t < 1e-14 * s) break; k++; } return s; }
@@ -111,34 +129,70 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     for (var j = 0; j < n; j++) d[j] *= k;
     return buf;
   }
-  function buildReverb() {
-    if (!A.ctx || !S.rvOn) return;
+  // Sambungan rantai reverb (connect pada pasangan yang sama berulang itu aman: diabaikan).
+  function rvLink() {
+    if (!A.ctx || !A.rv) return;
+    try { A.mono.connect(A.rv.cv); A.rv.cv.connect(A.rv.g); A.rv.g.connect(A.wet); A.rv.cv.connect(A.anCv); } catch (e) {}
+  }
+  function rvRetire() {
+    var old = A.rv; A.rv = null; A.irKey = '';
+    if (!old) return;
+    try { var t = A.ctx.currentTime; old.g.gain.cancelScheduledValues(t); old.g.gain.setValueAtTime(old.g.gain.value, t); old.g.gain.linearRampToValueAtTime(0, t + 0.05); } catch (e) {}
+    setTimeout(function () {
+      try { A.mono.disconnect(old.cv); } catch (e) {} try { old.cv.disconnect(); } catch (e) {} try { old.g.disconnect(); } catch (e) {}
+    }, 300);
+  }
+  // force=true: selalu bangun konvolver BARU. Reverb mati = rantai dibongkar; menyala lagi = rantai segar.
+  function buildReverb(force) {
+    if (!A.ctx) return;
+    if (!S.rvOn) { rvRetire(); return; }
     var key = [S.rvDecay, S.rvRatio, S.rvHf, S.rvDiff, S.rvDens].join();
-    if (A.irKey === key) return;
-    A.irKey = key;
-    var ctx = A.ctx, t = ctx.currentTime;
-    var cv = ctx.createConvolver(); cv.normalize = false; cv.buffer = makeIR(ctx);
-    var g = ctx.createGain(); A.mono.connect(cv); cv.connect(g); g.connect(A.wet);
-    var old = A.rv;
-    A.rv = { cv: cv, g: g };
-    if (old) { // silang halus supaya tidak klik
-      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + 0.15);
-      old.g.gain.setValueAtTime(1, t); old.g.gain.linearRampToValueAtTime(0, t + 0.15);
-      setTimeout(function () { try { A.mono.disconnect(old.cv); } catch (e) {} old.g.disconnect(); }, 400);
+    if (A.rv && !force && A.irKey === key) { rvLink(); return; }   // sama: cukup pastikan sambungan utuh
+    var ctx = A.ctx, t = ctx.currentTime, cv = null, g = null;
+    try {
+      cv = ctx.createConvolver(); cv.normalize = false; cv.buffer = makeIR(ctx);
+      g = ctx.createGain();
+      A.mono.connect(cv); cv.connect(g); g.connect(A.wet); cv.connect(A.anCv);
+    } catch (e) {   // gagal: jangan dianggap berhasil, dicoba lagi pada putaran pengawas berikutnya
+      try { if (cv) { A.mono.disconnect(cv); cv.disconnect(); } } catch (e2) {}
+      A.irKey = ''; return;
     }
+    var old = A.rv;
+    A.irKey = key; A.rv = { cv: cv, g: g }; A.rvBad = 0;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + (old ? 0.15 : 0.05));
+    if (old) { // silang halus supaya tidak klik
+      old.g.gain.cancelScheduledValues(t); old.g.gain.setValueAtTime(old.g.gain.value, t); old.g.gain.linearRampToValueAtTime(0, t + 0.15);
+      setTimeout(function () { try { A.mono.disconnect(old.cv); } catch (e) {} try { old.cv.disconnect(); } catch (e) {} try { old.g.disconnect(); } catch (e) {} }, 400);
+    }
+  }
+  // Pengawas (tiap 1 dtk): ada sinyal masuk tetapi konvolver diam terus beberapa detik = macet -> bangun ulang.
+  function rvWatch() {
+    if (!A.ctx || A.ctx.state !== 'running' || !S.rvOn) { A.rvBad = 0; return; }
+    if (!A.rv) { buildReverb(true); return; }
+    rvLink();
+    var vs = document.getElementsByTagName('video'), play = false, i;
+    for (i = 0; i < vs.length; i++) if (vs[i].__jcSrc && !vs[i].paused && !vs[i].ended) play = true;
+    if (!play) { A.rvBad = 0; return; }
+    function peak(an) { var b = new Float32Array(an.fftSize), m = 0, k; an.getFloatTimeDomainData(b); for (k = 0; k < b.length; k++) { var a = Math.abs(b[k]); if (a > m) m = a; } return m; }
+    var pin = peak(A.anIn), pcv = peak(A.anCv);
+    if (pin > 0.002 && pcv < 1e-8) A.rvBad++; else A.rvBad = 0;
+    if (A.rvBad >= 4 && Date.now() - A.rvAt > 5000) { A.rvAt = Date.now(); buildReverb(true); }
   }
   function reverbOut() {
     A.wet.disconnect();
     A.wet.connect(S.enabled ? A.bus : A.ctx.destination);
   }
 
-  // Default: low (sub+bass) -> R (index 1), mid/high -> L (index 0). Swap menukar keduanya.
+  // Channel Mode. 0 Normal: low (sub+bass) -> R (index 1), mid/high -> L (index 0).
+  // 1 Swap: kebalikannya. 2 Mono: crossover tetap bekerja, lalu low+high dijumlah ke KEDUA kanal (L = R).
   function wire() {
-    var key = S.swap + '|' + S.limiter + '|' + S.sharp;
+    var key = S.chMode + '|' + S.limiter + '|' + S.sharp;
     if (A.wired === key) return; // jangan bongkar sambungan saat slider digeser (bunyi klik)
     A.wired = key;
-    wireBand(A.lowG, A.lowC, A.lpOut, A.lowT, S.swap ? 0 : 1);
-    wireBand(A.highG, A.highC, A.hpOut, A.highT, S.swap ? 1 : 0);
+    var lo = S.chMode === 2 ? [0, 1] : [S.chMode === 1 ? 0 : 1];
+    var hi = S.chMode === 2 ? [0, 1] : [S.chMode === 1 ? 1 : 0];
+    wireBand(A.lowG, A.lowC, A.lpOut, A.lowT, lo);
+    wireBand(A.highG, A.highC, A.hpOut, A.highT, hi);
   }
   // ---- FIR tajam: dibangun ulang (dengan crossfade) saat frekuensi berubah ----
   function firBuild() {
@@ -154,7 +208,7 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
       return c;
     }
     var lc = conv(k.low), hc = conv(k.high), lg = ctx.createGain(), hg = ctx.createGain();
-    A.bus.connect(lc); A.bus.connect(hc);
+    A.split.connect(lc); A.split.connect(hc);
     lc.connect(lg); hc.connect(hg);
     lg.connect(A.lowG); hg.connect(A.highG);
     var t = ctx.currentTime;
@@ -169,7 +223,7 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
       s.lg.gain.setValueAtTime(s.lg.gain.value, t); s.hg.gain.setValueAtTime(s.hg.gain.value, t);
       s.lg.gain.linearRampToValueAtTime(0, t + 0.06); s.hg.gain.linearRampToValueAtTime(0, t + 0.06); } catch (e) {}
     setTimeout(function () {
-      try { A.bus.disconnect(s.lc); } catch (e) {} try { A.bus.disconnect(s.hc); } catch (e) {}
+      try { A.split.disconnect(s.lc); } catch (e) {} try { A.split.disconnect(s.hc); } catch (e) {}
       try { s.lc.disconnect(); s.hc.disconnect(); s.lg.disconnect(); s.hg.disconnect(); } catch (e) {}
     }, 200);
   }
@@ -190,10 +244,10 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     if (!A.ctx) return;
     if (A.mode !== S.sharp) {
       A.mode = S.sharp;
-      try { A.bus.disconnect(A.lp[0]); } catch (e) {} try { A.bus.disconnect(A.hp[0]); } catch (e) {}
+      try { A.split.disconnect(A.lp[0]); } catch (e) {} try { A.split.disconnect(A.hp[0]); } catch (e) {}
       if (!S.sharp) {
         clearTimeout(A.firT); A.firT = 0;
-        A.bus.connect(A.lp[0]); A.bus.connect(A.hp[0]);
+        A.split.connect(A.lp[0]); A.split.connect(A.hp[0]);
         firRetire(A.fir); A.fir = null;
       }
     }
@@ -209,6 +263,8 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     A.lpOut.forEach(function (n) { n.frequency.setTargetAtTime(S.freq * off, t, 0.02); });
     A.hpOut.forEach(function (n) { n.frequency.setTargetAtTime(S.freq / off, t, 0.02); });
     applyMode();
+    A.tLo.frequency.setTargetAtTime(S.tnBassF, t, 0.02); A.tHi.frequency.setTargetAtTime(S.tnTrebleF, t, 0.02);
+    A.tLo.gain.setTargetAtTime(S.tnOn ? S.tnBass : 0, t, 0.02); A.tHi.gain.setTargetAtTime(S.tnOn ? S.tnTreble : 0, t, 0.02);
     A.lowG.gain.setTargetAtTime(dbToG(S.lowDb), t, 0.02);
     A.highG.gain.setTargetAtTime(dbToG(S.highDb), t, 0.02);
     // Room + Reverb Level; -19 dB = kalibrasi supaya 0/+13 menghasilkan wet sekitar -6 dB.
@@ -251,12 +307,13 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
   ['play', 'playing', 'loadedmetadata'].forEach(function (n) { document.addEventListener(n, tryHook, true); });
   setInterval(function () {
     tryHook();
+    try { rvWatch(); } catch (e) {}
     if (A.ctx && (S.enabled || S.rvOn) && A.ctx.state !== 'running') A.ctx.resume().catch(function () {});
   }, 1000);
 
   
-window.jzEq=function(str){try{var was=S.enabled+'|'+S.rvOn;load(JSON.parse(str));
+window.jzEq=function(str){try{var was=S.enabled+'|'+S.rvOn,wasRv=S.rvOn;load(JSON.parse(str));
 try{localStorage.setItem('jzEq',JSON.stringify(S))}catch(e){}
 if(A.ctx){wire();params();if(was!==S.enabled+'|'+S.rvOn){reverbOut();routeAll()}
-clearTimeout(A.irTimer);A.irTimer=setTimeout(buildReverb,150)}tryHook()}catch(e){}};
+clearTimeout(A.irTimer);A.irTimer=setTimeout(function(){buildReverb(!wasRv&&S.rvOn)},150)}tryHook()}catch(e){}};
 })();
