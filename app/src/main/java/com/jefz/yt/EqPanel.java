@@ -123,6 +123,7 @@ public class EqPanel extends ScrollView {
 
         col.addView(pane("Crossover",
                 toggle("Crossover aktif", "Pisahkan bass dan mid/high ke kanal berbeda", "enabled", true),
+                toggle("Crossover tajam (anti-bocor)", "Suara tertunda ±0,1 dtk. Mati = IIR tanpa tunda FIR", "sharp", true),
                 slider("Frekuensi crossover", "Di bawah titik ini = Low (bass)", "freq", 40, 500, 5, 120, false),
                 toggle("Tukar kanal L / R", "Normal: Low → R, Mid/High → L", "swap", false)));
         col.addView(pane("Gain & proteksi",

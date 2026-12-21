@@ -87,3 +87,8 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 - Tarik ke mini player: hanya dari area video (tidak lagi dari seluruh halaman/daftar/komentar).
 - Mini player/notifikasi → pemutar: ketuk mini kini memakai animasi yang sama dengan menarik (halus); dari notifikasi, WebView dipasang setelah animasi selesai dengan thumbnail sebagai penutup (tidak tersendat).
 - Search: daftar rekomendasi dihapus. Kotak kosong = hanya riwayat akun (Aktivitas Google / WebView), tanpa riwayat lokal & saran umum. Mengetik: riwayat akun yang cocok di atas (awalan dulu), lalu riwayat dari server, lalu seluruh saran YouTube.
+
+### v2.1.54
+- Environmental Reverb (sebelum crossover) di J'EQ.
+- Crossover tajam FIR (bisa dimatikan; IIR 96 dB/oktaf sebagai pilihan).
+- Setelan J'EQ dikirim ke semua WebView; headroom limiter.
