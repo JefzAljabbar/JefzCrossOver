@@ -129,11 +129,28 @@ public class EqPanel extends ScrollView {
                 slider("Gain Low", "Sub + bass", "lowDb", -12, 12, 0.5f, 0, true),
                 slider("Gain High", "Mid + high", "highDb", -12, 12, 0.5f, 0, true),
                 toggle("Limiter", "Cegah suara pecah saat gain dinaikkan", "limiter", true)));
-        TextView rs = label("Reset crossover", 15);
+        col.addView(pane("Environmental Reverb",
+                toggle("Reverb aktif", "Diproses sebelum crossover", "rvOn", true),
+                slider("Room Level", "Level ruang (dB)", "rvRoom", -90, 0, 1, 0, true),
+                slider("Reverb Decay", "Panjang gema (ms)", "rvDecay", 100, 7000, 1, 1651, false),
+                slider("Reverb Level", "Level gema (dB)", "rvLevel", -90, 20, 1, 13, true),
+                slider("HF Level", "Level frekuensi tinggi gema (dB)", "rvHf", -90, 0, 1, 0, true),
+                slider("HF Damping", "Rasio luruh frekuensi tinggi", "rvRatio", 0.1f, 2f, 0.01f, 0.97f, false),
+                slider("Diffusion", "Kehalusan pantulan (%)", "rvDiff", 0, 100, 1, 0, false),
+                slider("Density", "Kerapatan gema (%)", "rvDens", 0, 100, 1, 100, false)));
+        TextView rs = label("Reset J'EQ", 15);
         rs.setGravity(Gravity.CENTER); rs.setPadding(0, dp(12), 0, dp(12));
         rs.setOnClickListener(v -> { Eq.reset(cx); refresh(); });
         col.addView(pane("Lainnya", toggle("Blokir iklan", "Buang iklan & lompati iklan video", "adblock", true), rs));
         refresh();
+    }
+
+    private static String fmt(String key, float v, boolean db) {
+        if (db) return (v > 0 ? "+" : "") + (Math.round(v * 10) / 10f) + " dB";
+        if (key.equals("rvRatio")) return String.format(java.util.Locale.US, "%.2f", v);
+        if (key.equals("rvDecay")) return Math.round(v) + " ms";
+        if (key.equals("rvDiff") || key.equals("rvDens")) return Math.round(v) + " %";
+        return Math.round(v) + " Hz";
     }
 
     void refresh() { for (Runnable r : redraw) r.run(); }
@@ -203,14 +220,17 @@ public class EqPanel extends ScrollView {
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar s, int p, boolean u) {
                 float v = min + p * step;
-                val.setText(db ? (v > 0 ? "+" : "") + (Math.round(v * 10) / 10f) + " dB" : Math.round(v) + " Hz");
+                val.setText(fmt(key, v, db));
                 if (u) Eq.setF(cx, key, v);
             }
             public void onStartTrackingTouch(SeekBar s) { }
             public void onStopTrackingTouch(SeekBar s) { }
         });
         row.addView(sb, new LinearLayout.LayoutParams(-1, -2));
-        redraw.add(() -> sb.setProgress(Math.round((Eq.f(cx, key, def) - min) / step)));
+        redraw.add(() -> {
+            sb.setProgress(Math.round((Eq.f(cx, key, def) - min) / step));
+            val.setText(fmt(key, min + sb.getProgress() * step, db));   // listener tidak terpanggil bila posisinya tetap
+        });
         return row;
     }
 }

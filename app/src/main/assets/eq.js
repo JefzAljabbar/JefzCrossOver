@@ -1,9 +1,10 @@
 (function(){if(window.jzEq)return;
-var S={enabled:true,swap:false,freq:120,lowDb:0,highDb:0,limiter:true};
+var S={enabled:true,swap:false,freq:120,lowDb:0,highDb:0,limiter:true,
+  rvOn:true,rvRoom:0,rvHf:0,rvDecay:1651,rvRatio:0.97,rvLevel:13,rvDiff:0,rvDens:100};
 // Setelan terakhir disimpan di halaman, supaya WebView/halaman baru langsung memakai nilai yang benar.
 function load(o){for(var k in S)if(typeof o[k]===typeof S[k])S[k]=o[k];}
 try{load(JSON.parse(localStorage.getItem('jzEq'))||{})}catch(e){}
-var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: null, highG: null, lowC: null, highC: null, lowT: null, highT: null, wired: '', merger: null, n: 0 };
+var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: null, highG: null, lowC: null, highC: null, lowT: null, highT: null, wired: '', dry: null, wet: null, rv: null, irKey: '', irTimer: 0, merger: null, n: 0 };
 
   function dbToG(db) { return Math.pow(10, db / 20); }
 
@@ -37,7 +38,11 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     // Dua tahap Butterworth 8 (sebelum & sesudah limiter) = Linkwitz-Riley 96 dB/oktaf.
     A.lp = bw8(ctx, 'lowpass'); A.hp = bw8(ctx, 'highpass');
     A.lpOut = bw8(ctx, 'lowpass'); A.hpOut = bw8(ctx, 'highpass');
-    mono.connect(A.lp[0]); mono.connect(A.hp[0]);
+    // Reverb dipasang SEBELUM crossover: ekor gema ikut dipisah, jadi tidak bocor antar kanal.
+    A.dry = ctx.createGain(); A.wet = ctx.createGain(); A.wet.gain.value = 0;
+    var bus = ctx.createGain();
+    A.bus = bus; mono.connect(A.dry); A.dry.connect(bus);
+    bus.connect(A.lp[0]); bus.connect(A.hp[0]);
     A.lowG = ctx.createGain(); A.highG = ctx.createGain();
     A.lp[3].connect(A.lowG); A.hp[3].connect(A.highG);
     A.lowC = limiter(ctx); A.highC = limiter(ctx);
@@ -45,7 +50,7 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     A.lpOut[3].connect(A.lowT); A.hpOut[3].connect(A.highT);
     A.merger = ctx.createChannelMerger(2);
     A.merger.connect(ctx.destination);
-    wire(); params();
+    wire(); params(); reverbOut(); buildReverb();
     return ctx;
   }
 
@@ -54,6 +59,49 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     if (S.limiter) { G.connect(C); C.connect(out[0]); } else G.connect(out[0]);
     last.connect(A.merger, 0, idx);
   }
+  // Impulse response buatan: noise meluruh; HF punya waktu luruh sendiri (HF Damping).
+  function makeIR(ctx) {
+    var fs = ctx.sampleRate, t60 = S.rvDecay / 1000, t60h = t60 * S.rvRatio;
+    var n = Math.floor(fs * Math.min(10, Math.max(t60, t60h)));
+    var buf = ctx.createBuffer(1, n, fs), d = buf.getChannelData(0);
+    var seed = 12345, lp = 0, e = 0, a = 1 - Math.exp(-2 * Math.PI * 5000 / fs);
+    function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+    // Diffusion rendah = pantulan renggang (terasa butiran), 100 = rata. Density mengatur kerapatan dasarnya.
+    var base = (600 + 40 * S.rvDens) / fs, df = S.rvDiff / 100, p = base + (1 - base) * df * df;
+    var amp = 1 / Math.sqrt(p), hf = dbToG(S.rvHf), fade = fs * 0.005;
+    for (var i = 0; i < n; i++) {
+      var x = rnd() < p ? (rnd() * 2 - 1) * amp : 0;
+      lp += a * (x - lp);
+      var t = i / fs;
+      var v = lp * Math.exp(-6.9078 * t / t60) + (x - lp) * hf * Math.exp(-6.9078 * t / t60h);
+      if (i < fade) v *= i / fade;
+      d[i] = v; e += v * v;
+    }
+    var k = 1 / Math.sqrt(e || 1); // energi dinormalkan, level diatur A.wet
+    for (var j = 0; j < n; j++) d[j] *= k;
+    return buf;
+  }
+  function buildReverb() {
+    if (!A.ctx || !S.rvOn) return;
+    var key = [S.rvDecay, S.rvRatio, S.rvHf, S.rvDiff, S.rvDens].join();
+    if (A.irKey === key) return;
+    A.irKey = key;
+    var ctx = A.ctx, t = ctx.currentTime;
+    var cv = ctx.createConvolver(); cv.normalize = false; cv.buffer = makeIR(ctx);
+    var g = ctx.createGain(); A.mono.connect(cv); cv.connect(g); g.connect(A.wet);
+    var old = A.rv;
+    A.rv = { cv: cv, g: g };
+    if (old) { // silang halus supaya tidak klik
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + 0.15);
+      old.g.gain.setValueAtTime(1, t); old.g.gain.linearRampToValueAtTime(0, t + 0.15);
+      setTimeout(function () { try { A.mono.disconnect(old.cv); } catch (e) {} old.g.disconnect(); }, 400);
+    }
+  }
+  function reverbOut() {
+    A.wet.disconnect();
+    A.wet.connect(S.enabled ? A.bus : A.ctx.destination);
+  }
+
   // Default: low (sub+bass) -> R (index 1), mid/high -> L (index 0). Swap menukar keduanya.
   function wire() {
     var key = S.swap + '|' + S.limiter;
@@ -68,6 +116,9 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     A.lp.concat(A.hp, A.lpOut, A.hpOut).forEach(function (n) { n.frequency.setTargetAtTime(S.freq, t, 0.02); });
     A.lowG.gain.setTargetAtTime(dbToG(S.lowDb), t, 0.02);
     A.highG.gain.setTargetAtTime(dbToG(S.highDb), t, 0.02);
+    // Room + Reverb Level; -19 dB = kalibrasi supaya 0/+13 menghasilkan wet sekitar -6 dB.
+    A.wet.gain.setTargetAtTime(S.rvOn && S.rvRoom > -90 ? dbToG(S.rvRoom + S.rvLevel - 19) : 0, t, 0.02);
+    A.dry.gain.value = S.enabled ? 1 : 0;
     // Ruang aman setelah filter: overshoot filter curam tidak boleh sampai clipping.
     var trim = dbToG(S.limiter ? -5 : 0);
     A.lowT.gain.setTargetAtTime(trim, t, 0.02);
@@ -76,7 +127,9 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
 
   function route(src) {
     try { src.disconnect(); } catch (e) {}
-    src.connect(S.enabled ? A.mono : A.ctx.destination);
+    if (S.enabled) { src.connect(A.mono); return; }
+    src.connect(A.ctx.destination);
+    if (S.rvOn) src.connect(A.mono); // crossover mati: suara asli tetap stereo, reverb ditambahkan
   }
   function routeAll() {
     var vs = document.getElementsByTagName('video');
@@ -91,7 +144,7 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
   }
 
   function tryHook() {
-    if (!S.enabled) return;
+    if (!S.enabled && !S.rvOn) return;
     var vs = document.getElementsByTagName('video');
     if (!vs.length) return;
     if (!ensureGraph()) return;
@@ -103,11 +156,12 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
   ['play', 'playing', 'loadedmetadata'].forEach(function (n) { document.addEventListener(n, tryHook, true); });
   setInterval(function () {
     tryHook();
-    if (A.ctx && S.enabled && A.ctx.state !== 'running') A.ctx.resume().catch(function () {});
+    if (A.ctx && (S.enabled || S.rvOn) && A.ctx.state !== 'running') A.ctx.resume().catch(function () {});
   }, 1000);
 
   
-window.jzEq=function(str){try{var was=S.enabled;load(JSON.parse(str));
+window.jzEq=function(str){try{var was=S.enabled+'|'+S.rvOn;load(JSON.parse(str));
 try{localStorage.setItem('jzEq',JSON.stringify(S))}catch(e){}
-if(A.ctx){wire();params();if(was!==S.enabled)routeAll()}if(S.enabled)tryHook()}catch(e){}};
+if(A.ctx){wire();params();if(was!==S.enabled+'|'+S.rvOn){reverbOut();routeAll()}
+clearTimeout(A.irTimer);A.irTimer=setTimeout(buildReverb,150)}tryHook()}catch(e){}};
 })();

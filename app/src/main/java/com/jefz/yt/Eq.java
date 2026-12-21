@@ -21,7 +21,11 @@ final class Eq {
         try {
             return new JSONObject().put("enabled", b(c, "enabled", true)).put("swap", b(c, "swap", false))
                     .put("freq", f(c, "freq", 120)).put("lowDb", f(c, "lowDb", 0)).put("highDb", f(c, "highDb", 0))
-                    .put("limiter", b(c, "limiter", true)).toString();
+                    .put("limiter", b(c, "limiter", true))
+                    .put("rvOn", b(c, "rvOn", true)).put("rvRoom", f(c, "rvRoom", 0)).put("rvHf", f(c, "rvHf", 0))
+                    .put("rvDecay", f(c, "rvDecay", 1651)).put("rvRatio", Math.round(f(c, "rvRatio", 0.97f) * 100) / 100.0)
+                    .put("rvLevel", f(c, "rvLevel", 13)).put("rvDiff", f(c, "rvDiff", 0)).put("rvDens", f(c, "rvDens", 100))
+                    .toString();
         } catch (Exception e) { return "{}"; }
     }
 
