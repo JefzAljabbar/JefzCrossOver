@@ -585,6 +585,7 @@ fun PresetDialog(onDismiss: () -> Unit) {
     val act = LocalContext.current as? RtaActivity
     var name by remember { mutableStateOf("Preset ${Store.presets.size + 1}") }
     var del by remember { mutableStateOf<Preset?>(null) }
+    var load by remember { mutableStateOf<Preset?>(null) }
     val locked = isLocked("pts")
     val list = Store.presets.toList(); val msg = Store.msg
     val maxH = (LocalConfiguration.current.screenHeightDp * 0.5f).dp
@@ -616,13 +617,19 @@ fun PresetDialog(onDismiss: () -> Unit) {
                 items(list, key = { it.name }) { p ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("${p.name}  (${p.l.size}/${p.r.size})", fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
-                        TextButton({ if (!isLocked("pts")) Store.applyPreset(p) }, enabled = !locked, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Load", fontSize = 12.sp) }
+                        TextButton({ load = p }, enabled = !locked, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Load", fontSize = 12.sp) }
                         TextButton({ act?.exportPreset(p.name, Store.exportJson(listOf(p))) }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Export", fontSize = 12.sp) }
                         TextButton({ del = p }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("🗑", fontSize = 14.sp) }
                     }
                 }
             }
         })
+    load?.let { p ->
+        AlertDialog(onDismissRequest = { load = null },
+            title = { Text("Muat preset?") }, text = { HideBars(); Text("Setelan sekarang diganti dengan '${p.name}'.") },
+            confirmButton = { TextButton({ if (!isLocked("pts")) Store.applyPreset(p); load = null }) { Text("Muat") } },
+            dismissButton = { TextButton({ load = null }) { Text("Batal") } })
+    }
     del?.let { p ->
         AlertDialog(onDismissRequest = { del = null },
             title = { Text("Hapus preset?") }, text = { HideBars(); Text("Preset '${p.name}' akan dihapus permanen.") },

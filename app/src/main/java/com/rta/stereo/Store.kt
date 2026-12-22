@@ -172,6 +172,11 @@ object Store {
         return name
     }
 
+    fun snapshot(name: String): String {
+        fun cp(l: List<EqPoint>) = l.map { EqPoint(it.f, it.gain, it.q, it.type) }
+        return presetJson(Preset(name, cp(Model.pts[0]), cp(Model.pts[1]), fullSnapshot())).toString()
+    }
+    fun applySnapshot(s: String) { applyPreset(presetFrom(JSONObject(s))) }
     fun addPreset(name: String) {
         fun cp(l: List<EqPoint>) = l.map { EqPoint(it.f, it.gain, it.q, it.type) }
         presets.add(Preset(uniqueName(name), cp(Model.pts[0]), cp(Model.pts[1]), fullSnapshot())); savePresets()

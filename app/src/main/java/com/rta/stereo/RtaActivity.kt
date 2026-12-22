@@ -63,7 +63,7 @@ class RtaActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         Rta.init(this)
-        setContent { if (Gate.unlocked) App(this) else GateScreen() }
-        window.decorView.post { if (Gate.unlocked && Rta.on(this)) startAll() }
+        setContent { App(this) }
+        window.decorView.post { if (Rta.on(this)) startAll() }
     }
 }

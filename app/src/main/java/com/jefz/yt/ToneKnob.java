@@ -1,6 +1,5 @@
 package com.jefz.yt;
 
-import android.app.AlertDialog;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -140,23 +139,7 @@ final class ToneKnob extends View {
     }
 
     private void askReset() {
-        Motion.from(new AlertDialog.Builder(getContext()).setMessage("Reset " + title + " ke bawaan?")
-                .setPositiveButton("Reset", (d, w) -> fromUser(def))
-                .setNegativeButton("Batal", null).show().getWindow().getDecorView(), this);
-    }
-
-    private void dialog() {
-        final EditText et = new EditText(getContext());
-        int t = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL;
-        if (min < 0) t |= InputType.TYPE_NUMBER_FLAG_SIGNED;
-        et.setInputType(t);
-        et.setText(String.format(Locale.US, step < 1 ? "%.1f" : "%.0f", value));
-        et.setSelection(et.getText().length());
-        new AlertDialog.Builder(getContext()).setTitle(title).setView(et)
-                .setPositiveButton(android.R.string.ok, (d, w) -> {
-                    try { fromUser(Float.parseFloat(et.getText().toString().trim().replace(',', '.'))); } catch (Exception ignored) { }
-                })
-                .setNegativeButton(android.R.string.cancel, null).show();
+        Ask.confirm(getContext(), "Reset " + title + " ke bawaan?", "Reset", () -> fromUser(def));
     }
 
     @Override protected void onMeasure(int w, int h) {

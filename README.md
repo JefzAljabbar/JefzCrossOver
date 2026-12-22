@@ -109,6 +109,9 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 - Memutar knob tidak lagi menggeser tab.
 - Warna aksen berganti bertahap (900 ms) di semua halaman.
 
+### v2.1.65
+- Ukuran APK dipangkas (R8), password RTA dihapus, ketuk 2x reset slider, popup bertema, preset lengkap (simpan/muat/hapus/import/export), volume tersinkron.
+
 ### v2.1.64
 - JefzRTA asli ditanam utuh (tanpa izin rekam layar, tanpa FX). Tiruan RTA di Web Audio dibuang. Perbesar = layar RTA landscape.
 

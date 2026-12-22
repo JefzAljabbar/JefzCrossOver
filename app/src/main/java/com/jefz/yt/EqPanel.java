@@ -122,10 +122,25 @@ public class EqPanel extends ScrollView {
             public void onStartTrackingTouch(SeekBar s) { }
             public void onStopTrackingTouch(SeekBar s) { }
         });
+        final android.content.BroadcastReceiver volRx = new android.content.BroadcastReceiver() {
+            @Override public void onReceive(Context x, android.content.Intent i) {
+                int v = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+                vol.setProgress(v); big.setText(Math.round(v * 100f / max) + "%");
+            }
+        };
+        vol.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {
+                android.content.IntentFilter f = new android.content.IntentFilter("android.media.VOLUME_CHANGED_ACTION");
+                if (android.os.Build.VERSION.SDK_INT >= 33) cx.getApplicationContext().registerReceiver(volRx, f, Context.RECEIVER_EXPORTED);
+                else cx.getApplicationContext().registerReceiver(volRx, f);
+                volRx.onReceive(cx, null);
+            }
+            @Override public void onViewDetachedFromWindow(View v) {
+                try { cx.getApplicationContext().unregisterReceiver(volRx); } catch (Exception ignored) { }
+            }
+        });
         redraw.add(() -> { vol.setProgress(am.getStreamVolume(AudioManager.STREAM_MUSIC)); big.setText(Math.round(vol.getProgress() * 100f / max) + "%"); });
-        final java.util.function.Consumer<View> master = from -> Motion.from(new AlertDialog.Builder(cx).setMessage("Reset semua setelan J'EQ ke bawaan?")
-                .setPositiveButton("Reset", (dg, w) -> { Eq.reset(cx); refresh(); })
-                .setNegativeButton("Batal", null).show().getWindow().getDecorView(), from);
+        final java.util.function.Consumer<View> master = from -> Ask.confirm(cx, "Reset semua setelan J'EQ ke bawaan?", "Reset", () -> { Eq.reset(cx); refresh(); });
         TextView rs = label("Reset Master", 15);
         rs.setGravity(Gravity.CENTER); rs.setPadding(0, dp(12), 0, dp(12));
         rs.setOnClickListener(master::accept);
@@ -156,7 +171,7 @@ public class EqPanel extends ScrollView {
                 slider("HF Damping", "Rasio luruh frekuensi tinggi", "rvRatio", 0.1f, 2f, 0.01f, 0.97f, false),
                 slider("Diffusion", "Kehalusan pantulan (%)", "rvDiff", 0, 100, 1, 0, false),
                 slider("Density", "Kerapatan gema (%)", "rvDens", 0, 100, 1, 100, false)));
-        final RtaCard rta = new RtaCard(c);
+        final RtaCard rta = new RtaCard(c, this::refresh);
         redraw.add(rta::reload);
         col.addView(pane("RTA", "rta", false, null, rta));
         refresh();
@@ -181,9 +196,7 @@ public class EqPanel extends ScrollView {
 
     /** Reset satu kartu: hanya kunci miliknya yang kembali bawaan. */
     private java.util.function.Consumer<View> cardReset(final String name, final String... keys) {
-        return from -> Motion.from(new AlertDialog.Builder(cx).setMessage("Reset " + name + " ke bawaan?")
-                .setPositiveButton("Reset", (dg, w) -> { Eq.resetKeys(cx, keys); refresh(); Toast.makeText(cx, name + " direset", Toast.LENGTH_SHORT).show(); })
-                .setNegativeButton("Batal", null).show().getWindow().getDecorView(), from);
+        return from -> Ask.confirm(cx, "Reset " + name + " ke bawaan?", "Reset", () -> { Eq.resetKeys(cx, keys); refresh(); Toast.makeText(cx, name + " direset", Toast.LENGTH_SHORT).show(); });
     }
 
     private ImageView icon(int res, String desc) {
@@ -337,6 +350,7 @@ public class EqPanel extends ScrollView {
         final SeekBar sb = bar();
         final int n = Math.round((max - min) / step);
         sb.setMax(n);
+        ((GlossBar) sb).reset = Math.round((def - min) / step);
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar s, int p, boolean u) {
                 float v = min + p * step;

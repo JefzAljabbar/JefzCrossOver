@@ -35,6 +35,32 @@ final class Eq {
     static boolean hidden(Context c, String card) { return sp(c).getBoolean("hid_" + card, true); }
     static void setHidden(Context c, String card, boolean v) { sp(c).edit().putBoolean("hid_" + card, v).apply(); }
 
+    private static boolean skip(String k) { return k.equals("adblock") || k.startsWith("hid_"); }
+    static JSONObject export(Context c) throws org.json.JSONException {
+        JSONObject o = new JSONObject();
+        for (java.util.Map.Entry<String, ?> e : sp(c).getAll().entrySet()) {
+            Object v = e.getValue();
+            if (skip(e.getKey())) continue;
+            String t = v instanceof Boolean ? "b" : v instanceof Float ? "f" : v instanceof Integer ? "i" : null;
+            if (t != null) o.put(e.getKey(), new org.json.JSONArray().put(t).put(v));
+        }
+        return o;
+    }
+    static void restore(Context c, JSONObject o) throws org.json.JSONException {
+        SharedPreferences.Editor ed = sp(c).edit();
+        for (String k : sp(c).getAll().keySet()) if (!skip(k)) ed.remove(k);
+        for (java.util.Iterator<String> it = o.keys(); it.hasNext(); ) {
+            String k = it.next();
+            if (skip(k)) continue;
+            org.json.JSONArray a = o.getJSONArray(k);
+            String t = a.getString(0);
+            if (t.equals("b")) ed.putBoolean(k, a.getBoolean(1));
+            else if (t.equals("f")) ed.putFloat(k, (float) a.getDouble(1));
+            else ed.putInt(k, a.getInt(1));
+        }
+        ed.apply(); sync(c);
+    }
+
     static String json(Context c) {
         try {
             return new JSONObject().put("enabled", b(c, "enabled", true)).put("chMode", chMode(c))

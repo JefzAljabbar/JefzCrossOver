@@ -7,16 +7,15 @@ object Rta {
     private var ready = false
     @JvmStatic fun init(c: Context) {
         if (ready) return
-        Gate.init(c.applicationContext); Store.init(c.applicationContext); Engine.applyFft(); ready = true
+        Store.init(c.applicationContext); Engine.applyFft(); ready = true
     }
     private fun sp(c: Context) = c.getSharedPreferences("rta_app", Context.MODE_PRIVATE)
     @JvmStatic fun on(c: Context): Boolean = sp(c).getBoolean("on", true)
     @JvmStatic fun setOn(c: Context, v: Boolean) { sp(c).edit().putBoolean("on", v).apply() }
-    @JvmStatic fun unlocked(): Boolean = Gate.unlocked
     /** Dipanggil saat aplikasi mulai: EQ langsung terpasang tanpa membuka layar RTA. */
     @JvmStatic fun boot(c: Context) {
         init(c)
-        if (Gate.unlocked && on(c) && !Model.running) { Engine.uiVisible = false; Engine.start(null) }
+        if (on(c) && !Model.running) { Engine.uiVisible = false; Engine.start(null) }
     }
     @JvmStatic fun power(c: Context, v: Boolean) {
         setOn(c, v)
@@ -31,6 +30,11 @@ object Rta {
     @JvmStatic fun presets(): Array<String> = Store.presets.map { it.name }.toTypedArray()
     @JvmStatic fun active(): String = Store.activeName ?: ""
     @JvmStatic fun apply(i: Int) { Store.presets.getOrNull(i)?.let { Store.applyPreset(it); Store.saveNow() } }
+    @JvmStatic fun delete(i: Int) { Store.presets.getOrNull(i)?.let { Store.deletePreset(it) } }
+    @JvmStatic fun snapshot(name: String): String = Store.snapshot(name)
+    @JvmStatic fun applySnapshot(s: String) { Store.applySnapshot(s); Store.saveNow() }
+    @JvmStatic fun exportAll(): String = Store.exportJson(Store.presets.toList())
+    @JvmStatic fun importText(s: String): Int = Store.importJson(s)
     @JvmStatic fun curve(c: Int, f: Float): Float = curveDb(c, f)
     /** 96 titik log 20 Hz..20 kHz dari Web Audio -> kurva In RTA. +13 dB = menyamakan skala analyser browser. */
     @JvmStatic fun feed(db: FloatArray) {
