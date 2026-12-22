@@ -56,7 +56,7 @@ public class PlayerActivity extends Activity {
     private boolean dragOk, rp;
     private final Blur.Src pageSrc = new Blur.Src();
     private final List<View> glassViews = new ArrayList<>();
-    private final Runnable pageTick = new Runnable() { @Override public void run() { schedulePage(); h.postDelayed(this, 700); } };
+    private final Runnable pageTick = new Runnable() { @Override public void run() { if (getWindow().getDecorView().getWindowVisibility() == View.VISIBLE) schedulePage(); h.postDelayed(this, 700); } };
     private int fromY = -1, miniRetry;
     private float zoomAcc = 1f;
     private boolean gDone;

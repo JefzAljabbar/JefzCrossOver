@@ -37,7 +37,7 @@ final class RtaPanel extends LinearLayout {
     }
 
     void reload() { m = Eq.rta(cx); sel = -1; build(); graph.invalidate(); }
-    private void save() { Eq.setRta(cx, m); graph.invalidate(); }
+    private void save() { Eq.setRta(cx, m); graph.eqCache.clear(); graph.invalidate(); }
 
     private JSONObject side() {
         JSONObject o = m.optJSONObject(path);
@@ -89,6 +89,7 @@ final class RtaPanel extends LinearLayout {
 
     private void build() {
         body.removeAllViews();
+        graph.eqCache.clear();
         LinearLayout r = row();
         for (String p : new String[]{"H", "L"})
             btn(r, p.equals("H") ? "EQ High" : "EQ Low", path.equals(p), () -> { path = p; sel = -1; build(); graph.invalidate(); });
@@ -205,6 +206,7 @@ final class RtaPanel extends LinearLayout {
             return r;
         }
         private int drag = -1;
+        private final java.util.HashMap<String, Path> eqCache = new java.util.HashMap<>();
         private final Runnable poll = new Runnable() {
             @Override public void run() {
                 Rect vis = new Rect();
@@ -218,12 +220,12 @@ final class RtaPanel extends LinearLayout {
                         } catch (Exception ignored) { }
                     });
                     JSONObject v = m.optJSONObject("v");
-                    float fall = (float) (v == null ? 12 : v.optDouble("decay", 12)) * 0.05f;
+                    float fall = (float) (v == null ? 12 : v.optDouble("decay", 12)) * 0.066f;
                     for (int k = 0; k < 3; k++) for (int i = 0; i < 96; i++) peak[k][i] = Math.max(cur[k][i], peak[k][i] - fall);
                     if (seen != RtaPresets.rev) { seen = RtaPresets.rev; reload(); }
                     invalidate();
                 }
-                postDelayed(this, 50);
+                postDelayed(this, isShown() && hasWindowFocus() ? 66 : 500);
             }
         };
 
@@ -360,10 +362,15 @@ final class RtaPanel extends LinearLayout {
             for (int db = -20; db >= -80; db -= 20) c.drawText("" + db, 3 * d, -db / 100f * h, p);
             JSONArray co = v == null ? null : v.optJSONArray("co");
             for (String k : new String[]{path.equals("H") ? "L" : "H", path}) {
-                Path line = new Path();
+                String key = k + w + "x" + h + ":" + r;
+                Path line = eqCache.get(key);
+                if (line == null) {
+                line = new Path();
                 for (int i = 0; i <= 160; i++) {
                     float y = gy(Math.max(-r, Math.min(r, eqDb(k, 20 * Math.pow(1000, i / 160.0)))));
                     if (i == 0) line.moveTo(0, y); else line.lineTo(i * w / 160, y);
+                }
+                eqCache.put(key, line);
                 }
                 p.setStyle(Paint.Style.STROKE); p.setStrokeWidth((k.equals(path) ? 2.5f : 1.2f) * d);
                 p.setColor(color(co, k.equals("L") ? 1 : 2)); p.setAlpha(k.equals(path) ? 255 : 110);

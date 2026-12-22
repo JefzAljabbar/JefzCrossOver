@@ -109,6 +109,12 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 - Memutar knob tidak lagi menggeser tab.
 - Warna aksen berganti bertahap (900 ms) di semua halaman.
 
+### v2.1.63
+- Hemat daya: latar air ~20 fps, WebView siaga tanpa mesin audio, blur/slider berhenti saat halaman tidak terlihat.
+
+### v2.1.62
+- Hemat daya: mesin audio tidur saat video diam; grafik RTA lebih ringan. Perbaikan: suara mentah sesaat di awal, PreAmp tanpa titik.
+
 ### v2.1.61
 - RTA: meniru DynamicsProcessing JefzRTA (EQ 40 band per kanal sesudah CrossOver, lalu multiband, Enhance, limiter).
 

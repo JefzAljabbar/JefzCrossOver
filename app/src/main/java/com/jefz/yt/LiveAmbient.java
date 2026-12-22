@@ -97,7 +97,7 @@ final class LiveAmbient extends View {
         int r0 = Math.max(0, Math.min(H - 1, (int) (top * H))), r1 = Math.max(r0 + 1, Math.min(H, Math.round(bot * H)));
         src.set(0, r0, W, r1);
         dst.set(0, 0, getWidth(), getHeight());
-        int sc = c.saveLayerAlpha(0, 0, getWidth(), getHeight(), (int) (fade * 255));
+        int sc = fade < 1f ? c.saveLayerAlpha(0, 0, getWidth(), getHeight(), (int) (fade * 255)) : c.save();
         c.drawBitmap(bmp, src, dst, p);
         if (shade) c.drawColor(0x880A0A0A);   // gelapkan seperti ambient thumbnail
         c.restoreToCount(sc);

@@ -19,6 +19,7 @@ public class WaterView extends View {
     private final Paint[] ps = new Paint[B.length];
     private float t, w, h;
     private ValueAnimator an;
+    private long drawn;
 
     public WaterView(Context c) { super(c); }
 
@@ -39,7 +40,11 @@ public class WaterView extends View {
         an = ValueAnimator.ofFloat(0f, 1f);
         an.setDuration(60000); an.setInterpolator(new LinearInterpolator());
         an.setRepeatCount(ValueAnimator.INFINITE);
-        an.addUpdateListener(a -> { t = (float) a.getAnimatedValue(); invalidate(); });
+        an.addUpdateListener(a -> {
+            long now = android.os.SystemClock.uptimeMillis();
+            if (now - drawn < 50) return;
+            drawn = now; t = (float) a.getAnimatedValue(); invalidate();
+        });
         an.start();
     }
 

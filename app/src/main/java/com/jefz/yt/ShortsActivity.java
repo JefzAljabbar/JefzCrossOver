@@ -471,7 +471,7 @@ public class ShortsActivity extends Activity {
                     p.seek.set((float) (pos / dur));
                 } else p.seek.set(0f);
             }
-            box.postDelayed(this, 60);
+            box.postDelayed(this, active ? 60 : 500);
         }
     };
 
