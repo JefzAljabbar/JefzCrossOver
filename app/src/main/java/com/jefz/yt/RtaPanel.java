@@ -112,7 +112,7 @@ final class RtaPanel extends LinearLayout {
         for (int i = 0; i < names.length; i++) { final int n = i; btn(tabs, names[i], tab == i, () -> { tab = n; build(); }); }
         if (tab == 0) {
             String[][] k = {{"voc", "Vocal (High) dB"}, {"sub", "SubBass (Low) dB"}, {"pre", "PreAmp dB"}, {"bal", "Balance High/Low"}};
-            for (String[] x : k) slider(x[1], -12, 12, 0.5, m.optDouble(x[0], 0), v -> m.put(x[0], v));
+            for (String[] x : k) slider(x[1], x[0].equals("pre") ? -80 : -24, x[0].equals("pre") ? 20 : 24, 0.5, m.optDouble(x[0], 0), v -> m.put(x[0], v));
         } else if (tab == 1) {
             JSONArray b = arr(side(), "b", 0, 0, 0, 0, 0);
             String[] n = {"Sub", "Bass", "Mid", "Treble", "High"};
@@ -282,12 +282,96 @@ final class RtaPanel extends LinearLayout {
             p.setStyle(Paint.Style.FILL);
             String[] n = {"In", "Low", "High"};
             for (int k = 0; k < 3; k++) { p.setColor(color(co, k)); c.drawText(n[k], (8 + 34 * k) * d, 14 * d, p); }
+            drawEq(c, v);
             JSONArray a = pts();
             for (int i = 0; i < a.length(); i++) {
                 JSONArray q = a.optJSONArray(i);
                 p.setColor(i == sel ? Color.WHITE : color(co, path.equals("L") ? 1 : 2));
-                c.drawCircle(fx(q.optDouble(0)), gy(q.optDouble(1)), 9 * d, p);
+                float px = fx(q.optDouble(0)), py = gy(q.optDouble(1));
+                c.drawCircle(px, py, (full ? 7 : 4) * d, p);
+                if (i == sel || a.length() <= 16) {
+                    String s = (i == sel ? Math.round(q.optDouble(0)) + " Hz  " : "") + (q.optDouble(1) > 0 ? "+" : "") + Math.round(q.optDouble(1) * 10) / 10.0;
+                    p.setColor(Color.WHITE);
+                    c.drawText(s, Math.max(0, Math.min(w - p.measureText(s), px - p.measureText(s) / 2)), Math.max(10 * d, py - 9 * d), p);
+                }
             }
+        }
+
+        /** Respon EQ (titik + Band + Enhance) satu jalur, rumus sama dengan engine. */
+        private double eqDb(String k, double f) {
+            JSONObject o = m.optJSONObject(k);
+            JSONArray a = o == null ? null : o.optJSONArray("p"), b = o == null ? null : o.optJSONArray("b");
+            double s = 0;
+            double[] lo_ = {10, 60, 250, 2000, 6000}, hi_ = {60, 250, 2000, 6000, 40000};
+            for (int i = 0; b != null && i < 5; i++) {
+                double t = b.optDouble(i, 0);
+                s += (t <= -99.5 ? -60 : t * 0.12) * bandW(lo_[i], hi_[i], f);
+            }
+            s += k.equals("L") ? m.optDouble("sub", 0) * bandW(20, 250, f) : m.optDouble("voc", 0) * bandW(250, 20000, f);
+            int n = a == null ? 0 : a.length();
+            for (int i = 0; i < n; i++) {
+                JSONArray q = a.optJSONArray(i);
+                double lo = i > 0 ? a.optJSONArray(i - 1).optDouble(0) : 10, hi = i < n - 1 ? a.optJSONArray(i + 1).optDouble(0) : 25000;
+                double span = Math.max(0.2, Math.log(hi / lo) / Math.log(2));
+                double bw = Math.min(10, Math.max(0.05, span * 0.5 * Math.pow(1.2, -q.optDouble(2))));
+                double Q = Math.min(60, Math.max(0.05, 1 / (2 * Math.sinh(Math.log(2) * bw / 2))));
+                s += mag(q.optInt(3), q.optDouble(0), q.optDouble(1), Q, f);
+            }
+            JSONArray e = m.optJSONArray("e");
+            if (m.optBoolean("enh") && e != null) {
+                double[][] z = {{42, .9}, {85, 1.3}, {280, 1.1}, {1000, 1.5}, {3200, 1}};
+                for (int i = 0; i < 5; i++) s += mag(0, z[i][0], e.optDouble(i), z[i][1], f);
+                s += mag(2, 9000, e.optDouble(5), 0.7, f);
+            }
+            return s;
+        }
+        private double bandW(double lo, double hi, double f) {
+            double x = Math.max(0, Math.min(1, Math.log(f / lo) / Math.log(2) + 0.5)), y = Math.max(0, Math.min(1, Math.log(f / hi) / Math.log(2) + 0.5));
+            return x * x * (3 - 2 * x) * (1 - y * y * (3 - 2 * y));
+        }
+        private double mag(int t, double f0, double g, double q, double f) {
+            if (f0 >= 24000 || (g == 0 && t <= 2)) return 0;
+            double w = 2 * Math.PI * f0 / 48000, c = Math.cos(w), al = Math.sin(w) / (2 * q);
+            double A = Math.pow(10, g / 40), r = 2 * Math.sqrt(A) * al, u = A + 1, v = A - 1;
+            double[] k;
+            if (t == 1) k = new double[]{A * (u - v * c + r), 2 * A * (v - u * c), A * (u - v * c - r), u + v * c + r, -2 * (v + u * c), u + v * c - r};
+            else if (t == 2) k = new double[]{A * (u + v * c + r), -2 * A * (v + u * c), A * (u + v * c - r), u - v * c + r, 2 * (v - u * c), u - v * c - r};
+            else if (t == 3) k = new double[]{(1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + al, -2 * c, 1 - al};
+            else if (t == 4) k = new double[]{(1 - c) / 2, 1 - c, (1 - c) / 2, 1 + al, -2 * c, 1 - al};
+            else if (t == 5) k = new double[]{al, 0, -al, 1 + al, -2 * c, 1 - al};
+            else k = new double[]{1 + al * A, -2 * c, 1 - al * A, 1 + al / A, -2 * c, 1 - al / A};
+            double x = 2 * Math.PI * f / 48000, c1 = Math.cos(x), s1 = Math.sin(x), c2 = Math.cos(2 * x), s2 = Math.sin(2 * x);
+            double nr = k[0] + k[1] * c1 + k[2] * c2, ni = k[1] * s1 + k[2] * s2;
+            double dr = k[3] + k[4] * c1 + k[5] * c2, di = k[4] * s1 + k[5] * s2;
+            return 10 * Math.log10(Math.max(1e-9, (nr * nr + ni * ni) / (dr * dr + di * di)));
+        }
+
+        private void drawEq(Canvas c, JSONObject v) {
+            float w = getWidth(), h = getHeight(), r = range();
+            p.setStyle(Paint.Style.FILL); p.setStrokeWidth(1); p.setTextSize(10 * d);
+            for (int i = -2; i <= 2; i++) {
+                float y = gy(r * i / 2.5);
+                p.setColor(0x33FFFFFF); c.drawLine(0, y, w, y, p);
+                p.setColor(0xCCFFFFFF);
+                String s = (i > 0 ? "+" : "") + Math.round(r * i / 2.5) + " dB";
+                c.drawText(s, w - p.measureText(s) - 3 * d, y - 2 * d, p);
+            }
+            p.setColor(0x77FFFFFF);
+            for (int db = -20; db >= -80; db -= 20) c.drawText("" + db, 3 * d, -db / 100f * h, p);
+            JSONArray co = v == null ? null : v.optJSONArray("co");
+            for (String k : new String[]{path.equals("H") ? "L" : "H", path}) {
+                Path line = new Path();
+                for (int i = 0; i <= 160; i++) {
+                    float y = gy(Math.max(-r, Math.min(r, eqDb(k, 20 * Math.pow(1000, i / 160.0)))));
+                    if (i == 0) line.moveTo(0, y); else line.lineTo(i * w / 160, y);
+                }
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth((k.equals(path) ? 2.5f : 1.2f) * d);
+                p.setColor(color(co, k.equals("L") ? 1 : 2)); p.setAlpha(k.equals(path) ? 255 : 110);
+                p.setPathEffect(new DashPathEffect(new float[]{8 * d, 4 * d}, 0));
+                c.drawPath(line, p);
+                p.setPathEffect(null); p.setAlpha(255);
+            }
+            p.setStyle(Paint.Style.FILL);
         }
 
         /** Titik hanya bisa digeser di layar penuh, supaya tidak bentrok dengan scroll. */

@@ -33,64 +33,82 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     return c;
   }
 
-  // ---- RTA: EQ per jalur (L = bass, H = mid/high), sesudah gain, sebelum limiter ----
-  var TY=['peaking','lowshelf','highshelf','highpass','lowpass'];
-  function eqChain(ctx,from){var n=[],p=from,i;for(i=0;i<13;i++){var f=ctx.createBiquadFilter();f.type='peaking';f.gain.value=0;p.connect(f);p=f;n.push(f);}var o=ctx.createGain();p.connect(o);return{n:n,o:o,in:from,tail:p,pts:[],key:''};}
-  // Q relatif dan koefisien RBJ persis seperti JefzRTA.
+  // ---- RTA: tiruan DynamicsProcessing JefzRTA, dipasang SESUDAH CrossOver (seperti EQ global di HP).
+  // Per kanal fisik: InputGain + EQ 40 band -> multiband 5 -> Post-EQ Enhance -> limiter. "H" = preset L, "L" = preset R.
+  var NB=40,EDGE=[],CEN=[],i0_;for(i0_=0;i0_<NB;i0_++)EDGE.push(20*Math.pow(1000,(i0_+1)/NB));
+  for(i0_=0;i0_<NB;i0_++)CEN.push(Math.sqrt((i0_?EDGE[i0_-1]:10)*EDGE[i0_]));
+  var TLO=[10,60,250,2000,6000],THI=[60,250,2000,6000,40000],TY=[0,1,2,3,4,5],NT=4096;
+  function clip(x,a,b){return Math.max(a,Math.min(b,x));}
+  function sm(x){var t=clip(x,0,1);return t*t*(3-2*t);}
+  function bandW(lo,hi,f){return sm(Math.log2(f/lo)+0.5)*(1-sm(Math.log2(f/hi)+0.5));}
+  function toneDb(b,f){var s=0,i,t;for(i=0;i<5;i++){t=b[i]||0;s+=(t<=-99.5?-60:t*0.12)*bandW(TLO[i],THI[i],f);}return s;}
+  function toneA(b,f){var a=0,i;for(i=0;i<5;i++)if((b[i]||0)>-99.5)a+=bandW(TLO[i],THI[i],f);return clip(a,0,1);}
   function stdQ(l,i){var lo=i>0?l[i-1][0]:10,hi=i<l.length-1?l[i+1][0]:25000,span=Math.max(0.2,Math.log2(hi/lo)),
-    bw=Math.min(10,Math.max(0.05,span*0.5*Math.pow(1.2,-l[i][2])));return Math.min(60,Math.max(0.05,1/(2*Math.sinh(Math.LN2*bw/2))));}
-  function coef(t,f0,g,q,fs){var w=2*Math.PI*f0/fs,c=Math.cos(w),al=Math.sin(w)/(2*q),a=Math.pow(10,g/40),s=2*Math.sqrt(a)*al,p=a+1,m=a-1;
-    if(t===1)return[a*(p-m*c+s),2*a*(m-p*c),a*(p-m*c-s),p+m*c+s,-2*(m+p*c),p+m*c-s];
-    if(t===2)return[a*(p+m*c+s),-2*a*(m+p*c),a*(p+m*c-s),p-m*c+s,2*(m-p*c),p-m*c-s];
-    if(t===3)return[(1+c)/2,-(1+c),(1+c)/2,1+al,-2*c,1-al];
-    if(t===4)return[(1-c)/2,1-c,(1-c)/2,1+al,-2*c,1-al];
-    if(t===5)return[al,0,-al,1+al,-2*c,1-al];
-    return[1+al*a,-2*c,1-al*a,1+al/a,-2*c,1-al/a];}
-  function setPts(ch,l){
-    var key=JSON.stringify(l);if(key===ch.key)return;ch.key=key;
-    var ctx=A.ctx,fs=ctx.sampleRate,made=[],p=ch.tail;
-    try{l.forEach(function(q,i){if(q[0]>=fs/2)return;var k=coef(q[3],q[0],q[1],stdQ(l,i),fs),f=ctx.createIIRFilter(k.slice(0,3),k.slice(3));p.connect(f);p=f;made.push(f);});}catch(e){ch.key='';return;}
-    try{ch.tail.disconnect();}catch(e){}
-    if(made.length)ch.tail.connect(made[0]);p.connect(ch.o);ch.pts=made;
-  }
-  // Multiband 5 band (LR4 + allpass supaya jumlahnya rata), sebelum crossover.
-  var XF=[70,220,900,4500],MR=[2.2,2.0,0.6,1.2,0],MT=[-16,-16,-20,-22,-30],MA=[25,20,15,8,4],ML=[120,100,90,70,60],MP=[3,2.5,0,2,0];
+    bw=clip(span*0.5*Math.pow(1.2,-l[i][2]),0.05,10);return clip(1/(2*Math.sinh(Math.LN2*bw/2)),0.05,60);}
+  function bqDb(t,f0,g,q,f){if(f>=24000)return 0;var w=2*Math.PI*f0/48000,c=Math.cos(w),al=Math.sin(w)/(2*q),a=Math.pow(10,g/40),s=2*Math.sqrt(a)*al,p=a+1,m=a-1,k;
+    if(t===1)k=[a*(p-m*c+s),2*a*(m-p*c),a*(p-m*c-s),p+m*c+s,-2*(m+p*c),p+m*c-s];
+    else if(t===2)k=[a*(p+m*c+s),-2*a*(m+p*c),a*(p+m*c-s),p-m*c+s,2*(m-p*c),p-m*c-s];
+    else if(t===3)k=[(1+c)/2,-(1+c),(1+c)/2,1+al,-2*c,1-al];
+    else if(t===4)k=[(1-c)/2,1-c,(1-c)/2,1+al,-2*c,1-al];
+    else if(t===5)k=[al,0,-al,1+al,-2*c,1-al];
+    else k=[1+al*a,-2*c,1-al*a,1+al/a,-2*c,1-al/a];
+    var x=2*Math.PI*f/48000,c1=Math.cos(x),s1=Math.sin(x),c2=Math.cos(2*x),s2=Math.sin(2*x),nr=k[0]+k[1]*c1+k[2]*c2,ni=k[1]*s1+k[2]*s2,dr=k[3]+k[4]*c1+k[5]*c2,di=k[4]*s1+k[5]*s2;
+    return Math.max(-60,20*Math.log10(Math.max(1e-3,Math.sqrt((nr*nr+ni*ni)/(dr*dr+di*di)))));}
+  function curveDb(d,low,r,f){var p=d.p||[],s=toneDb(d.b||[],f),i;for(i=0;i<p.length;i++)s+=bqDb(p[i][3],p[i][0],p[i][1],stdQ(p,i),f);
+    s+=low?(r.sub||0)*bandW(20,250,f):(r.voc||0)*bandW(250,20000,f);return clip(s,-75,75);}
+  function enhDb(d,e,f){var s=0;[[42,0.9],[85,1.3],[280,1.1],[1000,1.5],[3200,1]].forEach(function(z,i){s+=bqDb(0,z[0],e[i],z[1],f);});
+    s+=bqDb(2,9000,e[5],0.7,f);s*=toneA(d.b||[],f);if(e[6]>=8)s+=bqDb(3,e[6],0,0.7,f);return s;}
+  // FIR fase linear dari gain per band.
+  function firFrom(g){var ctx=A.ctx,n=NT,re=new Float64Array(n),h=new Float32Array(n),fs=ctx.sampleRate,k,b=0,i,j;
+    for(k=0;k<=n/2;k++){var f=k*fs/n;while(b<NB-1&&f>EDGE[b])b++;re[k]=dbToG(g[b]);if(k&&k<n/2)re[n-k]=re[k];}
+    var cs=new Float64Array(n);for(i=0;i<n;i++)cs[i]=Math.cos(2*Math.PI*i/n);
+    var half=new Float64Array(n/2+1);for(i=0;i<=n/2;i++){var s=re[0]+re[n/2]*((i&1)?-1:1);for(k=1,j=i;k<n/2;k++,j=(j+i)%n)s+=2*re[k]*cs[j];half[i]=s/n;}
+    for(i=0;i<n;i++){var m=Math.abs(i-n/2);h[i]=half[m]*(0.5+0.5*Math.cos(Math.PI*m/(n/2+1)));}
+    var buf=ctx.createBuffer(1,n,fs);buf.getChannelData(0).set(h);return buf;}
+  function conv(buf){var c=A.ctx.createConvolver();c.normalize=false;c.channelCount=1;c.channelCountMode='explicit';c.buffer=buf;return c;}
+  var XF=[70,220,900,4500],MID=[35,120,450,2000,9000],MR=[2.2,2.0,0.6,1.2,0],MT=[-16,-16,-20,-22,-30],MA=[25,20,15,8,4],ML=[120,100,90,70,60],MP=[3,2.5,0,2,0];
   function bq(ctx,type,hz,from){var f=ctx.createBiquadFilter();f.type=type;f.frequency.value=hz;f.Q.value=type==='allpass'?0.7071:-3.0103;from.connect(f);return f;}
-  function mbBuild(ctx){var inp=ctx.createGain(),out=ctx.createGain(),rest=inp,c=[],g=[];
-    for(var i=0;i<5;i++){var b=rest;if(i<4){b=bq(ctx,'lowpass',XF[i],bq(ctx,'lowpass',XF[i],rest));rest=bq(ctx,'highpass',XF[i],bq(ctx,'highpass',XF[i],rest));
-        for(var j=i+1;j<4;j++)b=bq(ctx,'allpass',XF[j],b);}
+  function mbBuild(ctx){var inp=ctx.createGain(),out=ctx.createGain(),rest=inp,c=[],g=[],i,j;
+    for(i=0;i<5;i++){var b=rest;if(i<4){b=bq(ctx,'lowpass',XF[i],bq(ctx,'lowpass',XF[i],rest));rest=bq(ctx,'highpass',XF[i],bq(ctx,'highpass',XF[i],rest));
+        for(j=i+1;j<4;j++)b=bq(ctx,'allpass',XF[j],b);}
       var k=ctx.createDynamicsCompressor(),m=ctx.createGain();b.connect(k);k.connect(m);m.connect(out);c.push(k);g.push(m);}
     return{in:inp,out:out,c:c,g:g};}
-  function mbParams(on,dyn){
-    on=on&&dyn>0;
-    if(on&&!A.mb)A.mb=mbBuild(A.ctx);
-    if(on!==!!A.mbOn){A.mbOn=on;A.tHi.disconnect();if(A.mb)A.mb.out.disconnect();
-      if(on){A.tHi.connect(A.mb.in);A.mb.out.connect(A.split);}else A.tHi.connect(A.split);}
-    if(on)A.mb.c.forEach(function(k,i){var r=1+MR[i]*dyn;k.threshold.value=MT[i];k.ratio.value=r;k.knee.value=i?6:8;k.attack.value=MA[i]/1000;k.release.value=ML[i]/1000;
-      // buang makeup otomatis Chrome, lalu pakai makeup RTA
-      A.mb.g[i].gain.value=dbToG(MP[i]*dyn+0.6*MT[i]*(1-1/r));});
+  // Compressor Chrome menambah makeup otomatis; dikurangi supaya levelnya seperti DynamicsProcessing.
+  function setComp(k,m,thr,ratio,knee,att,rel,post){k.threshold.value=thr;k.ratio.value=ratio;k.knee.value=knee;k.attack.value=att/1000;k.release.value=rel/1000;
+    m.gain.value=dbToG(post+0.6*thr*(1-1/ratio));}
+  function stageBuild(ctx){
+    var sp=ctx.createChannelSplitter(2),mg=ctx.createChannelMerger(2);A.out.connect(sp);mg.connect(ctx.destination);
+    A.st=[0,1].map(function(c){var s={inp:ctx.createGain(),mid:ctx.createGain(),lim:ctx.createDynamicsCompressor(),mk:ctx.createGain(),pre:null,post:null,mb:mbBuild(ctx),key:''};
+      sp.connect(s.inp,c);s.lim.connect(s.mk);s.mk.connect(mg,0,c);return s;});
   }
-  function setF(f,type,hz,db,q){var t=A.ctx.currentTime;if(f.type!==type)f.type=type;f.frequency.setTargetAtTime(hz,t,0.02);f.gain.setTargetAtTime(db,t,0.02);
-    f.Q.setTargetAtTime(type==='highpass'||type==='lowpass'?20*Math.log10(q):q,t,0.02);}
-  function rtaParams(){
-    var r=S.rtaOn?S.rta:{},e=r.e||[7,4.5,-3.5,4,2.5,2,25],on=!!r.enh;
-    [['L',A.eqL],['H',A.eqH]].forEach(function(x){
-      var d=r[x[0]]||{},b=d.b||[],p=d.p||[],n=x[1].n,i,low=x[0]==='L';
-      [['lowshelf',60],['peaking',120],['peaking',700],['peaking',3500],['highshelf',6000]].forEach(function(z,i){var v=b[i]||0;setF(n[i],z[0],z[1],v<=-99.5?-60:v*0.12,0.8);});
-      setPts(x[1],S.rtaOn?p:[]);
-      setF(n[10],low?'lowshelf':'highshelf',250,(low?r.sub:r.voc)||0,0.7);
-      [[42,0.9],[85,1.3],[280,1.1],[1000,1.5],[3200,1]].forEach(function(z,i){setF(n[5+i],'peaking',z[0],on?e[i]:0,z[1]);});
-      setF(n[11],'highshelf',9000,on?e[5]:0,0.7);
-      if(on&&e[6]>=8)setF(n[12],'highpass',e[6],0,0.707);else setF(n[12],'peaking',25,0,1);
-      // balance: + meredam High, - meredam Low
-      var bal=r.bal||0,cut=low?Math.max(0,-bal):Math.max(0,bal);
-      x[1].o.gain.setTargetAtTime(dbToG((r.pre||0)-cut*0.6),A.ctx.currentTime,0.02);
+  function stageWire(s,pre,post,mbOn){
+    [s.inp,s.pre,s.mb.out,s.mid,s.post].forEach(function(n){if(n)n.disconnect();});
+    s.pre=pre;s.post=post;var p=s.inp;
+    if(pre){p.connect(pre);p=pre;}
+    if(mbOn){p.connect(s.mb.in);p=s.mb.out;}
+    p.connect(s.mid);p=s.mid;
+    if(post){p.connect(post);p=post;}
+    p.connect(s.lim);
+  }
+  function rtaApply(){
+    if(!A.st)return;var r=S.rtaOn?S.rta:{},on=!!r.enh,dyn=r.dyn===undefined?0.7:r.dyn,e=r.e||[7,4.5,-3.5,4,2.5,2,25],has=!!(r.H||r.L);
+    A.st.forEach(function(s,c){
+      var low=c===1,d=r[low?'L':'H']||{},b=d.b||[],bal=r.bal||0,cut=low?Math.max(0,-bal):Math.max(0,bal),
+        gi=clip((r.pre||0)-cut*0.6,-80,20),anti=!has||r.anti,ceil=has&&r.anti?(r.ceil===undefined?-1:r.ceil):-1;
+      // limiter: milik preset bila antiClip, selain itu hanya pengaman puncak -1 dB
+      if(S.rtaOn&&has)setComp(s.lim,s.mk,ceil,20,0,1,90,0);else setComp(s.lim,s.mk,0,1,0,3,250,0);
+      var key=JSON.stringify([d,r.sub,r.voc,gi,on,dyn,e,has]);if(key===s.key)return;s.key=key;
+      var pre=null,post=null;
+      if(has){pre=conv(firFrom(CEN.map(function(f){return clip(curveDb(d,low,r,f),-80,60)+gi;})));
+        if(on)post=conv(firFrom(CEN.map(function(f){return clip(enhDb(d,e,f),-80,60);})));}
+      s.mb.c.forEach(function(k,i){var v=(toneA(b,MID[i])>0.5?dyn:0);setComp(k,s.mb.g[i],MT[i],1+MR[i]*v,i?6:8,MA[i],ML[i],MP[i]*v);});
+      stageWire(s,pre,post,has&&on);
     });
-    mbParams(on,r.dyn===undefined?0.7:r.dyn);
   }
-  function an(ctx,src){var a=ctx.createAnalyser();a.fftSize=8192;a.smoothingTimeConstant=0.6;src.connect(a);return a;}
+  function rtaParams(){clearTimeout(A.stT);A.stT=setTimeout(rtaApply,120);}
+  function an(ctx,src,ch){var a=ctx.createAnalyser();a.fftSize=8192;a.smoothingTimeConstant=0.6;src.connect(a,ch||0);return a;}
   window.jzRta=function(){
-    if(!A.ctx||A.ctx.state!=='running')return null;
+    if(!A.ctx||A.ctx.state!=='running'||!A.rta)return null;
     var vs=document.getElementsByTagName('video'),i,play=false;
     for(i=0;i<vs.length;i++)if(vs[i].__jcSrc&&!vs[i].paused)play=true;
     if(!play)return null;
@@ -134,15 +152,16 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     A.wasRun = ctx.state === 'running';
     A.lowG = ctx.createGain(); A.highG = ctx.createGain();
     A.lp[3].connect(A.lowG); A.hp[3].connect(A.highG);
-    A.eqL = eqChain(ctx, A.lowG); A.eqH = eqChain(ctx, A.highG);
     A.lowC = limiter(ctx); A.highC = limiter(ctx);
     A.lowT = ctx.createGain(); A.highT = ctx.createGain();
     A.lpOut[3].connect(A.lowT); A.hpOut[3].connect(A.highT);
     A.lowX = ctx.createGain(); A.highX = ctx.createGain(); // kebocoran ke kanal seberang
     A.lowX.gain.value = A.highX.gain.value = S.leak / 100;
-    A.rta = [an(ctx, mono), an(ctx, A.lowT), an(ctx, A.highT)];
+    A.out = ctx.createGain(); A.out.channelCount = 2; A.out.channelCountMode = 'explicit';
+    stageBuild(ctx);
+    A.rta = [an(ctx, mono), an(ctx, A.st[1].mk), an(ctx, A.st[0].mk)];
     A.merger = ctx.createChannelMerger(2);
-    A.merger.connect(ctx.destination);
+    A.merger.connect(A.out);
     wire(); params(); reverbOut(); buildReverb();
     return ctx;
   }
@@ -253,7 +272,7 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
   }
   function reverbOut() {
     A.wet.disconnect();
-    A.wet.connect(S.enabled ? A.bus : A.ctx.destination);
+    A.wet.connect(S.enabled ? A.bus : A.out);
   }
 
   // Channel Mode. 0 Normal: low (sub+bass) -> R (index 1), mid/high -> L (index 0).
@@ -264,8 +283,8 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     A.wired = key;
     var lo = S.chMode === 2 ? [0, 1] : [S.chMode === 1 ? 0 : 1];
     var hi = S.chMode === 2 ? [0, 1] : [S.chMode === 1 ? 1 : 0];
-    wireBand(A.eqL.o, A.lowC, A.lpOut, A.lowT, lo, A.lowX);
-    wireBand(A.eqH.o, A.highC, A.hpOut, A.highT, hi, A.highX);
+    wireBand(A.lowG, A.lowC, A.lpOut, A.lowT, lo, A.lowX);
+    wireBand(A.highG, A.highC, A.hpOut, A.highT, hi, A.highX);
   }
   // ---- FIR tajam: dibangun ulang (dengan crossfade) saat frekuensi berubah ----
   function firBuild() {
@@ -351,7 +370,7 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
   function route(src) {
     try { src.disconnect(); } catch (e) {}
     if (S.enabled) { src.connect(A.mono); return; }
-    src.connect(A.ctx.destination);
+    src.connect(A.out);
     if (S.rvOn) src.connect(A.mono); // crossover mati: suara asli tetap stereo, reverb ditambahkan
   }
   function routeAll() {

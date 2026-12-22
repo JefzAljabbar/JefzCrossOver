@@ -159,7 +159,7 @@ public class EqPanel extends ScrollView {
         final RtaPanel rta = new RtaPanel(c, false);
         redraw.add(rta::reload);
         col.addView(pane("RTA", "rta", true, cardReset("RTA", "rtaOn", "rta"),
-                toggle("RTA aktif", "EQ per jalur, perlu Crossover aktif", "rtaOn", true), rta));
+                toggle("RTA aktif", "Sama seperti JefzRTA: sesudah Crossover", "rtaOn", true), rta));
         refresh();
     }
 

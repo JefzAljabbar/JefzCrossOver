@@ -109,6 +109,12 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 - Memutar knob tidak lagi menggeser tab.
 - Warna aksen berganti bertahap (900 ms) di semua halaman.
 
+### v2.1.61
+- RTA: meniru DynamicsProcessing JefzRTA (EQ 40 band per kanal sesudah CrossOver, lalu multiband, Enhance, limiter).
+
+### v2.1.60
+- RTA: kurva Low/High tampil; headroom otomatis anti-clipping; garis EQ dan angka dB.
+
 ### v2.1.59
 - RTA: titik EQ tanpa batas (rumus Q sama dengan JefzRTA), import/export preset JefzRTA, multiband, peak hold, gaya & warna grafik.
 

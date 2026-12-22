@@ -69,7 +69,7 @@ final class RtaPresets {
              .put("enh", s.optBoolean("enhOn", false)).put("dyn", s.optDouble("enhDyn", 0.7));
             JSONArray e = new JSONArray();
             for (int i = 0; i < ENH.length; i++) e.put(s.optDouble(ENH[i], ENH_DEF[i]));
-            m.put("e", e);
+            m.put("e", e).put("anti", s.optBoolean("antiClip", false)).put("ceil", s.optDouble("limCeil", -1));
             JSONObject v = old.optJSONObject("v");
             if (v == null) v = new JSONObject();
             if (s.has("hold")) v.put("hold", s.optBoolean("hold")).put("decay", s.optDouble("hdecay", 12));
@@ -77,7 +77,6 @@ final class RtaPresets {
             m.put("v", v);
             Eq.setRta(c, m);
             Eq.setB(c, "rtaOn", true);
-            if (s.optBoolean("antiClip", false)) Eq.setB(c, "limiter", true);
             rev++;
         } catch (JSONException ignored) { }
     }
@@ -86,7 +85,7 @@ final class RtaPresets {
         try {
             JSONObject s = new JSONObject().put("stereo", true).put("vocalDb", m.optDouble("voc", 0)).put("subDb", m.optDouble("sub", 0))
                     .put("balance", m.optDouble("bal", 0)).put("pre", m.optDouble("pre", 0)).put("gain", 0)
-                    .put("enhOn", m.optBoolean("enh")).put("enhDyn", m.optDouble("dyn", 0.7));
+                    .put("antiClip", m.optBoolean("anti")).put("limCeil", m.optDouble("ceil", -1)).put("enhOn", m.optBoolean("enh")).put("enhDyn", m.optDouble("dyn", 0.7));
             JSONArray e = m.optJSONArray("e");
             for (int i = 0; i < ENH.length; i++) s.put(ENH[i], e == null ? ENH_DEF[i] : e.optDouble(i, ENH_DEF[i]));
             JSONArray lib = list(c), tone = new JSONArray();
