@@ -27,6 +27,7 @@ public class JApp extends Application {
 
     @Override public void onCreate() {
         super.onCreate();
+        try { com.rta.stereo.Rta.boot(this); } catch (Throwable ignored) { }
         Net.ctx = this;
         Fonts.init(this);
         Web.init(this);

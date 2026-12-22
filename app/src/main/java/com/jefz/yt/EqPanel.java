@@ -156,10 +156,9 @@ public class EqPanel extends ScrollView {
                 slider("HF Damping", "Rasio luruh frekuensi tinggi", "rvRatio", 0.1f, 2f, 0.01f, 0.97f, false),
                 slider("Diffusion", "Kehalusan pantulan (%)", "rvDiff", 0, 100, 1, 0, false),
                 slider("Density", "Kerapatan gema (%)", "rvDens", 0, 100, 1, 100, false)));
-        final RtaPanel rta = new RtaPanel(c, false);
+        final RtaCard rta = new RtaCard(c);
         redraw.add(rta::reload);
-        col.addView(pane("RTA", "rta", true, cardReset("RTA", "rtaOn", "rta"),
-                toggle("RTA aktif", "Sama seperti JefzRTA: sesudah Crossover", "rtaOn", true), rta));
+        col.addView(pane("RTA", "rta", false, null, rta));
         refresh();
     }
 
