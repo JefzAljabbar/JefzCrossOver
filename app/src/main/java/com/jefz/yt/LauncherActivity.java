@@ -12,12 +12,17 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 
+import com.jefz.locker.LockerManager;
+
 /** Pintu masuk: kalau crash terakhir tersimpan, tampilkan log-nya (bisa disalin). */
 public class LauncherActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         final File f = new File(getFilesDir(), "crash.txt");
-        if (!f.exists()) { startActivity(new Intent(this, MainActivity.class)); finish(); return; }
+        if (!f.exists()) {
+            LockerManager.guard(this, () -> { startActivity(new Intent(this, MainActivity.class)); finish(); });
+            return;
+        }
         String txt;
         try (FileInputStream in = new FileInputStream(f)) {
             ByteArrayOutputStream o = new ByteArrayOutputStream();
@@ -50,8 +55,19 @@ public class LauncherActivity extends Activity {
             ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("log", log));
             Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
         });
-        go.setOnClickListener(v -> { f.delete(); startActivity(new Intent(this, MainActivity.class)); finish(); });
+        go.setOnClickListener(v -> {
+            f.delete();
+            LockerManager.guard(this, () -> { startActivity(new Intent(this, MainActivity.class)); finish(); });
+        });
         setContentView(root);
         Fonts.watch(root);
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (LockerManager.isUnlockResult(requestCode, resultCode)) {
+            startActivity(new Intent(this, MainActivity.class));
+            finish();
+        }
     }
 }
