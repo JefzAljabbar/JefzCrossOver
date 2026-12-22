@@ -113,7 +113,7 @@ final class MiniBar extends LinearLayout implements Player.Listener {
             play.setImageResource(PlayerHolder.player.getPlayWhenReady() ? R.drawable.ic_pause : R.drawable.ic_play);
             android.util.DisplayMetrics dm = a.getResources().getDisplayMetrics();
             Web.attachMini(pv, Math.min(dm.widthPixels, dm.heightPixels), dp(96));
-        } else Web.park(host);   // WebView tetap menempel ke layar yang tampil, supaya video tidak terhenti
+        } else if (!(a instanceof com.rta.stereo.RtaActivity) || Web.loose()) Web.park(host);   // WebView tetap menempel ke layar yang tampil, supaya video tidak terhenti
     }
 
     /** Posisi video mini di halaman ini, dipakai pemutar untuk animasi membesar / mengecil. */

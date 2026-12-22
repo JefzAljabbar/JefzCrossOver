@@ -109,6 +109,9 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 - Memutar knob tidak lagi menggeser tab.
 - Warna aksen berganti bertahap (900 ms) di semua halaman.
 
+### v2.1.69
+- Buka RTA penuh tidak lagi menghentikan video sejenak.
+
 ### v2.1.68
 - Back / geser ke bawah dari pemutar di atas RTA: video tetap jalan, keluar RTA tampil miniPlayer.
 

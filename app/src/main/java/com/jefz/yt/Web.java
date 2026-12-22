@@ -481,5 +481,15 @@ public final class Web {
         w.setScaleX(s); w.setScaleY(s);
     }
 
+    /** true bila WebView pemutar tidak dipegang layar yang masih hidup (pemegangnya sedang ditutup). */
+    static boolean loose() {
+        if (pl == null) return false;
+        if (!(pl.getParent() instanceof android.view.View)) return true;
+        android.content.Context c = ((android.view.View) pl.getParent()).getContext();
+        while (!(c instanceof android.app.Activity) && c instanceof android.content.ContextWrapper)
+            c = ((android.content.ContextWrapper) c).getBaseContext();
+        return c instanceof android.app.Activity && ((android.app.Activity) c).isFinishing();
+    }
+
     public static void unpark() { if (pl != null) pl.setAlpha(1f); }
 }
