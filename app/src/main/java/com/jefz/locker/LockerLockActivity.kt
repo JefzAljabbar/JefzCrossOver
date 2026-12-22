@@ -164,6 +164,7 @@ class LockerLockActivity : Activity() {
                     } else if (!auto) {
                         val name = nameField.text.toString().trim()
                         if (name.isEmpty()) { showStatus("Nama wajib diisi untuk Password Master"); return@runOnUiThread }
+                        LockerPrefs.setSession(this, "master")
                         LockerPrefs.setUnlocked(this)
                         LockerManager.recordMasterUsage(this, name)
                         finishUnlocked()
@@ -180,6 +181,7 @@ class LockerLockActivity : Activity() {
                     cleanCode(passwordField.text.toString()) != input) scheduleAutoSubmit()
                 when (result) {
                     is LockerManager.VerifyResult.Ok -> {
+                        LockerPrefs.setSession(this, "${result.entry.id}|${result.entry.hash}")
                         LockerPrefs.setUnlocked(this)
                         LockerManager.burnCode(this, result.entry)
                         finishUnlocked()
@@ -195,6 +197,9 @@ class LockerLockActivity : Activity() {
         unlocked = true
         Toast.makeText(this, "Terbuka", Toast.LENGTH_SHORT).show()
         setResult(LockerManager.RESULT_UNLOCKED)
+        if (intent.getBooleanExtra(EXTRA_RELAUNCH, false)) {
+            packageManager.getLaunchIntentForPackage(packageName)?.let { startActivity(it) }
+        }
         finish()
     }
 
@@ -211,7 +216,10 @@ class LockerLockActivity : Activity() {
         super.onDestroy()
     }
 
-    private companion object { const val CODE_LENGTH = 10 }
+    companion object {
+        const val EXTRA_RELAUNCH = "relaunch"
+        private const val CODE_LENGTH = 10
+    }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 

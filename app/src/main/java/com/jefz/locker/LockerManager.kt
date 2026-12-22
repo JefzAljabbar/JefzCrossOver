@@ -1,6 +1,10 @@
 package com.jefz.locker
 
 import android.app.Activity
+import android.app.Application
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -64,7 +68,7 @@ object LockerManager {
         val salt: String, val used: Boolean
     )
 
-    private fun fetchEntries(): List<Entry>? {
+    private fun fetchEntries(allowRaw: Boolean = true): List<Entry>? {
         val url = "https://raw.githubusercontent.com/${LockerConfig.REPO}/main/${LockerConfig.LICENSES_PATH}"
         // API GitHub lebih cepat ter-update daripada raw (cache +-5 menit).
         // Kalau API gagal (mis. kena limit), pakai raw sebagai cadangan.
@@ -73,7 +77,7 @@ object LockerManager {
         val token = LockerCrypto.reconstructIssuesToken()
         // Pakai token dulu (limit 5000/jam), lalu tanpa token (60/jam per IP), terakhir raw.
         val text = (if (token != null) httpGet(api, accept, token) else null)
-            ?: httpGet(api, accept) ?: httpGet(url) ?: return null
+            ?: httpGet(api, accept) ?: (if (allowRaw) httpGet(url) else null) ?: return null
         val arr = JSONArray(text)
         val out = ArrayList<Entry>()
         for (i in 0 until arr.length()) {
@@ -106,6 +110,68 @@ object LockerManager {
             if (hash == e.hash) return VerifyResult.Ok(e)
         }
         return VerifyResult.Wrong
+    }
+
+    // ===================== Logout kalau kode dihapus / di-generate ulang ======================
+
+    /** Dipasang sekali dari Application: cek saat layar dibuka dan tiap 20 detik selama aktif. */
+    @JvmStatic
+    fun watch(app: Application, stopApp: Runnable) {
+        val handler = Handler(Looper.getMainLooper())
+        var front: Activity? = null
+        var busy = false
+
+        fun lockOut(a: Activity) {
+            stopApp.run()
+            a.startActivity(
+                Intent(a, LockerLockActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                    .putExtra(LockerLockActivity.EXTRA_RELAUNCH, true)
+            )
+        }
+
+        fun check() {
+            val session = LockerPrefs.session(app)
+            if (busy || session == null || session == "master" || !LockerPrefs.isUnlocked(app)) return
+            busy = true
+            Thread {
+                // Tanpa cadangan raw (bisa basi). Gagal/offline = tetap login.
+                val entries = try { fetchEntries(allowRaw = false) } catch (e: Exception) { null }
+                handler.post {
+                    busy = false
+                    if (entries != null && LockerPrefs.session(app) == session &&
+                        entries.none { "${it.id}|${it.hash}" == session }
+                    ) {
+                        LockerPrefs.lock(app)
+                        front?.let { lockOut(it) }
+                    }
+                }
+            }.start()
+        }
+
+        val tick = object : Runnable {
+            override fun run() { check(); handler.postDelayed(this, 20_000) }
+        }
+
+        app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityResumed(a: Activity) {
+                // Layar pintu masuk mengurus kuncinya sendiri lewat guard().
+                val entry = app.packageManager.getLaunchIntentForPackage(app.packageName)?.component?.className
+                if (a is LockerLockActivity || a.javaClass.name == entry) return
+                front = a
+                if (!LockerPrefs.isUnlocked(app)) { lockOut(a); return }
+                handler.removeCallbacks(tick)
+                handler.post(tick)
+            }
+            override fun onActivityPaused(a: Activity) {
+                if (front === a) { front = null; handler.removeCallbacks(tick) }
+            }
+            override fun onActivityCreated(a: Activity, b: Bundle?) {}
+            override fun onActivityStarted(a: Activity) {}
+            override fun onActivityStopped(a: Activity) {}
+            override fun onActivitySaveInstanceState(a: Activity, b: Bundle) {}
+            override fun onActivityDestroyed(a: Activity) {}
+        })
     }
 
     fun verifyMasterPassword(input: String): Boolean =
@@ -141,20 +207,22 @@ object LockerManager {
     }
 
     private fun sendOrQueue(ctx: Context, title: String, body: String, label: String) {
-        val sent = tryCreateIssue(title, body, label)
-        if (!sent) LockerPrefs.queuePendingEvent(ctx, title, body, label)
+        val app = ctx.applicationContext
+        LockerPrefs.queuePendingEvent(app, title, body, label)
+        // Jaringan tidak boleh di thread UI (Android melempar error).
+        Thread { flushPendingEvents(app) }.start()
     }
 
+    @Synchronized
     fun flushPendingEvents(ctx: Context) {
         val pending = LockerPrefs.pendingEvents(ctx)
-        if (pending.length() == 0) return
-        val stillPending = JSONArray()
         for (i in 0 until pending.length()) {
             val o = pending.getJSONObject(i)
-            val ok = tryCreateIssue(o.optString("title"), o.optString("body"), o.optString("label"))
-            if (!ok) stillPending.put(o)
+            val title = o.optString("title")
+            if (tryCreateIssue(title, o.optString("body"), o.optString("label"))) {
+                LockerPrefs.removePendingEvent(ctx, title)
+            }
         }
-        LockerPrefs.savePendingEvents(ctx, stillPending)
     }
 
     private fun tryCreateIssue(title: String, body: String, label: String): Boolean {

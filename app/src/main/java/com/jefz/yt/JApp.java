@@ -34,6 +34,10 @@ public class JApp extends Application {
         PlayerHolder.get(this);   // pasang autoplay global sejak proses hidup (tidak bergantung pada layar pemutar)
         JTheme.load(this);
         Ambient.listen(() -> { if (front != null) redraw(front.getWindow().getDecorView()); });   // gradasi aksen terlihat di semua halaman
+        com.jefz.locker.LockerManager.watch(this, () -> {
+            if (PlayerHolder.player != null) PlayerHolder.player.pause();
+            stopService(new android.content.Intent(this, PlaybackService.class));
+        });
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             private final Map<Activity, String> seen = new WeakHashMap<>();
             private int started;
