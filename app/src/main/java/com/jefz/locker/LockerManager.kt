@@ -41,9 +41,11 @@ object LockerManager {
     const val RESULT_UNLOCKED = Activity.RESULT_OK
     private const val REQ_CODE = 9231
 
-    fun guard(activity: Activity, onUnlocked: () -> Unit) {
+    /** onUnlocked pakai Runnable (bukan lambda Kotlin) supaya gampang dipanggil dari Java juga. */
+    @JvmStatic
+    fun guard(activity: Activity, onUnlocked: Runnable) {
         if (LockerPrefs.isUnlocked(activity)) {
-            onUnlocked()
+            onUnlocked.run()
             Thread { flushPendingEvents(activity) }.start()
         } else {
             val intent = Intent(activity, LockerLockActivity::class.java)
@@ -51,6 +53,7 @@ object LockerManager {
         }
     }
 
+    @JvmStatic
     fun isUnlockResult(requestCode: Int, resultCode: Int): Boolean =
         requestCode == REQ_CODE && resultCode == RESULT_UNLOCKED
 
