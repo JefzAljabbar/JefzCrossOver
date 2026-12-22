@@ -24,7 +24,6 @@ final class MiniBar extends LinearLayout implements Player.Listener {
 
     static boolean wanted(Activity a) {
         return !(a instanceof MainActivity || a instanceof PlayerActivity || a instanceof ShortsActivity
-                || a instanceof com.rta.stereo.RtaActivity
                 || a instanceof LauncherActivity || a instanceof LoginActivity);
     }
 
@@ -103,7 +102,8 @@ final class MiniBar extends LinearLayout implements Player.Listener {
 
     private void refresh() {
         if (!front) return;   // jangan rebut WebView dari halaman yang sedang tampil
-        boolean show = AppPrefs.on(a, "mini_player") && PlayerHolder.active();
+        boolean show = !(a instanceof com.rta.stereo.RtaActivity)   // di RTA tidak ditampilkan, video hanya dititipkan
+                && AppPrefs.on(a, "mini_player") && PlayerHolder.active();
         if (show && getVisibility() != VISIBLE) { setTranslationY(dp(20)); setAlpha(0f); animate().translationY(0).alpha(1f).setDuration(Motion.DUR).setInterpolator(Motion.EASE).start(); }
         setVisibility(show ? VISIBLE : GONE);
         int pad = basePad + (show ? dp(80) : 0);

@@ -714,12 +714,6 @@ public class PlayerActivity extends Activity {
 
     private void minimizeNow() {
         if (fs) { setFs(false); return; }
-        if (getIntent().getBooleanExtra("fromRta", false)) {
-            getIntent().removeExtra("fromRta");
-            startActivity(new Intent(this, com.rta.stereo.RtaActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NO_USER_ACTION));
-            return;
-        }
         if (!AppPrefs.on(this, "mini_player")) { player.pause(); finishQuiet(); return; }
         if (!portraitReady() && miniRetry < 10) { miniRetry++; h.postDelayed(this::minimizeNow, 120); return; }
         miniRetry = 0;
