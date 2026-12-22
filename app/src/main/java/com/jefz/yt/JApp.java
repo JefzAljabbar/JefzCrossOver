@@ -40,6 +40,7 @@ public class JApp extends Application {
             @Override public void onActivityCreated(Activity a, Bundle b) { seen.put(a, JTheme.cur().id); }
             @Override public void onActivityResumed(final Activity a) {
                 front = a;
+                if (MiniBar.wanted(a)) MiniBar.of(a).resume();
                 if (skip(a)) return;
                 String prev = seen.get(a);
                 String now = JTheme.cur().id;
@@ -49,7 +50,10 @@ public class JApp extends Application {
                 }
             }
             @Override public void onActivityStarted(Activity a) { started++; }
-            @Override public void onActivityPaused(Activity a) { if (front == a) front = null; }
+            @Override public void onActivityPaused(Activity a) {
+                if (front == a) front = null;
+                if (MiniBar.wanted(a)) MiniBar.of(a).pause();
+            }
             @Override public void onActivityStopped(Activity a) {
                 // app keluar dari layar (termasuk PiP ditutup / layar mati) + "Playing in background" off => jeda
                 if (--started <= 0 && !AppPrefs.on(JApp.this, "bg_play") && PlayerHolder.player != null) {

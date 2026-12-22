@@ -34,6 +34,12 @@ final class FeedList {
     OnPage onPage;
     Runnable onDone;
     boolean skipShorts;
+    /** true: semua Shorts dikumpulkan jadi satu baris geser ke samping (hasil pencarian). */
+    boolean shortShelf;
+    private final List<Video> shorts = new ArrayList<>();
+    private static final Video SHELF = new Video("shelf", "", "", "", "", "", "S");
+    private int shelfX;
+    private boolean enter;   // hasil baru: item masuk berurutan
     /** true: tampilkan semua koleksi apa adanya (mis. daftar playlist milik akun); false: hanya koleksi "Mix -". */
     boolean keepAllColl;
     boolean loadAllOnFilter;   // true: saat ada kata cari/filter, muat halaman berikutnya terus sampai habis
@@ -64,11 +70,17 @@ final class FeedList {
             public Object getItem(int i) { return shown.get(i); }
             public long getItemId(int i) { return i; }
             public View getView(int i, View cv, ViewGroup p) {
+                if (shown.get(i) == SHELF) {
+                    final HorizontalScrollView h = Cards.shelf(a, shorts, d);
+                    h.post(() -> h.scrollTo(shelfX, 0));
+                    h.setOnScrollChangeListener((v, x, y, ox, oy) -> shelfX = x);
+                    return h;
+                }
                 return rows ? Cards.row(a, shown.get(i), d, false) : Cards.card(a, shown.get(i), d);
             }
         };
         lv.setAdapter(ad);
-        lv.setOnItemClickListener((p, v, i, id) -> { if (i < shown.size()) Nav.open(a, shown.get(i), shown, i, queueTitle); });
+        lv.setOnItemClickListener((p, v, i, id) -> { if (i < shown.size() && shown.get(i) != SHELF) Nav.open(a, shown.get(i), shown, i, queueTitle); });
         lv.setOnScrollListener(new AbsListView.OnScrollListener() {
             public void onScrollStateChanged(AbsListView v, int s) { if (hook != null) hook.onScrollStateChanged(v, s); }
             public void onScroll(AbsListView v, int first, int vis, int total) {
@@ -93,7 +105,7 @@ final class FeedList {
 
     /** key != null: tampilkan cache dulu (instan), lalu perbarui di latar. */
     void load(Loader l, String key) {
-        loader = l; cacheKey = key; token = null; gen++;
+        loader = l; cacheKey = key; token = null; gen++; shelfX = 0; enter = true;
         items.clear();
         Auth.Page cp = key == null ? null : Cache.get(a, key);
         if (cp != null) {
@@ -106,14 +118,18 @@ final class FeedList {
     }
 
     void applyFilter() {
-        shown.clear();
+        shown.clear(); shorts.clear();
         String lq = q.toLowerCase();
         for (Video v : items) {
             if (!typ.isEmpty() && !v.type.equals(typ)) continue;
             if (!lq.isEmpty() && !(v.title.toLowerCase().contains(lq) || v.channel.toLowerCase().contains(lq))) continue;
-            shown.add(v);
+            if (shortShelf && v.type.equals("s")) {
+                if (shorts.isEmpty()) shown.add(SHELF);
+                shorts.add(v);
+            } else shown.add(v);
         }
         ad.notifyDataSetChanged();
+        if (enter && !shown.isEmpty()) { enter = false; Motion.stagger(lv); }
         warmSoon();
         // pencarian/filter harus menjangkau SELURUH daftar (mis. semua riwayat akun), bukan hanya halaman yang sudah dimuat
         if (loadAllOnFilter && (!lq.isEmpty() || !typ.isEmpty()) && token != null && !loading && loader != null) fetch(false);

@@ -269,7 +269,7 @@ public class PlayerActivity extends Activity {
         acts.addView(likeP); acts.addView(disP, mlp()); 
         acts.addView(pill("Share", R.drawable.ic_share, v -> share()), mlp());
         acts.addView(pill("Mix", R.drawable.ic_mix, v -> startMix()), mlp());
-        acts.addView(pill("Queue", R.drawable.ic_playlist, v -> { wantQueue = true; wantComments = false; updatePanes(); }), mlp());
+        acts.addView(pill("Queue", R.drawable.ic_playlist, v -> { wantQueue = true; wantComments = false; updatePanes(); Motion.from(queuePane, v); Motion.stagger(qList); }), mlp());
         hs.addView(acts);
         hs.setOnScrollChangeListener((v, sx, sy, ox, oy) -> { for (View g : glassViews) g.invalidate(); });   // geser tombol ke samping: blur tiap tombol ikut posisinya
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-1, -2);
@@ -289,7 +289,7 @@ public class PlayerActivity extends Activity {
         cPreview.setTextColor(0xFFD0D0D0); cPreview.setTextSize(13); cPreview.setMaxLines(2);
         cPreview.setPadding(0, dp(6), 0, 0);
         cc.addView(cCount); cc.addView(cPreview);
-        cc.setOnClickListener(v -> showComments(true));
+        cc.setOnClickListener(v -> { showComments(true); Motion.from(commentsPane, v); });
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, -2);
         cl.topMargin = dp(12);
         header.addView(cc, cl);
@@ -612,7 +612,7 @@ public class PlayerActivity extends Activity {
         float mx = PlayerHolder.miniX > 0 ? PlayerHolder.miniX : dp(14);
         // posisi mini dihitung dari dasar layar potret (bukan Y yang bisa basi dari layout landscape)
         float autoY = realH - (dp(58) + navInset + dp(6)) - dp(66) + (PlayerHolder.miniNavShown ? 0 : dp(58)) + dp(6);
-        float my = fromY >= 0 ? fromY : autoY;
+        float my = fromY >= 0 ? fromY : (PlayerHolder.pageY >= 0 ? PlayerHolder.pageY : autoY);
         float mw = PlayerHolder.miniW > 0 ? PlayerHolder.miniW : dp(96);
         float bw = portraitReady() ? box.getWidth() : Math.min(dm.widthPixels, dm.heightPixels);
         sMini = mw / Math.max(1f, bw);
@@ -637,7 +637,7 @@ public class PlayerActivity extends Activity {
         stack.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         android.animation.ValueAnimator an = android.animation.ValueAnimator.ofFloat(from, to);
         an.setDuration(dur);
-        an.setInterpolator(new android.view.animation.DecelerateInterpolator());
+        an.setInterpolator(Motion.EASE);
         an.addUpdateListener(x -> applyP((float) x.getAnimatedValue()));
         an.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(android.animation.Animator a) {
@@ -718,7 +718,7 @@ public class PlayerActivity extends Activity {
         if (!portraitReady() && miniRetry < 10) { miniRetry++; h.postDelayed(this::minimizeNow, 120); return; }
         miniRetry = 0;
         computeGeo();
-        animateP(0f, 1f, 220, this::finishQuiet);
+        animateP(0f, 1f, 240, this::finishQuiet);
     }
 
     private void finishQuiet() {
@@ -964,7 +964,8 @@ public class PlayerActivity extends Activity {
         String cid = channelId();
         if (cid == null) { Toast.makeText(this, "Channel unavailable", Toast.LENGTH_SHORT).show(); return; }
         startActivity(new Intent(this, ChannelActivity.class).putExtra("id", cid)
-                .putExtra("name", info.uploader).putExtra("avatar", info.avatar));
+                .putExtra("name", info.uploader).putExtra("avatar", info.avatar)
+                .addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION));   // bukan "keluar aplikasi": jangan masuk PiP, tampil sebagai mini player
     }
 
     // ================= komentar =================
@@ -1046,6 +1047,7 @@ public class PlayerActivity extends Activity {
     @Override public void onBackPressed() {
         if (fs) setFs(false);
         else if (commentsPane.getVisibility() == View.VISIBLE) showComments(false);
+        else if (queuePane.getVisibility() == View.VISIBLE) { wantQueue = false; updatePanes(); }
         else minimizeNow();   // seperti YouTube: Back = jadi mini player
     }
 

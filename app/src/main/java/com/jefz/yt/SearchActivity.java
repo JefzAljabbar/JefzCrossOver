@@ -145,6 +145,7 @@ public class SearchActivity extends Activity {
         });
         body.addView(sl, new FrameLayout.LayoutParams(-1, -1));
         fl = new FeedList(this, d);
+        fl.shortShelf = true;
         fl.lv.setPadding(0, p, 0, p);
         fl.sr.setVisibility(View.GONE);
         body.addView(fl.sr, new FrameLayout.LayoutParams(-1, -1));

@@ -17,6 +17,8 @@ public final class PlayerHolder {
     public static List<Video> related;
     /** Posisi video mini player di layar (px), diisi MainActivity. */
     public static float miniX, miniY, miniW;
+    /** Y video mini di halaman selain Home; -1 = sedang di Home. */
+    public static float pageY = -1;
     /** Inset nav bar saat potret & apakah tab bawah sedang tampil (orientasi-independen), diisi MainActivity. */
     public static int miniNavInset = -1;
     public static boolean miniNavShown = true;

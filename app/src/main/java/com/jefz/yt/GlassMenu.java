@@ -49,5 +49,6 @@ final class GlassMenu {
         pw[0].setBackgroundDrawable(new ColorDrawable(0));
         pw[0].setOutsideTouchable(true);
         pw[0].showAtLocation(decor, Gravity.NO_GRAVITY, x, y);
+        Motion.from(sv, anchor);
     }
 }

@@ -445,11 +445,11 @@ public class MainActivity extends Activity {
         if (expOn) return;
         if (PlayerHolder.player == null || !PlayerHolder.active()) { openPlayer(); return; }
         startExpand();
-        animateExpand(0f, 1f, true, 260, new android.view.animation.AccelerateDecelerateInterpolator());
+        animateExpand(0f, 1f, true, 260, Motion.EASE);
     }
 
     private void animateExpand(float from, float to, final boolean open) {
-        animateExpand(from, to, open, open ? 180 : 160, new DecelerateInterpolator());
+        animateExpand(from, to, open, open ? 220 : 200, Motion.EASE);
     }
 
     private void animateExpand(float from, float to, final boolean open, long dur, android.view.animation.Interpolator ip) {
@@ -495,6 +495,7 @@ public class MainActivity extends Activity {
         PlayerHolder.miniX = dp(12) + dp(6); PlayerHolder.miniY = miniTop + dp(6); PlayerHolder.miniW = dp(96);
         if (hh > stack.getWidth()) PlayerHolder.miniNavInset = navInset;   // hanya nilai potret yang dipercaya
         PlayerHolder.miniNavShown = navShown;
+        if (resumed) PlayerHolder.pageY = -1;
     }
 
     @Override protected void onDestroy() {
@@ -601,7 +602,9 @@ public class MainActivity extends Activity {
             View to = contentView(i);
             to.setAlpha(0f); to.setTranslationX(i > old ? dp(60) : -dp(60));
             blurFor(280);
-            to.animate().alpha(1f).translationX(0f).setDuration(220).setInterpolator(new DecelerateInterpolator()).start();
+            to.animate().alpha(1f).translationX(0f).setDuration(Motion.DUR).setInterpolator(Motion.EASE).start();
+            if (i == 4) Motion.stagger((android.view.ViewGroup) eqPage.getChildAt(0));
+            else if (i == 2) Motion.stagger(youBox);
         }
     }
 
@@ -769,11 +772,11 @@ public class MainActivity extends Activity {
         if (swipeNb == 1 && shortsPair(np)) {
             swipeNb = -1;
             final boolean fromRight = dx < 0;
-            DecelerateInterpolator ip0 = new DecelerateInterpolator();
+            android.view.animation.Interpolator ip0 = Motion.EASE;
             if (Math.abs(dx) > w * 0.25f) {
-                shortsPeek.animate().translationX(0f).setDuration(160).setInterpolator(ip0).withEndAction(() -> launchShorts(fromRight)).start();
+                shortsPeek.animate().translationX(0f).setDuration(220).setInterpolator(ip0).withEndAction(() -> launchShorts(fromRight)).start();
             } else {
-                shortsPeek.animate().translationX(fromRight ? w : -w).setDuration(170).setInterpolator(ip0)
+                shortsPeek.animate().translationX(fromRight ? w : -w).setDuration(220).setInterpolator(ip0)
                         .withEndAction(() -> shortsPeek.setVisibility(View.GONE)).start();
             }
             return true;
@@ -782,15 +785,15 @@ public class MainActivity extends Activity {
         boolean handled = swipeNb == np && pairOk(np);
         if (handled) {
             final View cur = contentView(tab), nb = contentView(np);
-            DecelerateInterpolator ip = new DecelerateInterpolator();
+            android.view.animation.Interpolator ip = Motion.EASE;
             if (Math.abs(dx) > w * 0.25f) {
-                cur.animate().translationX(dx < 0 ? -w : w).setDuration(180).setInterpolator(ip).start();
-                nb.animate().translationX(0).setDuration(180).setInterpolator(ip)
+                cur.animate().translationX(dx < 0 ? -w : w).setDuration(220).setInterpolator(ip).start();
+                nb.animate().translationX(0).setDuration(220).setInterpolator(ip)
                         .withEndAction(() -> { cur.setTranslationX(0); selectTab(np, false); }).start();
             } else {
-                cur.animate().translationX(0).setDuration(170).setInterpolator(ip).start();
+                cur.animate().translationX(0).setDuration(220).setInterpolator(ip).start();
                 final float to = dx < 0 ? w : -w;
-                nb.animate().translationX(to).setDuration(170).setInterpolator(ip)
+                nb.animate().translationX(to).setDuration(220).setInterpolator(ip)
                         .withEndAction(() -> { nb.setVisibility(View.GONE); nb.setTranslationX(0); }).start();
             }
         }

@@ -108,3 +108,9 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 - Kartu Volume: ikon reset dihapus (Reset Master tetap). Semua reset kartu dan ketuk 2x knob kini minta konfirmasi.
 - Memutar knob tidak lagi menggeser tab.
 - Warna aksen berganti bertahap (900 ms) di semua halaman.
+
+### v2.1.57
+- Mini player tampil di semua halaman (Search, Channel, daftar, Settings) lewat `MiniBar.java`. Ini juga memperbaiki video terhenti saat Back dari pemutar ke halaman selain Home.
+- Shorts di hasil pencarian jadi satu baris geser ke samping.
+- Back di tampilan Queue menutup Queue dulu, baru Back berikutnya jadi mini player.
+- Motion (`Motion.java`): ease-out, stagger 50 ms, tekan 0.96 + pegas, 200–300 ms, menu/panel/dialog muncul dari tombolnya.

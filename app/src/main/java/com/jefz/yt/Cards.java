@@ -181,7 +181,44 @@ public final class Cards {
         fg.setCornerRadius(r);
         fg.setStroke(Math.max(1, Math.round(d)), 0x2EFFFFFF);
         f.setForeground(fg);
+        Motion.press(f);
         return f;
+    }
+
+    /** Baris Shorts geser ke samping. */
+    static HorizontalScrollView shelf(Activity a, java.util.List<Video> l, float d) {
+        HorizontalScrollView h = new HorizontalScrollView(a);
+        h.setHorizontalScrollBarEnabled(false);
+        LinearLayout r = new LinearLayout(a);
+        r.setPadding(Math.round(4 * d), 0, Math.round(4 * d), 0);
+        int w = Math.round(132 * d);
+        final java.util.List<Video> q = new java.util.ArrayList<>(l);
+        for (int i = 0; i < q.size(); i++) {
+            final int idx = i;
+            final Video it = q.get(i);
+            LinearLayout c = new LinearLayout(a);
+            c.setOrientation(LinearLayout.VERTICAL);
+            ImageView iv = new ImageView(a);
+            if (!it.art().isEmpty()) Glide.with(a).load(it.art())
+                    .transform(new com.bumptech.glide.load.resource.bitmap.CenterCrop(), new RoundedCorners(Math.round(12 * d))).into(iv);
+            c.addView(iv, new LinearLayout.LayoutParams(w, w * 16 / 9));
+            TextView t = new TextView(a);
+            t.setText(it.title); t.setTextColor(JTheme.text()); t.setTextSize(12); t.setMaxLines(2);
+            t.setPadding(0, Math.round(4 * d), 0, 0);
+            c.addView(t, new LinearLayout.LayoutParams(w, -2));
+            if (!it.meta.isEmpty()) {
+                TextView m = new TextView(a);
+                m.setText(it.meta); m.setTextColor(JTheme.sub()); m.setTextSize(11); m.setMaxLines(1);
+                c.addView(m, new LinearLayout.LayoutParams(w, -2));
+            }
+            c.setOnClickListener(v -> Nav.open(a, it, q, idx));
+            Motion.press(c);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.rightMargin = Math.round(8 * d);
+            r.addView(c, lp);
+        }
+        h.addView(r);
+        return h;
     }
 
     /** Baris ringkas: thumbnail kiri, teks kanan (riwayat, playlist, antrean). */
@@ -190,6 +227,7 @@ public final class Cards {
         LinearLayout r = new LinearLayout(a);
         r.setPadding(p, p / 2, p, p / 2);
         if (hi) r.setBackgroundColor(0x33FFFFFF);
+        Motion.press(r);
         if (it.type.equals("c")) {   // baris channel: logo bulat + nama
             r.setGravity(Gravity.CENTER_VERTICAL);
             ImageView av = new ImageView(a);

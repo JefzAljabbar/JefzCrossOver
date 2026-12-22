@@ -70,7 +70,7 @@ public class EqPanel extends ScrollView {
             on = b;
             if (!anim) { t = b ? 1f : 0f; invalidate(); return; }
             ValueAnimator a = ValueAnimator.ofFloat(t, b ? 1f : 0f);
-            a.setDuration(140);
+            a.setDuration(220); a.setInterpolator(Motion.EASE);
             a.addUpdateListener(x -> { t = (float) x.getAnimatedValue(); invalidate(); });
             a.start();
         }
@@ -123,12 +123,12 @@ public class EqPanel extends ScrollView {
             public void onStopTrackingTouch(SeekBar s) { }
         });
         redraw.add(() -> { vol.setProgress(am.getStreamVolume(AudioManager.STREAM_MUSIC)); big.setText(Math.round(vol.getProgress() * 100f / max) + "%"); });
-        final Runnable master = () -> new AlertDialog.Builder(cx).setMessage("Reset semua setelan J'EQ ke bawaan?")
+        final java.util.function.Consumer<View> master = from -> Motion.from(new AlertDialog.Builder(cx).setMessage("Reset semua setelan J'EQ ke bawaan?")
                 .setPositiveButton("Reset", (dg, w) -> { Eq.reset(cx); refresh(); })
-                .setNegativeButton("Batal", null).show();
+                .setNegativeButton("Batal", null).show().getWindow().getDecorView(), from);
         TextView rs = label("Reset Master", 15);
         rs.setGravity(Gravity.CENTER); rs.setPadding(0, dp(12), 0, dp(12));
-        rs.setOnClickListener(v -> master.run());
+        rs.setOnClickListener(master::accept);
         col.addView(pane("Volume master", "vol", false, null,
                 label("Terhubung ke volume media HP", 12), big, vol, rs));
 
@@ -177,10 +177,10 @@ public class EqPanel extends ScrollView {
     }
 
     /** Reset satu kartu: hanya kunci miliknya yang kembali bawaan. */
-    private Runnable cardReset(final String name, final String... keys) {
-        return () -> new AlertDialog.Builder(cx).setMessage("Reset " + name + " ke bawaan?")
+    private java.util.function.Consumer<View> cardReset(final String name, final String... keys) {
+        return from -> Motion.from(new AlertDialog.Builder(cx).setMessage("Reset " + name + " ke bawaan?")
                 .setPositiveButton("Reset", (dg, w) -> { Eq.resetKeys(cx, keys); refresh(); Toast.makeText(cx, name + " direset", Toast.LENGTH_SHORT).show(); })
-                .setNegativeButton("Batal", null).show();
+                .setNegativeButton("Batal", null).show().getWindow().getDecorView(), from);
     }
 
     private ImageView icon(int res, String desc) {
@@ -196,7 +196,7 @@ public class EqPanel extends ScrollView {
      * Kartu dengan ikon reset (pojok kanan atas) dan, bila hide=true, ikon tampil/sembunyi.
      * Saat disembunyikan hanya anak pertama (saklar utama) yang tampil. Bawaan: tersembunyi.
      */
-    private LinearLayout pane(String title, final String card, boolean hide, final Runnable reset, View... kids) {
+    private LinearLayout pane(String title, final String card, boolean hide, final java.util.function.Consumer<View> reset, View... kids) {
         LinearLayout p = new LinearLayout(cx);
         p.setOrientation(LinearLayout.VERTICAL);
         p.setPadding(dp(16), dp(12), dp(16), dp(12));
@@ -209,7 +209,7 @@ public class EqPanel extends ScrollView {
         head.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
         if (reset != null) {
             ImageView rs = icon(R.drawable.ic_reset, "Reset " + title);
-            rs.setOnClickListener(v -> reset.run());
+            rs.setOnClickListener(reset::accept);
             head.addView(rs, new LinearLayout.LayoutParams(dp(38), dp(38)));
         }
         final ImageView eye = hide ? icon(R.drawable.ic_eye, "Tampil / sembunyi") : null;

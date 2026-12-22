@@ -140,9 +140,9 @@ final class ToneKnob extends View {
     }
 
     private void askReset() {
-        new AlertDialog.Builder(getContext()).setMessage("Reset " + title + " ke bawaan?")
+        Motion.from(new AlertDialog.Builder(getContext()).setMessage("Reset " + title + " ke bawaan?")
                 .setPositiveButton("Reset", (d, w) -> fromUser(def))
-                .setNegativeButton("Batal", null).show();
+                .setNegativeButton("Batal", null).show().getWindow().getDecorView(), this);
     }
 
     private void dialog() {

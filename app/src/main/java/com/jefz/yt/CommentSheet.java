@@ -180,7 +180,7 @@ final class CommentSheet {
         scrim.setAlpha(0f);
         panel.setTranslationY(lp.height);
         animating = true;
-        panel.animate().translationY(0).setDuration(280).setInterpolator(new DecelerateInterpolator(1.6f))
+        panel.animate().translationY(0).setDuration(280).setInterpolator(Motion.EASE)
                 .setListener(new AnimatorListenerAdapter() { @Override public void onAnimationEnd(Animator an) { animating = false; panel.animate().setListener(null); } }).start();
         scrim.animate().alpha(1f).setDuration(240).start();
 

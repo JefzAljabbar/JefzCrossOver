@@ -116,6 +116,7 @@ public class SettingsActivity extends Activity {
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         stack.addView(root, new FrameLayout.LayoutParams(-1, -1));
         setContentView(Net.wrap(this, stack));
+        Motion.stagger(list);
     }
 
     private LinearLayout.LayoutParams optLp(int p) {

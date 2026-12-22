@@ -42,6 +42,7 @@ final class Fonts {
     /** Sapu seluruh pohon view sekali. */
     static void apply(View v) {
         if (v instanceof TextView) fix((TextView) v);
+        Motion.auto(v);
         if (v instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) v;
             for (int i = 0; i < g.getChildCount(); i++) apply(g.getChildAt(i));
