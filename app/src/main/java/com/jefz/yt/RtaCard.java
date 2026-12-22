@@ -2,9 +2,7 @@ package com.jefz.yt;
 
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.*;
 import android.view.Gravity;
-import android.view.View;
 import android.widget.*;
 import com.rta.stereo.Rta;
 import com.rta.stereo.RtaActivity;
@@ -36,8 +34,16 @@ final class RtaCard extends LinearLayout {
 
     void reload() {
         removeAllViews();
-        addView(new Graph(cx, () -> { if (seen != Presets.rev) { seen = Presets.rev; all.run(); } }), new LayoutParams(-1, Math.round(170 * d)));
-        addView(text("Perbesar (RTA lengkap)", true, () -> cx.startActivity(new Intent(cx, RtaActivity.class))));
+        boolean mini = !Eq.hidden(cx, "mini");
+        LinearLayout open = new LinearLayout(cx);
+        open.addView(text(mini ? "Tutup RTA mini" : "Buka RTA mini", true, () -> { Eq.setHidden(cx, "mini", mini); reload(); }),
+                new LayoutParams(0, -2, 1f));
+        open.addView(text("RTA penuh", true, () -> cx.startActivity(new Intent(cx, RtaActivity.class))), new LayoutParams(0, -2, 1f));
+        addView(open);
+        if (mini && cx instanceof android.app.Activity) {
+            RtaFeed.theme();
+            addView(Rta.miniView((android.app.Activity) cx), new LayoutParams(-1, Math.round(210 * d)));
+        }
         boolean on = Rta.on(cx);
         addView(text(on ? "RTA ON" : "RTA OFF", on, () -> { Rta.power(cx, !on); reload(); }));
         String[] names = {"Vocal", "SubBass", "PreAmp", "Gain", "Balance"};
@@ -102,41 +108,9 @@ final class RtaCard extends LinearLayout {
 
     private void file(String mode) { cx.startActivity(new Intent(cx, PresetFileActivity.class).putExtra("mode", mode)); }
 
-    private static final class Graph extends View {
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Runnable tick = new Runnable() {
-            @Override public void run() {
-                boolean seen = hasWindowFocus() && isShown() && getGlobalVisibleRect(new Rect());
-                RtaFeed.need("card", seen);
-                if (seen) { invalidate(); poll.run(); }
-                postDelayed(this, seen ? 80 : 500);
-            }
-        };
-        private final Runnable poll;
-        Graph(Context c, Runnable poll) { super(c); this.poll = poll; }
-        @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); post(tick); }
-        @Override protected void onDetachedFromWindow() { removeCallbacks(tick); RtaFeed.need("card", false); super.onDetachedFromWindow(); }
-
-        @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), h = getHeight(), d = getResources().getDisplayMetrics().density;
-            p.setStyle(Paint.Style.FILL); p.setColor(0x66000000);
-            c.drawRoundRect(0, 0, w, h, 14 * d, 14 * d, p);
-            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1.6f * d);
-            int[] col = {0xFF69F0AE, 0xFFFFEB3B, 0xFF00E5FF};
-            for (int line = 0; line < 3; line++) {   // 0 = keluaran CrossOver, 1 = EQ L, 2 = EQ R
-                Path path = new Path();
-                for (int i = 0; i < 96; i++) {
-                    float x = (i + 0.5f) / 96 * w;
-                    float y = line == 0 ? -RtaFeed.db[i] / 100f * h
-                            : h / 2 - Rta.curve(line - 1, (float) (20 * Math.pow(1000, i / 95.0))) / 150f * h;
-                    y = Math.max(0, Math.min(h, y));
-                    if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
-                }
-                p.setColor(col[line]); c.drawPath(path, p);
-            }
-            p.setStyle(Paint.Style.FILL); p.setTextSize(10 * d);
-            String[] n = {"Sinyal", "EQ L", "EQ R"};
-            for (int i = 0; i < 3; i++) { p.setColor(col[i]); c.drawText(n[i], (8 + 46 * i) * d, 14 * d, p); }
-        }
+    /** Muat ulang panel bila preset berubah lewat import file. */
+    @Override public void onWindowFocusChanged(boolean f) {
+        super.onWindowFocusChanged(f);
+        if (f && seen != Presets.rev) { seen = Presets.rev; post(all); }
     }
 }

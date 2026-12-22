@@ -24,6 +24,14 @@ public final class RtaFeed {
             h.postDelayed(this, 66);
         }
     };
+    public static void theme() { com.rta.stereo.Rta.theme(Ambient.accent(), JTheme.bg()); }
+    public static void openPlayer(android.content.Context c) {
+        if (!PlayerHolder.active()) return;
+        android.content.Intent i = new android.content.Intent(c, PlayerActivity.class).putExtra("selfTake", true)
+                .putExtra("fromY", (int) PlayerHolder.pageY).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        if (!PlayerHolder.url.isEmpty()) i.setData(android.net.Uri.parse(PlayerHolder.url)); else i.putExtra("keep", true);
+        c.startActivity(i);
+    }
     public static void need(String who, boolean on) {
         boolean was = !users.isEmpty();
         if (on) users.add(who); else users.remove(who);

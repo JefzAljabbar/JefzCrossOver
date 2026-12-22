@@ -24,6 +24,7 @@ final class MiniBar extends LinearLayout implements Player.Listener {
 
     static boolean wanted(Activity a) {
         return !(a instanceof MainActivity || a instanceof PlayerActivity || a instanceof ShortsActivity
+                || a instanceof com.rta.stereo.RtaActivity
                 || a instanceof LauncherActivity || a instanceof LoginActivity);
     }
 

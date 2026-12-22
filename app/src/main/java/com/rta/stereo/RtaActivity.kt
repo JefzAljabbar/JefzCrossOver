@@ -1,7 +1,6 @@
 package com.rta.stereo
 
 import android.Manifest
-import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.WindowManager
@@ -12,7 +11,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
-/** Layar JefzRTA utuh di dalam CrossOver: selalu landscape, tombol ⟳ membalik arahnya. */
+/** Layar JefzRTA utuh di dalam CrossOver: layar tetap potrait, isinya landscape, tombol ⟳ membalik arahnya. */
 class RtaActivity : ComponentActivity() {
     private val micPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { startEngine() }
     private var pendingExport: String? = null
@@ -41,11 +40,7 @@ class RtaActivity : ComponentActivity() {
     fun stopAll() { Rta.setOn(this, false); Engine.stop() }
 
     private fun prefs() = getSharedPreferences("rta_app", MODE_PRIVATE)
-    private fun orient() {
-        requestedOrientation = if (prefs().getBoolean("rev", false)) ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
-        else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-    }
-    fun rotate() { prefs().edit().putBoolean("rev", !prefs().getBoolean("rev", false)).apply(); orient() }
+    fun rotate() { Rot.rev = !Rot.rev; prefs().edit().putBoolean("rev", Rot.rev).apply() }
 
     private fun hideBars() {
         WindowInsetsControllerCompat(window, window.decorView).apply {
@@ -54,16 +49,16 @@ class RtaActivity : ComponentActivity() {
         }
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideBars() }
-    override fun onStart() { super.onStart(); Engine.uiVisible = true; com.jefz.yt.RtaFeed.need("full", true) }
-    override fun onStop() { super.onStop(); Engine.uiVisible = false; com.jefz.yt.RtaFeed.need("full", false); Store.saveNow() }
+    override fun onStart() { super.onStart(); com.jefz.yt.RtaFeed.theme(); Rta.visible("full", true) }
+    override fun onStop() { super.onStop(); Rta.visible("full", false); Store.saveNow() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        orient()
+        Rot.rev = prefs().getBoolean("rev", false)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         Rta.init(this)
-        setContent { App(this) }
+        setContent { Rotated { App(this) } }
         window.decorView.post { if (Rta.on(this)) startAll() }
     }
 }

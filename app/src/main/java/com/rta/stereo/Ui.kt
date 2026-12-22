@@ -57,8 +57,10 @@ val Cout = Color(0xFFFF9100); val CoutR = Color(0xFFFF4081)
 // garis EQ: L kuning, R biru aqua
 val CL = Color(0xFFFFEB3B); val CR = Color(0xFF00E5FF)
 val PANEL_W = 380.dp
-val TAB_NAMES = listOf("Mixer", "Tone", "RTA", "Calib", "Enhance")
-private val ACC = Color(0xFF4FC3F7)
+val TAB_NAMES = listOf("Mixer", "Tone", "RTA", "Enhance")
+internal var ACC by mutableStateOf(Color(0xFF4FC3F7))
+internal var BG by mutableStateOf(Color(0xFF0B0F14))
+internal var SURF by mutableStateOf(Color(0xFF12171D))
 
 @Composable
 fun HideBars() {
@@ -125,9 +127,9 @@ class NavState(private val scope: CoroutineScope, private val unit: () -> Float)
 @Composable
 fun App(act: RtaActivity) {
     MaterialTheme(colorScheme = darkColorScheme(
-        primary = ACC, onPrimary = Color(0xFF00344A), primaryContainer = Color(0xFF1B4F6B), onPrimaryContainer = Color.White,
-        secondary = ACC, onSecondary = Color(0xFF00344A), secondaryContainer = Color(0xFF1B4F6B), onSecondaryContainer = Color.White,
-        tertiary = ACC, surfaceTint = ACC, background = Color.Black, surface = Color(0xFF12171D))) {
+        primary = ACC, onPrimary = Color(0xFF00344A), primaryContainer = lerp(ACC, Color.Black, 0.55f), onPrimaryContainer = Color.White,
+        secondary = ACC, onSecondary = Color(0xFF00344A), secondaryContainer = lerp(ACC, Color.Black, 0.55f), onSecondaryContainer = Color.White,
+        tertiary = ACC, surfaceTint = ACC, background = BG, surface = SURF)) {
         val scope = rememberCoroutineScope()
         val panelPx = with(LocalDensity.current) { PANEL_W.toPx() }
         val nav = remember { NavState(scope) { panelPx } }
@@ -163,7 +165,7 @@ fun App(act: RtaActivity) {
                 }
             }
         }
-        Surface(Modifier.fillMaxSize().then(panelSwipe), color = Color.Black, contentColor = Color.White) {
+        Surface(Modifier.fillMaxSize().then(panelSwipe), color = BG, contentColor = Color.White) {
             Row(Modifier.fillMaxSize()) {
                 MediaStrip()                                              // navigasi kiri: kontrol musik (YouTube dll)
                 Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -462,11 +464,11 @@ private fun fmtF(f: Float): String =
 private val FLINES = listOf(0f, 20f, 50f, 100f, 200f, 500f, 1000f, 2000f, 5000f, 10000f, 20000f, 25000f)
 private val CLIPCOL = Color(0xFFFF1744)
 
-private fun DrawScope.drawAll(vs: VS, tm: TextMeasurer, tick: Int) {
+internal fun DrawScope.drawAll(vs: VS, tm: TextMeasurer, tick: Int) {
     if (tick < 0) return
     val W = size.width; val H = size.height
     val grid = Color(0x33FFFFFF); val lab = TextStyle(color = Color(0xCCFFFFFF), fontSize = 10.sp)
-    drawRect(Color(0xFF0B0F14))
+    drawRect(BG)
     val step = niceStep((vs.yMax - vs.yMin) / 8f)
     val dbs = ArrayList<Float>()
     var d = ceil(vs.yMin / step) * step
@@ -573,8 +575,8 @@ fun RtaView(tick: IntState, act: RtaActivity, nav: NavState) {
 @Composable
 fun PBtn(text: String, active: Boolean = false, dim: Boolean = false, onClick: () -> Unit) {
     val shape = RoundedCornerShape(8.dp)
-    Box(Modifier.height(32.dp).alpha(if (dim) 0.55f else 1f).background(Color(0xEE12171D), shape)
-        .border(1.dp, if (active) ACC else Color(0x554FC3F7), shape).clickable { onClick() }.padding(horizontal = 10.dp),
+    Box(Modifier.height(32.dp).alpha(if (dim) 0.55f else 1f).background(SURF.copy(alpha = 0.93f), shape)
+        .border(1.dp, if (active) ACC else ACC.copy(alpha = 0.33f), shape).clickable { onClick() }.padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center) {
         Text(text, fontSize = 13.sp, color = if (active) ACC else Color.White, maxLines = 1, textAlign = TextAlign.Center)
     }
@@ -588,7 +590,7 @@ fun PresetDialog(onDismiss: () -> Unit) {
     var load by remember { mutableStateOf<Preset?>(null) }
     val locked = isLocked("pts")
     val list = Store.presets.toList(); val msg = Store.msg
-    val maxH = (LocalConfiguration.current.screenHeightDp * 0.5f).dp
+    val maxH = (LocalConfiguration.current.screenWidthDp * 0.5f).dp
     AlertDialog(onDismissRequest = onDismiss,
         title = { Text("Preset (semua pengaturan)") },
         confirmButton = { TextButton(onDismiss) { Text("Close") } },
@@ -728,7 +730,7 @@ fun Panel(tick: IntState, modifier: Modifier, nav: NavState) {
             val idx = if (fr > 0.001f && i0 < TAB_NAMES.size - 1) listOf(i0, i0 + 1) else listOf(i0)
             for (i in idx) key(i) {
                 Box(Modifier.fillMaxSize().graphicsLayer { translationX = (i - p) * size.width }) {
-                    when (i) { 0 -> MixTab(tick, nav.open); 1 -> ToneTab(); 2 -> RtaTab(); 3 -> CalTab(); else -> EnhanceTab() }
+                    when (i) { 0 -> MixTab(tick, nav.open); 1 -> ToneTab(); 2 -> RtaTab(); else -> EnhanceTab() }
                 }
             }
         }

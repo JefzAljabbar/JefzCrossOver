@@ -1,10 +1,26 @@
 package com.rta.stereo
 
 import android.content.Context
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 
 /** Jembatan antara CrossOver (Java) dan mesin RTA asli. */
 object Rta {
     private var ready = false
+    private val seeing = HashSet<String>()
+    /** Proses visual (mic Out, spektrum In) hanya hidup selama ada layar RTA yang terlihat. */
+    @JvmStatic fun visible(who: String, on: Boolean) {
+        if (on) seeing.add(who) else seeing.remove(who)
+        Engine.uiVisible = seeing.isNotEmpty()
+        com.jefz.yt.RtaFeed.need(who, on)
+    }
+    @JvmStatic fun theme(accent: Int, bg: Int) {
+        ACC = Color(accent)
+        val b = Color(bg); BG = if (b.luminance() > 0.2f) lerp(b, Color.Black, 0.85f) else b   // teks RTA putih: latar selalu gelap
+        SURF = lerp(BG, Color.White, 0.07f)
+    }
+    @JvmStatic fun miniView(a: android.app.Activity): android.view.View = miniRta(a)
     @JvmStatic fun init(c: Context) {
         if (ready) return
         Store.init(c.applicationContext); Engine.applyFft(); ready = true

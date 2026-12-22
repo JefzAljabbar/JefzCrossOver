@@ -32,7 +32,7 @@
 
         <activity android:name=".SearchActivity" android:exported="false" android:windowSoftInputMode="stateVisible|adjustResize" />
         <activity android:name="com.rta.stereo.RtaActivity" android:exported="false"
-            android:screenOrientation="landscape" android:theme="@android:style/Theme.Material.NoActionBar"
+            android:screenOrientation="portrait" android:theme="@android:style/Theme.Material.NoActionBar"
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout" />
         <service android:name="com.rta.stereo.MediaListener" android:exported="true" android:label="JefzCrossOver"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">

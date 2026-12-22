@@ -100,7 +100,7 @@ object MediaCtl {
     }
 }
 
-private val MACC = Color(0xFF4FC3F7)
+private val MACC: Color get() = ACC
 
 private fun fmt(ms: Long): String { val s = (ms / 1000).toInt(); return "%d:%02d".format(s / 60, s % 60) }
 
@@ -166,7 +166,7 @@ fun MediaStrip() {
     }
     val has = MediaCtl.hasSession
     val canSeek = has && MediaCtl.durMs > 0
-    Column(Modifier.width(60.dp).fillMaxHeight().background(Color(0xFF12171D)).padding(vertical = 6.dp),
+    Column(Modifier.width(60.dp).fillMaxHeight().background(SURF).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         MBtn(MB.PREV, has) { MediaCtl.prev() }
         MBtn(if (MediaCtl.playing) MB.PAUSE else MB.PLAY, has) { MediaCtl.playPause() }
@@ -183,7 +183,7 @@ fun MediaStrip() {
                 else -> MediaCtl.title
             }
             Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()
-                .then(if (!MediaCtl.hasAccess) Modifier.clickable { MediaCtl.openAccessSettings(ctx) } else Modifier),
+                .clickable { if (!MediaCtl.hasAccess) MediaCtl.openAccessSettings(ctx) else com.jefz.yt.RtaFeed.openPlayer(ctx) },
                 contentAlignment = Alignment.Center) {
                 Text(label, Modifier.vertical().rotate(-90f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Start, color = if (has) Color.White else Color.Gray)
