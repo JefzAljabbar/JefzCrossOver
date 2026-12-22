@@ -109,6 +109,12 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 - Memutar knob tidak lagi menggeser tab.
 - Warna aksen berganti bertahap (900 ms) di semua halaman.
 
+### v2.1.59
+- RTA: titik EQ tanpa batas (rumus Q sama dengan JefzRTA), import/export preset JefzRTA, multiband, peak hold, gaya & warna grafik.
+
+### v2.1.58
+- Kartu **RTA** di bawah Reverb: grafik In/Low/High tanpa izin rekam layar, EQ titik per jalur, Mixer, Band, Enhance, Preset. Layar penuh tetap potrait.
+
 ### v2.1.57
 - Mini player tampil di semua halaman (Search, Channel, daftar, Settings) lewat `MiniBar.java`. Ini juga memperbaiki video terhenti saat Back dari pemutar ke halaman selain Home.
 - Shorts di hasil pencarian jadi satu baris geser ke samping.

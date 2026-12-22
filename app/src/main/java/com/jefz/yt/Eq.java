@@ -35,9 +35,14 @@ final class Eq {
     static boolean hidden(Context c, String card) { return sp(c).getBoolean("hid_" + card, true); }
     static void setHidden(Context c, String card, boolean v) { sp(c).edit().putBoolean("hid_" + card, v).apply(); }
 
+    static JSONObject rta(Context c) {
+        try { return new JSONObject(sp(c).getString("rta", "{}")); } catch (Exception e) { return new JSONObject(); }
+    }
+    static void setRta(Context c, JSONObject o) { sp(c).edit().putString("rta", o.toString()).apply(); sync(c); }
+
     static String json(Context c) {
         try {
-            return new JSONObject().put("enabled", b(c, "enabled", true)).put("chMode", chMode(c))
+            return new JSONObject().put("rtaOn", b(c, "rtaOn", true)).put("rta", rta(c)).put("enabled", b(c, "enabled", true)).put("chMode", chMode(c))
                     .put("freq", f(c, "freq", 120)).put("lowDb", f(c, "lowDb", 0)).put("highDb", f(c, "highDb", 0))
                     .put("limiter", b(c, "limiter", false)).put("sharp", b(c, "sharp", true)).put("leak", f(c, "leak", 15))
                     .put("tnOn", b(c, "tnOn", true)).put("tnBass", f(c, "tnBass", 0)).put("tnTreble", f(c, "tnTreble", 0))

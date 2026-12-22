@@ -279,6 +279,12 @@ public final class Web {
         });
     }
 
+    static void evalEach(final String code, final android.webkit.ValueCallback<String> cb) {
+        ui.post(() -> {
+            for (WebView v : new java.util.ArrayList<>(views)) try { v.evaluateJavascript(code, cb); } catch (Throwable ignored) { }
+        });
+    }
+
     static void eval(final String code) {
         ui.post(() -> { if (pl != null) pl.evaluateJavascript(code, null); });
     }
