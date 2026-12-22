@@ -109,6 +109,9 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 - Memutar knob tidak lagi menggeser tab.
 - Warna aksen berganti bertahap (900 ms) di semua halaman.
 
+### v2.1.67
+- Perbaikan letupan saat masuk RTA penuh, dan video berhenti saat Back dari pemutar ke RTA.
+
 ### v2.1.66
 - Perbaikan build ToneKnob. RTA mini asli (buka/tutup), layar tetap potrait dengan tampilan landscape, tab Calib dihapus, tema mengikuti aplikasi, tanpa miniPlayer di RTA.
 

@@ -231,6 +231,9 @@ object Engine {
 
     fun applyFft() { inAn.configure(Model.fftSize, Model.fftWin); for (a in outAn) a.configure(Model.fftSize, Model.fftWin); for (a in refAn) a.configure(Model.fftSize, Model.fftWin) }
 
+    @Volatile private var micAlive = false
+    fun ensureMic() { if (run && !micAlive) startOut() }
+
     fun restartIn() { inGen++; if (run) startIn() }
 
     @SuppressLint("MissingPermission")
@@ -273,6 +276,7 @@ object Engine {
 
     @SuppressLint("MissingPermission")
     private fun startOut() {
+        micAlive = true
         Thread {
             var rec: AudioRecord? = null
             var ch = 2
@@ -291,7 +295,8 @@ object Engine {
                     } catch (_: Throwable) {}
                 }
             }
-            val r = rec ?: return@Thread
+            val r = rec
+            if (r == null) { micAlive = false; return@Thread }
             try {
                 var on = false
                 val buf = FloatArray(2048)
@@ -314,7 +319,7 @@ object Engine {
                     }
                 }
             } catch (_: Throwable) {
-            } finally { try { r.stop(); r.release() } catch (_: Throwable) {} }
+            } finally { micAlive = false; try { r.stop(); r.release() } catch (_: Throwable) {} }
         }.start()
     }
 }
@@ -434,17 +439,18 @@ object Eq {
         release()
         try {
             val d = try { full = true; build(true) } catch (t: Throwable) { full = false; build(false) }
-            d.setEnabled(Model.power); dp = d; resetCache()
+            dp = d; resetCache()
             status = "EQ: DynamicsProcessing (session 0)"
             enhStatus = if (full) "Enhance aktif: Post-EQ + Multiband + Limiter" else "Perangkat tidak mendukung MBC/Limiter: hanya EQ"
         } catch (t: Throwable) {
             full = false; enhStatus = "Enhance tidak tersedia (EQ bawaan saja)"
             try {
-                val e = Equalizer(0, 0); e.setEnabled(Model.power); eq = e
+                val e = Equalizer(0, 0); eq = e
                 status = "EQ: Equalizer fallback (session 0)"
             } catch (t2: Throwable) { status = "EQ gagal: ${t2.message}" }
         }
         push()
+        applyPower()
     }
 
     fun applyPower() { try { dp?.setEnabled(Model.power) } catch (_: Throwable) {}; try { eq?.setEnabled(Model.power) } catch (_: Throwable) {} }

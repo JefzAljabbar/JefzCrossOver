@@ -27,7 +27,7 @@ public final class RtaFeed {
     public static void theme() { com.rta.stereo.Rta.theme(Ambient.accent(), JTheme.bg()); }
     public static void openPlayer(android.content.Context c) {
         if (!PlayerHolder.active()) return;
-        android.content.Intent i = new android.content.Intent(c, PlayerActivity.class).putExtra("selfTake", true)
+        android.content.Intent i = new android.content.Intent(c, PlayerActivity.class).putExtra("selfTake", true).putExtra("fromRta", true)
                 .putExtra("fromY", (int) PlayerHolder.pageY).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
         if (!PlayerHolder.url.isEmpty()) i.setData(android.net.Uri.parse(PlayerHolder.url)); else i.putExtra("keep", true);
         c.startActivity(i);

@@ -31,7 +31,7 @@ class RtaActivity : ComponentActivity() {
     fun exportPreset(fileName: String, json: String) { pendingExport = json; exportLauncher.launch("$fileName.json") }
     fun importPreset() { importLauncher.launch(arrayOf("*/*")) }
 
-    private fun startEngine() { Rta.setOn(this, true); Engine.start(null) }
+    private fun startEngine() { Rta.setOn(this, true); if (Model.running) Engine.ensureMic() else Engine.start(null) }
     /** Mic (bukan rekam layar) hanya untuk kurva Out & Calib; EQ tetap jalan bila ditolak. */
     fun startAll() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startEngine()
