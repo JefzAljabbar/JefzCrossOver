@@ -1,8 +1,14 @@
 package com.jefz.locker
 
 import android.app.Activity
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -27,6 +33,11 @@ class LockerLockActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var submitBtn: Button
     private lateinit var progress: ProgressBar
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val autoSubmit = Runnable { onSubmit(auto = true) }
+    private var checking = false
+    private var unlocked = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,6 +81,11 @@ class LockerLockActivity : Activity() {
             visibility = View.GONE
         }
 
+        val pasteBtn = Button(this).apply {
+            text = "Tempel"
+            setOnClickListener { onPaste() }
+        }
+
         submitBtn = Button(this).apply {
             text = "Buka"
             setOnClickListener { onSubmit() }
@@ -92,17 +108,49 @@ class LockerLockActivity : Activity() {
         root.addView(title)
         root.addView(subtitle)
         root.addView(passwordField, lp)
+        root.addView(pasteBtn, lp)
         root.addView(nameField, lp)
         root.addView(submitBtn, lp)
         root.addView(progress, lp)
         root.addView(statusText, lp)
 
         setContentView(root)
+
+        passwordField.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) { scheduleAutoSubmit() }
+        })
     }
 
-    private fun onSubmit() {
-        val input = passwordField.text.toString()
-        if (input.isEmpty()) { showStatus("Isi password dulu"); return }
+    private fun onPaste() {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val raw = clipboard.primaryClip?.takeIf { it.itemCount > 0 }
+            ?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        val code = cleanCode(raw)
+        if (code.isEmpty()) { showStatus("Clipboard kosong, salin kodenya dulu"); return }
+        passwordField.setText(code)
+        passwordField.setSelection(passwordField.text.length)
+        showStatus("")
+    }
+
+    /** Koreksi otomatis: buang spasi, enter, dan karakter tak terlihat. */
+    private fun cleanCode(s: String): String =
+        s.filterNot { it.isWhitespace() || it in "\u200B\u200C\u200D\u2060\uFEFF" }
+
+    /** Cek otomatis setelah berhenti mengetik/menempel sebentar. */
+    private fun scheduleAutoSubmit() {
+        handler.removeCallbacks(autoSubmit)
+        handler.postDelayed(autoSubmit, 600)
+    }
+
+    private fun onSubmit(auto: Boolean = false) {
+        handler.removeCallbacks(autoSubmit)
+        if (checking || unlocked) return
+        val input = cleanCode(passwordField.text.toString())
+        if (input.isEmpty()) { if (!auto) showStatus("Isi password dulu"); return }
+        // Otomatis hanya untuk Master Password atau kode sepanjang hasil generator web.
+        if (auto && input.length != CODE_LENGTH && !LockerManager.verifyMasterPassword(input)) return
 
         setLoading(true)
         Thread {
@@ -113,7 +161,7 @@ class LockerLockActivity : Activity() {
                     if (nameField.visibility != View.VISIBLE) {
                         nameField.visibility = View.VISIBLE
                         showStatus("Password Master dikenali — isi nama Anda, lalu tekan Buka lagi")
-                    } else {
+                    } else if (!auto) {
                         val name = nameField.text.toString().trim()
                         if (name.isEmpty()) { showStatus("Nama wajib diisi untuk Password Master"); return@runOnUiThread }
                         LockerPrefs.setUnlocked(this)
@@ -127,6 +175,9 @@ class LockerLockActivity : Activity() {
             val result = LockerManager.verifyCode(input)
             runOnUiThread {
                 setLoading(false)
+                // Kalau isi kolom berubah selama dicek, cek ulang isi yang baru.
+                if (result !is LockerManager.VerifyResult.Ok &&
+                    cleanCode(passwordField.text.toString()) != input) scheduleAutoSubmit()
                 when (result) {
                     is LockerManager.VerifyResult.Ok -> {
                         LockerPrefs.setUnlocked(this)
@@ -141,17 +192,26 @@ class LockerLockActivity : Activity() {
     }
 
     private fun finishUnlocked() {
+        unlocked = true
         Toast.makeText(this, "Terbuka", Toast.LENGTH_SHORT).show()
         setResult(LockerManager.RESULT_UNLOCKED)
         finish()
     }
 
     private fun setLoading(loading: Boolean) {
+        checking = loading
         progress.visibility = if (loading) View.VISIBLE else View.GONE
         submitBtn.isEnabled = !loading
     }
 
     private fun showStatus(msg: String) { statusText.text = msg }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(autoSubmit)
+        super.onDestroy()
+    }
+
+    private companion object { const val CODE_LENGTH = 10 }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 

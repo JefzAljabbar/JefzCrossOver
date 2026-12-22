@@ -66,7 +66,14 @@ object LockerManager {
 
     private fun fetchEntries(): List<Entry>? {
         val url = "https://raw.githubusercontent.com/${LockerConfig.REPO}/main/${LockerConfig.LICENSES_PATH}"
-        val text = httpGet(url) ?: return null
+        // API GitHub lebih cepat ter-update daripada raw (cache +-5 menit).
+        // Kalau API gagal (mis. kena limit), pakai raw sebagai cadangan.
+        val api = "https://api.github.com/repos/${LockerConfig.REPO}/contents/${LockerConfig.LICENSES_PATH}?ref=main"
+        val accept = "application/vnd.github.raw+json"
+        val token = LockerCrypto.reconstructIssuesToken()
+        // Pakai token dulu (limit 5000/jam), lalu tanpa token (60/jam per IP), terakhir raw.
+        val text = (if (token != null) httpGet(api, accept, token) else null)
+            ?: httpGet(api, accept) ?: httpGet(url) ?: return null
         val arr = JSONArray(text)
         val out = ArrayList<Entry>()
         for (i in 0 until arr.length()) {
@@ -181,10 +188,14 @@ object LockerManager {
         return sdf.format(Date())
     }
 
-    private fun httpGet(urlStr: String): String? {
+    private fun httpGet(urlStr: String, accept: String? = null, token: String? = null): String? {
         return try {
             val conn = URL(urlStr).openConnection() as HttpURLConnection
             conn.requestMethod = "GET"
+            conn.useCaches = false
+            conn.setRequestProperty("Cache-Control", "no-cache")
+            if (token != null) conn.setRequestProperty("Authorization", "Bearer $token")
+            if (accept != null) conn.setRequestProperty("Accept", accept)
             conn.connectTimeout = 8000
             conn.readTimeout = 8000
             if (conn.responseCode !in 200..299) { conn.disconnect(); return null }
