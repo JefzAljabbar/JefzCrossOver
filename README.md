@@ -17,6 +17,11 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 - Selector/skrip halaman YouTube (`PJS` di `Web.java`) bisa perlu disesuaikan bila YouTube mengubah halaman.
 
 ## Riwayat perubahan
+
+### v2.1.70
+- Tone diganti mesin Bass/Treble gaya Poweramp Equalizer (lihat `PORTING/CARA_PORTING.md`); knob kini persen, ada Bass Q & Treble Q.
+- Limiter: threshold 0 dB, attack 0, release 75 ms, bawaan On, trim -1 dB.
+- Perbaikan: auto-boost tersembunyi dari compressor; Tone kini tetap bekerja saat crossover mati.
 (Tambahkan entri baru di bagian ini setiap update; tidak ada file CHANGES terpisah.)
 
 ### v2.0.0

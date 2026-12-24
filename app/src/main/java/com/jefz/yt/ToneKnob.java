@@ -148,7 +148,7 @@ final class ToneKnob extends View {
         int t = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL;
         if (min < 0) t |= InputType.TYPE_NUMBER_FLAG_SIGNED;
         et.setInputType(t);
-        et.setText(String.format(Locale.US, step < 1 ? "%.1f" : "%.0f", value));
+        et.setText(String.format(Locale.US, step < 0.1f ? "%.2f" : step < 1 ? "%.1f" : "%.0f", value));
         et.setSelection(et.getText().length());
         new AlertDialog.Builder(getContext()).setTitle(title).setView(et)
                 .setPositiveButton(android.R.string.ok, (d, w) -> {
