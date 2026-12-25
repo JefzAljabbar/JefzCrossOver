@@ -1,11 +1,6 @@
 package com.rta.stereo
 
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.os.Build
-import com.jefz.tone.PaTone
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -28,13 +23,11 @@ object Rta {
     @JvmStatic fun miniView(a: android.app.Activity): android.view.View = miniRta(a)
     @JvmStatic fun init(c: Context) {
         if (ready) return
-        Store.init(c.applicationContext); PaTone.load(c.applicationContext); Engine.applyFft(); ready = true
-        val rx = object : BroadcastReceiver() {          // mode DVC: batas mengikuti volume media
-            override fun onReceive(x: Context, i: Intent) { if (PaTone.s.dvc) tone(x) }
+        Store.init(c.applicationContext); Engine.applyFft(); ready = true
+        val mig = c.applicationContext.getSharedPreferences("jmig", Context.MODE_PRIVATE)
+        if (!mig.getBoolean("lim171", false)) {        // v2.1.71: tanpa limiter (masih bisa dinyalakan di RTA)
+            Model.antiClip = false; Store.saveNow(); mig.edit().putBoolean("lim171", true).apply()
         }
-        val f = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
-        if (Build.VERSION.SDK_INT >= 33) c.applicationContext.registerReceiver(rx, f, Context.RECEIVER_EXPORTED)
-        else c.applicationContext.registerReceiver(rx, f)
     }
     private fun sp(c: Context) = c.getSharedPreferences("rta_app", Context.MODE_PRIVATE)
     @JvmStatic fun on(c: Context): Boolean = sp(c).getBoolean("on", true)
@@ -43,14 +36,6 @@ object Rta {
     @JvmStatic fun boot(c: Context) {
         init(c)
         if (on(c) && !Model.running) { Engine.uiVisible = false; Engine.start(null) }
-        else if (!Model.running && PaTone.s.enabled && !Eq.alive) Eq.init()
-    }
-    /** Card Tone berubah. */
-    @JvmStatic fun tone(c: Context) {
-        init(c); PaTone.load(c.applicationContext)
-        if (PaTone.s.enabled && !Eq.alive) Eq.init()
-        else if (!PaTone.s.enabled && !Model.running) Eq.release()
-        else Eq.request()
     }
     @JvmStatic fun power(c: Context, v: Boolean) {
         setOn(c, v)

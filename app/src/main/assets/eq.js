@@ -1,10 +1,11 @@
 (function(){if(window.jzEq)return;
-var S={enabled:true,chMode:0,freq:120,lowDb:0,highDb:0,limiter:false,leak:15,
-  rvOn:true,rvRoom:0,rvHf:0,rvDecay:1651,rvRatio:0.97,rvLevel:13,rvDiff:0,rvDens:100,sharp:true};
+var S={enabled:true,chMode:0,freq:120,lowDb:0,highDb:0,headDb:6,leak:15,
+  rvOn:true,rvRoom:0,rvHf:0,rvDecay:1651,rvRatio:0.97,rvLevel:13,rvDiff:0,rvDens:100,sharp:true,
+  tnOn:true,paBass:0,paTreble:0,tnBassF:90,tnTrebleF:10000,paBassQ:0.8,paTrebleQ:0.6};
 // Setelan terakhir disimpan di halaman, supaya WebView/halaman baru langsung memakai nilai yang benar.
 function load(o){for(var k in S)if(typeof o[k]===typeof S[k])S[k]=o[k];}
 try{load(JSON.parse(localStorage.getItem('jzEq'))||{})}catch(e){}
-var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: null, highG: null, lowC: null, highC: null, lowT: null, highT: null, lowX: null, highX: null, wired: '', dry: null, wet: null, rv: null, irKey: '', irTimer: 0, split: null, anIn: null, anCv: null, rvBad: 0, rvAt: 0, wasRun: false, mode: null, fir: null, firT: 0, merger: null, n: 0 };
+var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: null, highG: null, tone: null, out: null, lowT: null, highT: null, lowX: null, highX: null, wired: '', dry: null, wet: null, rv: null, irKey: '', irTimer: 0, split: null, anIn: null, anCv: null, rvBad: 0, rvAt: 0, wasRun: false, mode: null, fir: null, firT: 0, merger: null, n: 0 };
 
   // Crossover FIR "tajam" (brickwall, fase linear): redaman stopband FIR_ATT dB, zona transisi firWidth(fc) Hz.
   // Low + High = sinyal asli tertunda (jumlah rata), tetapi tiap band hampir tidak membawa isi band lawannya.
@@ -26,10 +27,85 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     return list;
   }
 	
-  function limiter(ctx) {
-    var c = ctx.createDynamicsCompressor();
-    c.threshold.value = -3; c.knee.value = 0; c.ratio.value = 20; c.attack.value = 0.002; c.release.value = 0.12;
-    return c;
+  // ---- Tone ala Poweramp Equalizer: dB = knob x dBmaks x |H(f)|. Bass (low-pass) di jalur SubBass, Treble (high-pass) di jalur MidHigh. ----
+  var TONE_N = 8192;                 // FIR fase linear, tunda TONE_N/2, sama di kedua jalur
+  function bq(hp, hz, q, fs) {
+    var fc = hz < Math.floor(fs / 2) ? Math.max(hz, 0) : Math.floor(fs / 2) - 1, w = fc * 2 * Math.PI / fs, c = Math.cos(w),
+      al = Math.sin(w) / (2 * Math.fround(q)), i = 1 / (al + 1), b0 = hp ? (c + 1) * 0.5 : (1 - c) * 0.5, b1 = hp ? -(c + 1) : 1 - c;
+    return [b0 * i, b1 * i, b0 * i, c * -2 * i, (1 - al) * i];
+  }
+  function bqMag(f, fs, k) {
+    var s = Math.sin(f * 2 * Math.PI / (2 * fs)), p = s * s, n = k[0] + k[1] + k[2], d = k[3] + 1 + k[4];
+    var num = k[0] * 16 * k[2] * p * p + (n * n - (k[1] * k[2] + k[0] * 4 * k[2] + k[0] * k[1]) * 4 * p);
+    var den = k[4] * 16 * p * p + (d * d - (k[3] * k[4] + (k[4] * 4 + k[3])) * 4 * p);
+    return Math.sqrt(Math.max(num / den, 0));
+  }
+  function fft(re, im) {
+    var n = re.length, i, j, t, len, p, m;
+    for (i = 1, j = 0; i < n; i++) {
+      for (m = n >> 1; j & m; m >>= 1) j ^= m;
+      j ^= m;
+      if (i < j) { t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+    }
+    for (len = 2; len <= n; len <<= 1) for (p = 0; p < len / 2; p++) {
+      var wr = Math.cos(-2 * Math.PI * p / len), wi = Math.sin(-2 * Math.PI * p / len);
+      for (i = p; i < n; i += len) {
+        j = i + len / 2;
+        var vr = re[j] * wr - im[j] * wi, vi = re[j] * wi + im[j] * wr;
+        re[j] = re[i] - vr; im[j] = im[i] - vi; re[i] += vr; im[i] += vi;
+      }
+    }
+  }
+  function toneKernel(knob, maxDb, hp, hz, q, fs) {
+    var N = TONE_N, re = new Float64Array(N), im = new Float64Array(N), out = new Float32Array(N), k = bq(hp, hz, q, fs);
+    var g = Math.max(0, Math.min(100, knob)) / 100 * maxDb, gate = Math.max(g / 20, 0.2);
+    for (var i = 0; i <= N / 2; i++) {
+      var v = g * bqMag(i * fs / N, fs, k);
+      re[i] = re[(N - i) % N] = dbToG(v > gate ? v : 0);
+    }
+    fft(re, im);
+    for (var n = 0; n < N; n++) out[n] = re[(n + N / 2) % N] / N * (0.5 - 0.5 * Math.cos(2 * Math.PI * n / N));
+    return out;
+  }
+  function tonePath(ctx) {
+    var t = { inp: ctx.createGain(), out: ctx.createGain(), dly: ctx.createDelay(1), cur: null, key: '' };
+    t.dly.delayTime.value = TONE_N / 2 / ctx.sampleRate;   // jalur kebocoran tetap sejajar waktu
+    return t;
+  }
+  function toneUpdate() {
+    if (!A.ctx) return;
+    var fs = A.ctx.sampleRate;
+    for (var i = 0; i < 2; i++) (function (hp) {
+      var t = A.tone[hp], knob = S.tnOn ? (hp ? S.paTreble : S.paBass) : 0,
+        hz = hp ? S.tnTrebleF : S.tnBassF, q = hp ? S.paTrebleQ : S.paBassQ, key = [knob, hz, q].join();
+      if (t.key === key) return;
+      t.key = key;
+      var c = A.ctx.createConvolver(), g = A.ctx.createGain(), old = t.cur, now = A.ctx.currentTime;
+      c.normalize = false; c.channelCount = 1; c.channelCountMode = 'explicit';
+      var buf = A.ctx.createBuffer(1, TONE_N, fs);
+      buf.getChannelData(0).set(toneKernel(knob, hp ? 15 : 22.5, !!hp, Math.round(hz), q, fs));
+      c.buffer = buf;
+      t.inp.connect(c); c.connect(g); g.connect(t.out);
+      t.cur = { c: c, g: g };
+      if (!old) return;
+      // konvolver baru butuh TONE_N sampel untuk terisi, baru dipindah (tanpa celah suara)
+      var at = now + TONE_N / fs;
+      g.gain.setValueAtTime(0, now); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(1, at + 0.05);
+      old.g.gain.setValueAtTime(1, at); old.g.gain.linearRampToValueAtTime(0, at + 0.05);
+      setTimeout(function () { try { t.inp.disconnect(old.c); old.c.disconnect(); old.g.disconnect(); } catch (e) {} }, 600);
+    })(i);
+  }
+
+  // Soft clip per channel (pengganti limiter): tanpa attack/release, di bawah -3 dBFS tidak diubah, puncak di atasnya dibulatkan.
+  function softClip(ctx) {
+    var n = 65536, c = new Float32Array(n + 1), K = 0.7, C = 0.985;
+    for (var i = 0; i <= n; i++) {
+      var x = (i / n * 2 - 1) * 8, a = Math.abs(x);
+      c[i] = a <= K ? x : (x < 0 ? -1 : 1) * (K + (C - K) * Math.tanh((a - K) / (C - K)));
+    }
+    var pre = ctx.createGain(), ws = ctx.createWaveShaper();
+    pre.gain.value = 1 / 8; ws.curve = c; ws.oversample = 'none'; pre.connect(ws);   // oversample membuat overshoot melewati 0 dBFS
+    return { inp: pre, out: ws };
   }
 
   function ensureGraph() {
@@ -63,27 +139,31 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     A.wasRun = ctx.state === 'running';
     A.lowG = ctx.createGain(); A.highG = ctx.createGain();
     A.lp[3].connect(A.lowG); A.hp[3].connect(A.highG);
-    A.lowC = limiter(ctx); A.highC = limiter(ctx);
+    A.tone = [tonePath(ctx), tonePath(ctx)];
     A.lowT = ctx.createGain(); A.highT = ctx.createGain();
     A.lpOut[3].connect(A.lowT); A.hpOut[3].connect(A.highT);
     A.lowX = ctx.createGain(); A.highX = ctx.createGain(); // kebocoran ke kanal seberang
     A.lowX.gain.value = A.highX.gain.value = S.leak / 100;
     A.an = ctx.createAnalyser(); A.an.fftSize = 8192; A.an.smoothingTimeConstant = 0.6;
     A.merger = ctx.createChannelMerger(2);
-    A.merger.connect(A.an);
-    A.merger.connect(ctx.destination);
+    var sp = ctx.createChannelSplitter(2);
+    A.out = ctx.createChannelMerger(2);
+    A.merger.connect(sp);
+    for (var ch = 0; ch < 2; ch++) { var sc = softClip(ctx); sp.connect(sc.inp, ch); sc.out.connect(A.out, 0, ch); }
+    A.out.connect(A.an);
+    A.out.connect(ctx.destination);
     wire(); params(); reverbOut(); buildReverb();
     return ctx;
   }
 
-  function wireBand(G, C, out, last, idxs, X) {
-    G.disconnect(); C.disconnect(); last.disconnect(); X.disconnect();
+  function wireBand(G, out, last, idxs, X, T) {
+    G.disconnect(); last.disconnect(); X.disconnect(); T.out.disconnect(); T.dly.disconnect();
     // Mode tajam: FIR sudah memisahkan, filter tambahan tidak dipakai (dulu membuat lubang di titik crossover saat L+R dijumlah).
-    var to = S.sharp ? last : out[0];
-    if (S.limiter) { G.connect(C); C.connect(to); }
-    else G.connect(to);
-    for (var i = 0; i < idxs.length; i++) last.connect(A.merger, 0, idxs[i]);
-    if (idxs.length < 2) { last.connect(X); X.connect(A.merger, 0, 1 - idxs[0]); } // Mono sudah ke dua kanal
+    G.connect(S.sharp ? last : out[0]);
+    last.connect(T.inp);
+    for (var i = 0; i < idxs.length; i++) T.out.connect(A.merger, 0, idxs[i]);
+    // Kebocoran diambil SEBELUM tone: boost Bass/Treble tidak ikut bocor ke kanal seberang.
+    if (idxs.length < 2) { last.connect(T.dly); T.dly.connect(X); X.connect(A.merger, 0, 1 - idxs[0]); } // Mono sudah ke dua kanal
   }
   // Bessel I0 untuk jendela Kaiser
   function i0(x) { var q = x * x / 4, s = 1, t = 1, k = 1; while (k < 300) { t *= q / (k * k); s += t; if (t < 1e-14 * s) break; k++; } return s; }
@@ -188,13 +268,13 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
   // Channel Mode. 0 Normal: low (sub+bass) -> R (index 1), mid/high -> L (index 0).
   // 1 Swap: kebalikannya. 2 Mono: crossover tetap bekerja, lalu low+high dijumlah ke KEDUA kanal (L = R).
   function wire() {
-    var key = S.chMode + '|' + S.limiter + '|' + S.sharp;
+    var key = S.chMode + '|' + S.sharp;
     if (A.wired === key) return; // jangan bongkar sambungan saat slider digeser (bunyi klik)
     A.wired = key;
     var lo = S.chMode === 2 ? [0, 1] : [S.chMode === 1 ? 0 : 1];
     var hi = S.chMode === 2 ? [0, 1] : [S.chMode === 1 ? 1 : 0];
-    wireBand(A.lowG, A.lowC, A.lpOut, A.lowT, lo, A.lowX);
-    wireBand(A.highG, A.highC, A.hpOut, A.highT, hi, A.highX);
+    wireBand(A.lowG, A.lpOut, A.lowT, lo, A.lowX, A.tone[0]);
+    wireBand(A.highG, A.hpOut, A.highT, hi, A.highX, A.tone[1]);
   }
   // ---- FIR tajam: dibangun ulang (dengan crossfade) saat frekuensi berubah ----
   function firBuild() {
@@ -268,10 +348,11 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     // Room + Reverb Level; -19 dB = kalibrasi supaya 0/+13 menghasilkan wet sekitar -6 dB.
     A.wet.gain.setTargetAtTime(S.rvOn && S.rvRoom > -90 ? dbToG(S.rvRoom + S.rvLevel - 19) : 0, t, 0.02);
     A.dry.gain.value = S.enabled ? 1 : 0;
-    // Ruang aman setelah filter: overshoot filter curam tidak boleh sampai clipping.
-    var trim = dbToG(S.limiter ? -5 : 0);
+    // Headroom: sama untuk kedua jalur, keseimbangan SubBass/MidHigh tidak berubah.
+    var trim = dbToG(-S.headDb);
     A.lowT.gain.setTargetAtTime(trim, t, 0.02);
     A.highT.gain.setTargetAtTime(trim, t, 0.02);
+    clearTimeout(A.tnTimer); if (!A.tone[0].cur) toneUpdate(); else A.tnTimer = setTimeout(toneUpdate, 90);
   }
 
   function route(src) {

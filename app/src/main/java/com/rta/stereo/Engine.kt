@@ -1,7 +1,5 @@
 package com.rta.stereo
 
-import com.jefz.tone.PaTone
-import com.jefz.tone.ToneEngine
 import android.annotation.SuppressLint
 import android.media.*
 import android.media.audiofx.DynamicsProcessing
@@ -216,20 +214,19 @@ object Engine {
     }
 
     fun start(p: MediaProjection?) {
-        stop(false); run = true; proj = p
+        stop(); run = true; proj = p
         Model.running = true
         Eq.init(); Fx.apply()
         restartIn(); startOut(); startBands()
     }
 
-    fun stop(keepTone: Boolean = true) {
+    fun stop() {
         run = false; inGen++; bandGen++
         Gen.stop()
         try { proj?.stop() } catch (_: Throwable) {}
         proj = null
         Eq.release(); Fx.release()
         Model.running = false
-        if (keepTone && PaTone.s.enabled) Eq.init()   // Tone tetap jalan walau RTA OFF
     }
 
     fun applyFft() { inAn.configure(Model.fftSize, Model.fftWin); for (a in outAn) a.configure(Model.fftSize, Model.fftWin); for (a in refAn) a.configure(Model.fftSize, Model.fftWin) }
@@ -404,32 +401,36 @@ object Eq {
     private val mbKnee = floatArrayOf(8f, 6f, 6f, 6f, 6f)
     private val mbPost = floatArrayOf(3.0f, 2.5f, 0f, 2.0f, 0f)          // makeup dB * enhDyn
     private var full = false
-    private const val PB = ToneEngine.BANDS
-    /** Band 40 (Enhance) yang menaungi tiap band 300. */
-    private val band40 = IntArray(PB) { i -> edges.indexOfFirst { it >= PaTone.freqs[i] }.let { if (it < 0) NB - 1 else it } }
     private val lastPre = Array(2) { FloatArray(NB) { Float.NaN } }
-    private val lastPost = arrayOfNulls<FloatArray>(2)
+    private val lastPost = Array(2) { FloatArray(NB) { Float.NaN } }
     private val lastMbc = Array(2) { FloatArray(MB) { Float.NaN } }
-    private val lastMbcOn = arrayOfNulls<Boolean>(2)
-    private val lastLim = arrayOfNulls<List<Float>>(2)
+    private val lastLim = Array(2) { FloatArray(2) { Float.NaN } }
     private val lastIn = FloatArray(2) { Float.NaN }
-    val alive get() = dp != null || eq != null
     private fun chg(old: Float, v: Float) = old.isNaN() || abs(old - v) > 0.005f
-    private fun resetCache() { for (c in 0..1) { lastPre[c].fill(Float.NaN); lastPost[c] = null; lastMbc[c].fill(Float.NaN); lastMbcOn[c] = null; lastLim[c] = null; lastIn[c] = Float.NaN } }
+    private fun resetCache() { for (c in 0..1) { lastPre[c].fill(Float.NaN); lastPost[c].fill(Float.NaN); lastMbc[c].fill(Float.NaN); lastLim[c].fill(Float.NaN); lastIn[c] = Float.NaN } }
     var enhStatus by mutableStateOf("")
 
     private fun mbcBand(b: Int, a: Float) = DynamicsProcessing.MbcBand(true, mbcCut[b], mbAtk[b], mbRel[b], 1f + mbRat[b] * a, mbThr[b], mbKnee[b], -90f, 1f, 0f, mbPost[b] * a)
 
-    /** PreEQ 40 = kurva RTA · MBC = Enhance · PostEQ 300 = Enhance + Tone Poweramp · Limiter. Frame 4096 seperti Poweramp. */
     private fun build(withEnh: Boolean): DynamicsProcessing {
-        val cfg = DynamicsProcessing.Config.Builder(
-            DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2, true, NB, withEnh, if (withEnh) MB else 0, true, PB, true)
-            .setPreferredFrameDuration(4096 * 1000f / PaTone.sampleRate).build()
+        val cfg = if (withEnh) DynamicsProcessing.Config.Builder(
+            DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2, true, NB, true, MB, true, NB, true).build()
+        else DynamicsProcessing.Config.Builder(
+            DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2, true, NB, false, 0, false, 0, false).build()
         val d = DynamicsProcessing(0, 0, cfg)
         for (c in 0..1) {
             val e = DynamicsProcessing.Eq(true, true, NB)
             for (b in 0 until NB) e.setBand(b, DynamicsProcessing.EqBand(true, edges[b], 0f))
             d.setPreEqByChannelIndex(c, e)
+            if (withEnh) {
+                val m = DynamicsProcessing.Mbc(true, true, MB)
+                for (b in 0 until MB) m.setBand(b, mbcBand(b, 0f))
+                d.setMbcByChannelIndex(c, m)
+                val pe = DynamicsProcessing.Eq(true, true, NB)
+                for (b in 0 until NB) pe.setBand(b, DynamicsProcessing.EqBand(true, edges[b], 0f))
+                d.setPostEqByChannelIndex(c, pe)
+                d.setLimiterByChannelIndex(c, DynamicsProcessing.Limiter(true, Model.antiClip, c, 1f, 90f, 20f, Model.limCeil, 0f))
+            }
         }
         return d
     }
@@ -449,11 +450,10 @@ object Eq {
             } catch (t2: Throwable) { status = "EQ gagal: ${t2.message}" }
         }
         push()
+        applyPower()
     }
 
-    private fun wanted() = (Model.running && Model.power) || PaTone.s.enabled
-    fun applyPower() { request() }
-    private fun enable() { try { dp?.setEnabled(wanted()) } catch (_: Throwable) {}; try { eq?.setEnabled(Model.power) } catch (_: Throwable) {} }
+    fun applyPower() { try { dp?.setEnabled(Model.power) } catch (_: Throwable) {}; try { eq?.setEnabled(Model.power) } catch (_: Throwable) {} }
 
     fun release() {
         try { dp?.release() } catch (_: Throwable) {}
@@ -468,48 +468,36 @@ object Eq {
         ex.execute { while (dirty) { dirty = false; push() }; busy = false }
     }
 
-    private fun pushMbc(d: DynamicsProcessing, c: Int, on: Boolean) {
+    private fun pushEnh(d: DynamicsProcessing, c: Int) {
         val par = if (Model.stereo) c else 0
-        if (lastMbcOn[c] != on) {          // Enhance mati = MBC dimatikan, sama dengan Poweramp
-            val m = DynamicsProcessing.Mbc(true, on, MB)
-            for (b in 0 until MB) m.setBand(b, mbcBand(b, 0f))
-            d.setMbcByChannelIndex(c, m); lastMbcOn[c] = on; lastMbc[c].fill(0f)
-        }
+        val on = Model.enhOn
         for (b in 0 until MB) {                                   // band yang dimatikan di Tone kanal ini: kompresor netral
-            val dv = if (on && toneAlpha(par, mbcMid[b]) > 0.5f) Model.enhDyn else 0f
+            val act = on && toneAlpha(par, mbcMid[b]) > 0.5f
+            val dv = if (act) Model.enhDyn else 0f
             if (chg(lastMbc[c][b], dv)) { d.setMbcBandByChannelIndex(c, b, mbcBand(b, dv)); lastMbc[c][b] = dv }
+        }
+        for (b in 0 until NB) {
+            val g = enhDb(c, centers[b]).coerceIn(-80f, 60f)
+            if (chg(lastPost[c][b], g)) { d.setPostEqBandByChannelIndex(c, b, DynamicsProcessing.EqBand(true, edges[b], g)); lastPost[c][b] = g }
+        }
+        val l0 = if (Model.antiClip) 1f else 0f; val l1 = Model.limCeil
+        if (chg(lastLim[c][0], l0) || chg(lastLim[c][1], l1)) {
+            d.setLimiterByChannelIndex(c, DynamicsProcessing.Limiter(true, Model.antiClip, c, 1f, 90f, 20f, l1, 0f))   // tiap kanal terpisah (grup c)
+            lastLim[c][0] = l0; lastLim[c][1] = l1
         }
     }
 
     fun push() {
         try {
-            val rta = Model.running && Model.power
-            val t = PaTone.s.copy(preampDb = if (rta) Model.pre + Model.gain else 0f)
             dp?.let { d ->
-                val tone = ToneEngine.curve(t, PaTone.sampleRate, PaTone.freqs)
-                val head = if (t.enabled) ToneEngine.headroomDb(t) else 0f
                 for (c in 0..1) {
                     for (b in 0 until NB) {
-                        val g = if (rta) curveDb(c, centers[b]).coerceIn(-80f, 60f) else 0f
+                        val g = curveDb(c, centers[b]).coerceIn(-80f, 60f)
                         if (chg(lastPre[c][b], g)) { d.setPreEqBandByChannelIndex(c, b, DynamicsProcessing.EqBand(true, edges[b], g)); lastPre[c][b] = g }
                     }
-                    val gi = (if (rta) outGain(c) else 0f) + head
+                    val gi = outGain(c)
                     if (chg(lastIn[c], gi)) { d.setInputGainbyChannel(c, gi); lastIn[c] = gi }
-                    if (full) pushMbc(d, c, rta && Model.enhOn)
-                    val post = FloatArray(PB) { i -> ((if (rta && full) enhDb(c, centers[band40[i]]) else 0f) + tone[i]).coerceIn(-80f, 60f) }
-                    if (!post.contentEquals(lastPost[c])) {
-                        val pe = DynamicsProcessing.Eq(true, true, PB)
-                        for (i in 0 until PB) pe.setBand(i, DynamicsProcessing.EqBand(true, PaTone.freqs[i], post[i]))
-                        d.setPostEqByChannelIndex(c, pe); lastPost[c] = post
-                    }
-                    // enabled, linkGroup, attack, release, ratio, threshold
-                    val lim = if (t.enabled) listOf(1f, 0f, 1.0e-6f, if (t.dvc) 75f else 175f, 768f,
-                        if (t.dvc) -(t.preampDb + t.volumeDb) - 5f else -3.5f)
-                    else listOf(if (rta && full && Model.antiClip) 1f else 0f, c.toFloat(), 1f, 90f, 20f, Model.limCeil)
-                    if (lim != lastLim[c]) {
-                        d.setLimiterByChannelIndex(c, DynamicsProcessing.Limiter(true, lim[0] > 0f, lim[1].toInt(), lim[2], lim[3], lim[4], lim[5], 0f))
-                        lastLim[c] = lim
-                    }
+                    if (full) pushEnh(d, c)
                 }
             }
             eq?.let { e ->
@@ -520,7 +508,6 @@ object Eq {
                     e.setBandLevel(b.toShort(), (g * 100).toInt().coerceIn(r[0].toInt(), r[1].toInt()).toShort())
                 }
             }
-            enable()
         } catch (_: Throwable) {}
     }
 }

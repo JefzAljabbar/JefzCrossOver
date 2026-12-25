@@ -104,7 +104,7 @@ object Model {
     var enhAir by mutableFloatStateOf(2f)       // dB, shelf 9 kHz ke atas
     var enhSubsonic by mutableFloatStateOf(25f) // Hz, high-pass pembuang infrasonik (0 = mati)
     var enhDyn by mutableFloatStateOf(0.7f)     // 0..1, kekuatan kompresor multiband (attack lambat = transient lolos)
-    var antiClip by mutableStateOf(true)        // limiter anti-clipping dari sisi HP
+    var antiClip by mutableStateOf(false)        // limiter anti-clipping dari sisi HP
     var limCeil by mutableFloatStateOf(-1f)     // dBFS
 }
 
@@ -217,7 +217,7 @@ fun resetLevel() { Model.pre = 0f; Model.gain = 0f; Model.balance = 0f; Eq.reque
 fun resetStereo() { Model.stereo = true; Model.rev++; Eq.request() }
 fun resetEnhance() {
     Model.enhOn = true; Model.enhSub = 7f; Model.enhPunch = 4.5f; Model.enhMud = -3.5f; Model.enhTak = 4f; Model.enhPres = 2.5f
-    Model.enhAir = 2f; Model.enhSubsonic = 25f; Model.enhDyn = 0.7f; Model.antiClip = true; Model.limCeil = -1f; Eq.request()
+    Model.enhAir = 2f; Model.enhSubsonic = 25f; Model.enhDyn = 0.7f; Model.antiClip = false; Model.limCeil = -1f; Eq.request()
 }
 fun resetTone() { resetLevel(); resetToneCh(0); resetToneCh(1) }
 fun setPower(on: Boolean) { Model.power = on; Eq.applyPower(); if (!on) { Gen.stop(); Model.genMode = 0 } }

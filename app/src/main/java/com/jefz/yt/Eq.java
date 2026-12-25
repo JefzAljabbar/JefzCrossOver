@@ -65,7 +65,10 @@ final class Eq {
         try {
             return new JSONObject().put("enabled", b(c, "enabled", true)).put("chMode", chMode(c))
                     .put("freq", f(c, "freq", 120)).put("lowDb", f(c, "lowDb", 0)).put("highDb", f(c, "highDb", 0))
-                    .put("limiter", b(c, "limiter", false)).put("sharp", b(c, "sharp", true)).put("leak", f(c, "leak", 15))
+                    .put("headDb", f(c, "headDb", 6)).put("sharp", b(c, "sharp", true)).put("leak", f(c, "leak", 15))
+                    .put("tnOn", b(c, "tnOn", true)).put("paBass", f(c, "paBass", 0)).put("paTreble", f(c, "paTreble", 0))
+                    .put("tnBassF", f(c, "tnBassF", 90)).put("tnTrebleF", f(c, "tnTrebleF", 10000))
+                    .put("paBassQ", Math.round(f(c, "paBassQ", 0.8f) * 100) / 100.0).put("paTrebleQ", Math.round(f(c, "paTrebleQ", 0.6f) * 100) / 100.0)
                     .put("rvOn", b(c, "rvOn", true)).put("rvRoom", f(c, "rvRoom", 0)).put("rvHf", f(c, "rvHf", 0))
                     .put("rvDecay", f(c, "rvDecay", 1651)).put("rvRatio", Math.round(f(c, "rvRatio", 0.97f) * 100) / 100.0)
                     .put("rvLevel", f(c, "rvLevel", 13)).put("rvDiff", f(c, "rvDiff", 0)).put("rvDens", f(c, "rvDens", 100))
@@ -78,8 +81,5 @@ final class Eq {
         return "window.jzEq&&jzEq(" + JSONObject.quote(json(c)) + ");window.jz&&(jz.ab=" + (adblock ? 1 : 0) + ")";
     }
 
-    static void sync(Context c) {
-        Web.evalAll(syncJs(c));
-        try { com.rta.stereo.Rta.tone(c); } catch (Throwable ignored) { }
-    }
+    static void sync(Context c) { Web.evalAll(syncJs(c)); }
 }

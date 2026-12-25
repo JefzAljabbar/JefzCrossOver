@@ -158,3 +158,11 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 - DP global digabung dengan RTA: PreEQ 40 = kurva RTA, MBC = Enhance (mati bila Enhance Off), PostEQ 300 = Enhance + Tone. Tone tetap jalan walau RTA OFF.
 - Mode DVC hanya meniru hitungan batas boost/limiter; pengatur volume DVC asli Poweramp tidak diporting.
 - Selama Tone aktif, efeknya global (app lain ikut kena) dan limiter Tone menggantikan limiter RTA.
+
+### v2.1.71 (menggantikan cara kerja Tone di v2.1.70)
+- **Tone dipindah dari `DynamicsProcessing` ke jalur crossover (`eq.js`)**: Bass hanya SubBass, Treble hanya MidHigh, ikut Normal/Swap/Mono. Rumus dan angka kurva Poweramp tetap (FIR fase linear 8192 tap, tunda tambahan ±85 ms). Saat Crossover dimatikan, Tone ikut mati.
+- **Limiter Web Audio dihapus**, diganti soft clip per channel (tanpa attack/release, transparan di bawah −3 dBFS, plafon −0,13 dBFS).
+- **Headroom (0–18 dB, bawaan 6)** di kartu "Gain & headroom" menggantikan Smooth Gain, Headroom −6 dB, dan Mode DVC. Berlaku sama untuk kedua jalur.
+- Kebocoran crossover diambil sebelum Tone, jadi boost tidak ikut bocor.
+- `Engine.kt` RTA kembali seperti v2.1.69. Limiter RTA bawaan OFF (dimatikan sekali saat update, bisa dinyalakan lagi).
+- EQ/Enhance RTA diproses **setelah** soft clip: kurva RTA yang dinaikkan masih bisa clipping.
