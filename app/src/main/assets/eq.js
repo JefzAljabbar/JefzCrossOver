@@ -1,56 +1,10 @@
 (function(){if(window.jzEq)return;
-// Tone Bass/Treble gaya Poweramp Equalizer build-1028 (implementasi sendiri, Web Audio).
-// dB(f) = gainBass * |LP(f)| + gainTreble * |HP(f)|, LP/HP = biquad RBJ orde 2.
-var PA_TONE = { bassF: 90, bassQ: 0.8, trebF: 10000, trebQ: 0.6, bassDb: 22.5, trebBoostDb: 15, trebCutDb: 9.75 };
-// p = {b:-1..1, t:-1..1, bf, bq, tf, tq}
-function paGains(p) { return { b: p.b * PA_TONE.bassDb, t: p.t * (p.t < 0 ? PA_TONE.trebCutDb : PA_TONE.trebBoostDb) }; }
-function paMag(hp, f0, q, f, fs) {
-  var w0 = 2 * Math.PI * Math.min(f0, fs * 0.49) / fs, c = Math.cos(w0), al = Math.sin(w0) / (2 * q);
-  var b1 = hp ? -(1 + c) : 1 - c, b0 = Math.abs(b1) / 2, a0 = 1 + al, a1 = -2 * c, a2 = 1 - al;
-  var w = 2 * Math.PI * f / fs, c1 = Math.cos(w), s1 = Math.sin(w), c2 = Math.cos(2 * w), s2 = Math.sin(2 * w);
-  var nr = b0 + b1 * c1 + b0 * c2, ni = b1 * s1 + b0 * s2, dr = a0 + a1 * c1 + a2 * c2, di = a1 * s1 + a2 * s2;
-  return Math.sqrt((nr * nr + ni * ni) / (dr * dr + di * di));
-}
-function paToneDb(p, f, fs) { var g = paGains(p); return g.b * paMag(false, p.bf, p.bq, f, fs) + g.t * paMag(true, p.tf, p.tq, f, fs); }
-function paFft(re, im, inv) {
-  var n = re.length, i, j = 0, k, m, t;
-  for (i = 1; i < n; i++) {
-    for (m = n >> 1; j & m; m >>= 1) j ^= m; j |= m;
-    if (i < j) { t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
-  }
-  for (m = 2; m <= n; m <<= 1) {
-    var a = (inv ? 2 : -2) * Math.PI / m;
-    for (k = 0; k < m / 2; k++) {
-      var wr = Math.cos(a * k), wi = Math.sin(a * k);
-      for (i = k; i < n; i += m) {
-        j = i + m / 2;
-        var xr = re[j] * wr - im[j] * wi, xi = re[j] * wi + im[j] * wr;
-        re[j] = re[i] - xr; im[j] = im[i] - xi; re[i] += xr; im[i] += xi;
-      }
-    }
-  }
-  if (inv) for (i = 0; i < n; i++) { re[i] /= n; im[i] /= n; }
-}
-// Impulse response fase-minimum (tanpa tunda tambahan) yang magnitudonya = kurva di atas.
-function paToneIR(p, fs) {
-  var N = 32768, L = 8192, re = new Float64Array(N), im = new Float64Array(N), k;
-  for (k = 0; k <= N / 2; k++) { re[k] = paToneDb(p, k * fs / N, fs) * Math.LN10 / 20; if (k && k < N / 2) re[N - k] = re[k]; }
-  paFft(re, im, true);
-  for (k = 1; k < N; k++) { if (k < N / 2) re[k] *= 2; else if (k > N / 2) re[k] = 0; im[k] = 0; }
-  im[0] = 0; paFft(re, im, false);
-  for (k = 0; k < N; k++) { var e = Math.exp(re[k]), ph = im[k]; re[k] = e * Math.cos(ph); im[k] = e * Math.sin(ph); }
-  paFft(re, im, true);
-  var h = new Float32Array(L), F = L / 4;
-  for (k = 0; k < L; k++) h[k] = re[k] * (k < L - F ? 1 : 0.5 + 0.5 * Math.cos(Math.PI * (k - (L - F)) / F));
-  return h;
-}
-var S={enabled:true,chMode:0,freq:120,lowDb:0,highDb:0,limiter:true,leak:15,
-  rvOn:true,rvRoom:0,rvHf:0,rvDecay:1651,rvRatio:0.97,rvLevel:13,rvDiff:0,rvDens:100,sharp:true,
-  tnOn:true,tnB:0,tnT:0,tnBassF:90,tnTrebleF:10000,tnBassQ:0.8,tnTrebleQ:0.6};
+var S={enabled:true,chMode:0,freq:120,lowDb:0,highDb:0,limiter:false,leak:15,
+  rvOn:true,rvRoom:0,rvHf:0,rvDecay:1651,rvRatio:0.97,rvLevel:13,rvDiff:0,rvDens:100,sharp:true};
 // Setelan terakhir disimpan di halaman, supaya WebView/halaman baru langsung memakai nilai yang benar.
 function load(o){for(var k in S)if(typeof o[k]===typeof S[k])S[k]=o[k];}
 try{load(JSON.parse(localStorage.getItem('jzEq'))||{})}catch(e){}
-var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: null, highG: null, lowC: null, highC: null, lowT: null, highT: null, lowX: null, highX: null, wired: '', dry: null, wet: null, rv: null, irKey: '', irTimer: 0, split: null, tn: null, tnKey: '', tnT: 0, byp: null, anIn: null, anCv: null, rvBad: 0, rvAt: 0, wasRun: false, mode: null, fir: null, firT: 0, merger: null, n: 0 };
+var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: null, highG: null, lowC: null, highC: null, lowT: null, highT: null, lowX: null, highX: null, wired: '', dry: null, wet: null, rv: null, irKey: '', irTimer: 0, split: null, anIn: null, anCv: null, rvBad: 0, rvAt: 0, wasRun: false, mode: null, fir: null, firT: 0, merger: null, n: 0 };
 
   // Crossover FIR "tajam" (brickwall, fase linear): redaman stopband FIR_ATT dB, zona transisi firWidth(fc) Hz.
   // Low + High = sinyal asli tertunda (jumlah rata), tetapi tiap band hampir tidak membawa isi band lawannya.
@@ -74,7 +28,7 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
 	
   function limiter(ctx) {
     var c = ctx.createDynamicsCompressor();
-    c.threshold.value = 0; c.knee.value = 0; c.ratio.value = 20; c.attack.value = 0; c.release.value = 0.075;
+    c.threshold.value = -3; c.knee.value = 0; c.ratio.value = 20; c.attack.value = 0.002; c.release.value = 0.12;
     return c;
   }
 
@@ -93,10 +47,10 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     // Reverb dipasang SEBELUM crossover: ekor gema ikut dipisah, jadi tidak bocor antar kanal.
     A.dry = ctx.createGain(); A.wet = ctx.createGain(); A.wet.gain.value = 0;
     var bus = ctx.createGain();
-    A.bus = bus; mono.connect(A.dry); A.dry.connect(bus); A.wet.connect(bus);
-    // Tone Poweramp SESUDAH reverb, SEBELUM crossover. Crossover mengambil sinyal dari A.split.
-    A.split = ctx.createGain(); A.tn = null; A.tnKey = '';
-    A.byp = limiter(ctx); // jalur saat crossover mati
+    A.bus = bus; mono.connect(A.dry); A.dry.connect(bus);
+    // Tone (Bass/Treble) kini di DynamicsProcessing native (mesin Poweramp). Crossover mengambil sinyal dari A.split.
+    A.split = ctx.createGain();
+    bus.connect(A.split);
     // Pengawas reverb: bandingkan sinyal masuk (mono) dengan keluaran konvolver.
     A.anIn = ctx.createAnalyser(); A.anIn.fftSize = 2048; mono.connect(A.anIn);
     A.anCv = ctx.createAnalyser(); A.anCv.fftSize = 2048;
@@ -116,7 +70,9 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     A.lowX.gain.value = A.highX.gain.value = S.leak / 100;
     A.an = ctx.createAnalyser(); A.an.fftSize = 8192; A.an.smoothingTimeConstant = 0.6;
     A.merger = ctx.createChannelMerger(2);
-    wire(); params(); outRoute(); toneUpdate(); buildReverb();
+    A.merger.connect(A.an);
+    A.merger.connect(ctx.destination);
+    wire(); params(); reverbOut(); buildReverb();
     return ctx;
   }
 
@@ -224,36 +180,9 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     if (pin > 0.002 && pcv < 1e-8) A.rvBad++; else A.rvBad = 0;
     if (A.rvBad >= 4 && Date.now() - A.rvAt > 5000) { A.rvAt = Date.now(); buildReverb(true); }
   }
-  // Ganti filter tone dengan crossfade supaya tidak klik. Knob 0 / mati = lewat langsung (bit asli).
-  function toneUpdate() {
-    if (!A.ctx) return;
-    var ctx = A.ctx, p = { b: S.tnB / 100, t: S.tnT / 100, bf: S.tnBassF, bq: S.tnBassQ, tf: S.tnTrebleF, tq: S.tnTrebleQ };
-    var flat = !S.tnOn || (!p.b && !p.t), key = flat ? 'flat' : JSON.stringify(p);
-    if (A.tn && A.tnKey === key) return;
-    var node, g = ctx.createGain(), t = ctx.currentTime, old = A.tn;
-    if (flat) node = ctx.createGain();
-    else {
-      var h = paToneIR(p, ctx.sampleRate), buf = ctx.createBuffer(1, h.length, ctx.sampleRate);
-      buf.getChannelData(0).set(h);
-      node = ctx.createConvolver(); node.normalize = false; node.buffer = buf;
-    }
-    A.bus.connect(node); node.connect(g); g.connect(A.split);
-    g.gain.setValueAtTime(old ? 0 : 1, t); if (old) g.gain.linearRampToValueAtTime(1, t + 0.05);
-    A.tn = { node: node, g: g }; A.tnKey = key;
-    if (!old) return;
-    old.g.gain.setValueAtTime(1, t); old.g.gain.linearRampToValueAtTime(0, t + 0.05);
-    setTimeout(function () { try { A.bus.disconnect(old.node); } catch (e) {} try { old.node.disconnect(); old.g.disconnect(); } catch (e) {} }, 250);
-  }
-  // Crossover aktif: keluaran dari merger. Mati: stereo asli -> tone -> limiter -> speaker.
-  function outRoute() {
-    var d = A.ctx.destination;
-    A.merger.disconnect(); try { A.split.disconnect(A.byp); } catch (e) {} A.byp.disconnect();
-    if (S.enabled) { A.merger.connect(A.an); A.merger.connect(d); }
-    else { A.split.connect(A.byp); A.byp.connect(d); A.byp.connect(A.an); }
-  }
   function reverbOut() {
     A.wet.disconnect();
-    A.wet.connect(A.bus);
+    A.wet.connect(S.enabled ? A.bus : A.ctx.destination);
   }
 
   // Channel Mode. 0 Normal: low (sub+bass) -> R (index 1), mid/high -> L (index 0).
@@ -334,14 +263,13 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     var k = Math.max(0, Math.min(1, S.leak / 100)); // 0 = anti bocor, 1 = mono (L = R)
     A.lowX.gain.setTargetAtTime(k, t, 0.02); A.highX.gain.setTargetAtTime(k, t, 0.02);
     applyMode();
-    clearTimeout(A.tnT); A.tnT = setTimeout(toneUpdate, 60);
     A.lowG.gain.setTargetAtTime(dbToG(S.lowDb), t, 0.02);
     A.highG.gain.setTargetAtTime(dbToG(S.highDb), t, 0.02);
     // Room + Reverb Level; -19 dB = kalibrasi supaya 0/+13 menghasilkan wet sekitar -6 dB.
     A.wet.gain.setTargetAtTime(S.rvOn && S.rvRoom > -90 ? dbToG(S.rvRoom + S.rvLevel - 19) : 0, t, 0.02);
     A.dry.gain.value = S.enabled ? 1 : 0;
     // Ruang aman setelah filter: overshoot filter curam tidak boleh sampai clipping.
-    var trim = dbToG(S.limiter ? -1 : 0);
+    var trim = dbToG(S.limiter ? -5 : 0);
     A.lowT.gain.setTargetAtTime(trim, t, 0.02);
     A.highT.gain.setTargetAtTime(trim, t, 0.02);
   }
@@ -349,8 +277,8 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
   function route(src) {
     try { src.disconnect(); } catch (e) {}
     if (S.enabled) { src.connect(A.mono); return; }
-    src.connect(A.bus);
-    if (S.rvOn) src.connect(A.mono); // hanya untuk reverb; dry mono bergain 0
+    src.connect(A.ctx.destination); src.connect(A.an);
+    if (S.rvOn) src.connect(A.mono); // crossover mati: suara asli tetap stereo, reverb ditambahkan
   }
   function routeAll() {
     var vs = document.getElementsByTagName('video');
@@ -400,6 +328,6 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
   
 window.jzEq=function(str){try{var was=S.enabled+'|'+S.rvOn,wasRv=S.rvOn;load(JSON.parse(str));
 try{localStorage.setItem('jzEq',JSON.stringify(S))}catch(e){}
-if(A.ctx){wire();params();if(was!==S.enabled+'|'+S.rvOn){outRoute();routeAll()}
+if(A.ctx){wire();params();if(was!==S.enabled+'|'+S.rvOn){reverbOut();routeAll()}
 clearTimeout(A.irTimer);A.irTimer=setTimeout(function(){buildReverb(!wasRv&&S.rvOn)},150)}tryHook()}catch(e){}};
 })();

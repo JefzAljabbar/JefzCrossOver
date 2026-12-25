@@ -17,11 +17,6 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 - Selector/skrip halaman YouTube (`PJS` di `Web.java`) bisa perlu disesuaikan bila YouTube mengubah halaman.
 
 ## Riwayat perubahan
-
-### v2.1.70
-- Tone diganti mesin Bass/Treble gaya Poweramp Equalizer (lihat `PORTING/CARA_PORTING.md`); knob kini persen, ada Bass Q & Treble Q.
-- Limiter: threshold 0 dB, attack 0, release 75 ms, bawaan On, trim -1 dB.
-- Perbaikan: auto-boost tersembunyi dari compressor; Tone kini tetap bekerja saat crossover mati.
 (Tambahkan entri baru di bagian ini setiap update; tidak ada file CHANGES terpisah.)
 
 ### v2.0.0
@@ -155,3 +150,11 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 - Shorts di hasil pencarian jadi satu baris geser ke samping.
 - Back di tampilan Queue menutup Queue dulu, baru Back berikutnya jadi mini player.
 - Motion (`Motion.java`): ease-out, stagger 50 ms, tekan 0.96 + pegas, 200–300 ms, menu/panel/dialog muncul dari tombolnya.
+
+### v2.1.70
+- **Card Tone memakai mesin Tone ala Poweramp Equalizer build-1028** (`com/jefz/tone/`): bass = low-pass, treble = high-pass, `dB = knob × dB_maks × |H(f)|` (bass 22.5, treble 15), 300 band `DynamicsProcessing`, frame 4096, knob 0–100% (hanya boost).
+- Bawaan: Bass 90 Hz Q 0.8, Treble 10 kHz Q 0.6, Smooth Gain On, Headroom −6 dB On, DVC Off. Limiter tanpa DVC: −3.5 dB, release 175 ms, rasio 768, stereo terhubung.
+- **Routing Mono → CrossOver → R/L di `eq.js` tidak diubah.** Rak shelf lama dicabut. Tone kini diproses di DP global, sama rata untuk L dan R (linear, hasil kurvanya sama dengan sebelum crossover).
+- DP global digabung dengan RTA: PreEQ 40 = kurva RTA, MBC = Enhance (mati bila Enhance Off), PostEQ 300 = Enhance + Tone. Tone tetap jalan walau RTA OFF.
+- Mode DVC hanya meniru hitungan batas boost/limiter; pengatur volume DVC asli Poweramp tidak diporting.
+- Selama Tone aktif, efeknya global (app lain ikut kena) dan limiter Tone menggantikan limiter RTA.

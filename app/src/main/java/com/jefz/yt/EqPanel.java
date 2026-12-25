@@ -147,11 +147,14 @@ public class EqPanel extends ScrollView {
         col.addView(pane("Volume master", "vol", false, null,
                 label("Terhubung ke volume media HP", 12), big, vol, rs));
 
-        col.addView(pane("Tone", "tone", true, cardReset("Tone", "tnOn", "tnB", "tnT", "tnBass", "tnTreble", "tnBassF", "tnTrebleF", "tnBassQ", "tnTrebleQ"),
-                toggle("Tone aktif", "Mesin Bass/Treble gaya Poweramp, sebelum crossover", "tnOn", true),
-                row2(knob("Bass", "tnB", -100, 100, 1, 0, true, 112), knob("Treble", "tnT", -100, 100, 1, 0, true, 112)),
+        col.addView(pane("Tone", "tone", true, cardReset("Tone", "tnOn", "paBass", "paTreble", "tnBassF", "tnTrebleF", "paBassQ", "paTrebleQ", "paSmooth", "paHead", "paDvc"),
+                toggle("Tone aktif", "Mesin Poweramp: 300 band DynamicsProcessing", "tnOn", true),
+                row2(knob("Bass", "paBass", 0, 100, 1, 0, false, 112), knob("Treble", "paTreble", 0, 100, 1, 0, false, 112)),
                 row2(knob("Bass Freq", "tnBassF", 20, 250, 1, 90, false, 84), knob("Treble Freq", "tnTrebleF", 5000, 15000, 10, 10000, false, 84)),
-                row2(knob("Bass Q", "tnBassQ", 0.3f, 2f, 0.05f, 0.8f, false, 84), knob("Treble Q", "tnTrebleQ", 0.3f, 2f, 0.05f, 0.6f, false, 84))));
+                row2(knob("Bass Q", "paBassQ", 0.1f, 2f, 0.05f, 0.8f, false, 84), knob("Treble Q", "paTrebleQ", 0.1f, 2f, 0.05f, 0.6f, false, 84)),
+                toggle("Smooth Gain", "Batasi boost seperti Poweramp (tanpa DVC maks +12 dB)", "paSmooth", true),
+                toggle("Headroom -6 dB", "Ruang aman Poweramp tanpa DVC", "paHead", true),
+                toggle("Mode DVC", "Batas boost mengikuti volume media", "paDvc", false)));
         col.addView(pane("Crossover", "xo", true, cardReset("Crossover", "enabled", "sharp", "freq", "leak", "chMode", "swap"),
                 toggle("Crossover aktif", "Pisahkan bass dan mid/high ke kanal berbeda", "enabled", true),
                 toggle("Crossover tajam", "Suara tertunda ±0,1 dtk. Mati = IIR tanpa tunda FIR", "sharp", true),
@@ -162,7 +165,7 @@ public class EqPanel extends ScrollView {
         col.addView(pane("Gain & proteksi", "gain", false, cardReset("Gain & proteksi", "lowDb", "highDb", "limiter"),
                 slider("Gain Low", "Sub + bass", "lowDb", -12, 12, 0.5f, 0, true),
                 slider("Gain High", "Mid + high", "highDb", -12, 12, 0.5f, 0, true),
-                toggle("Limiter", "Cegah suara pecah saat gain dinaikkan", "limiter", true)));
+                toggle("Limiter", "Cegah suara pecah saat gain dinaikkan", "limiter", false)));
         col.addView(pane("Environmental Reverb", "rv", true, cardReset("Reverb", "rvOn", "rvRoom", "rvHf", "rvDecay", "rvRatio", "rvLevel", "rvDiff", "rvDens"),
                 toggle("Reverb aktif", "Diproses sebelum crossover", "rvOn", true),
                 slider("Room Level", "Level ruang (dB)", "rvRoom", -90, 0, 1, 0, true),
@@ -263,12 +266,9 @@ public class EqPanel extends ScrollView {
         return r;
     }
 
-    private static String tfmt(String key, float v) {
-        if (key.equals("tnB") || key.equals("tnT")) {
-            float db = v / 100f * (key.equals("tnB") ? 22.5f : v < 0 ? 9.75f : 15f);
-            return String.format(java.util.Locale.US, "%+d%% (%+.1f dB)", Math.round(v), db);
-        }
-        if (key.endsWith("Q")) return String.format(java.util.Locale.US, "%.2f", v);
+    private static String kfmt(String key, float v) {
+        if (key.equals("paBass") || key.equals("paTreble")) return Math.round(v) + " %";
+        if (key.endsWith("Q")) return String.format(java.util.Locale.US, "Q %.2f", v);
         return v >= 1000 ? String.format(java.util.Locale.US, "%.1f kHz", v / 1000f) : Math.round(v) + " Hz";
     }
 
@@ -282,8 +282,8 @@ public class EqPanel extends ScrollView {
         k.configure(min, max, def, step, bip, lb);
         tgls.add(k);
         final TextView val = label("", 14);
-        k.listen((v, u) -> { val.setText(tfmt(key, v)); if (u) Eq.setF(cx, key, v); });
-        redraw.add(() -> { k.set(key.equals("tnB") ? Eq.tone(cx, key, "tnBass", 22.5f) : key.equals("tnT") ? Eq.tone(cx, key, "tnTreble", 15) : Eq.f(cx, key, def)); val.setText(tfmt(key, k.get())); });
+        k.listen((v, u) -> { val.setText(kfmt(key, v)); if (u) Eq.setF(cx, key, v); });
+        redraw.add(() -> { k.set(Eq.f(cx, key, def)); val.setText(kfmt(key, k.get())); });
         c.addView(name);
         LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp));
         kp.topMargin = dp(4); kp.bottomMargin = dp(2);

@@ -61,19 +61,11 @@ final class Eq {
         ed.apply(); sync(c);
     }
 
-    /** Knob tone dalam persen (-100..100). Setelan lama dalam dB dikonversi otomatis. */
-    static float tone(Context c, String key, String oldDbKey, float fullDb) {
-        return f(c, key, Math.max(-100, Math.min(100, f(c, oldDbKey, 0) / fullDb * 100)));
-    }
-
     static String json(Context c) {
         try {
             return new JSONObject().put("enabled", b(c, "enabled", true)).put("chMode", chMode(c))
                     .put("freq", f(c, "freq", 120)).put("lowDb", f(c, "lowDb", 0)).put("highDb", f(c, "highDb", 0))
-                    .put("limiter", b(c, "limiter", true)).put("sharp", b(c, "sharp", true)).put("leak", f(c, "leak", 15))
-                    .put("tnOn", b(c, "tnOn", true)).put("tnB", tone(c, "tnB", "tnBass", 22.5f)).put("tnT", tone(c, "tnT", "tnTreble", 15))
-                    .put("tnBassQ", Math.round(f(c, "tnBassQ", 0.8f) * 100) / 100.0).put("tnTrebleQ", Math.round(f(c, "tnTrebleQ", 0.6f) * 100) / 100.0)
-                    .put("tnBassF", f(c, "tnBassF", 90)).put("tnTrebleF", f(c, "tnTrebleF", 10000))
+                    .put("limiter", b(c, "limiter", false)).put("sharp", b(c, "sharp", true)).put("leak", f(c, "leak", 15))
                     .put("rvOn", b(c, "rvOn", true)).put("rvRoom", f(c, "rvRoom", 0)).put("rvHf", f(c, "rvHf", 0))
                     .put("rvDecay", f(c, "rvDecay", 1651)).put("rvRatio", Math.round(f(c, "rvRatio", 0.97f) * 100) / 100.0)
                     .put("rvLevel", f(c, "rvLevel", 13)).put("rvDiff", f(c, "rvDiff", 0)).put("rvDens", f(c, "rvDens", 100))
@@ -86,5 +78,8 @@ final class Eq {
         return "window.jzEq&&jzEq(" + JSONObject.quote(json(c)) + ");window.jz&&(jz.ab=" + (adblock ? 1 : 0) + ")";
     }
 
-    static void sync(Context c) { Web.evalAll(syncJs(c)); }
+    static void sync(Context c) {
+        Web.evalAll(syncJs(c));
+        try { com.rta.stereo.Rta.tone(c); } catch (Throwable ignored) { }
+    }
 }
