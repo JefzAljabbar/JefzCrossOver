@@ -309,7 +309,7 @@ public final class Web {
         final String id; volatile boolean adopted, ready;
         StBridge(String id, boolean adopted) { this.id = id; this.adopted = adopted; }
         /** Halaman bertanya: perlu kirim frame? (hanya untuk pemutar aktif saat halaman pemutar tampil) */
-        @JavascriptInterface public boolean fm() { return adopted && frameCb != null; }
+        @JavascriptInterface public boolean fm() { return adopted && frameCb != null && Ambient.live; }
         @JavascriptInterface public void fr(String s) {
             final FrameCb cb = frameCb;
             if (!adopted || cb == null) return;

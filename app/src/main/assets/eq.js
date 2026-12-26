@@ -1,7 +1,7 @@
 (function(){if(window.jzEq)return;
-var S={enabled:true,chMode:0,freq:120,lowDb:0,highDb:0,headDb:6,leak:15,
-  rvOn:true,rvRoom:0,rvHf:0,rvDecay:1651,rvRatio:0.97,rvLevel:13,rvDiff:0,rvDens:100,sharp:true,
-  tnOn:true,paBass:0,paTreble:0,tnBassF:90,tnTrebleF:10000,paBassQ:0.8,paTrebleQ:0.6};
+var S={enabled:false,chMode:0,freq:120,lowDb:0,highDb:0,headDb:6,leak:0,
+  rvOn:false,rvRoom:0,rvHf:0,rvDecay:1651,rvRatio:0.97,rvLevel:13,rvDiff:0,rvDens:100,sharp:false,
+  tnOn:false,paBass:0,paTreble:0,tnBassF:90,tnTrebleF:10000,paBassQ:0.8,paTrebleQ:0.6};
 // Setelan terakhir disimpan di halaman, supaya WebView/halaman baru langsung memakai nilai yang benar.
 function load(o){for(var k in S)if(typeof o[k]===typeof S[k])S[k]=o[k];}
 try{load(JSON.parse(localStorage.getItem('jzEq'))||{})}catch(e){}
@@ -15,17 +15,14 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
 
   function dbToG(db) { return Math.pow(10, db / 20); }
 
-  // Q lowpass/highpass di Web Audio satuannya dB. Butterworth orde 8 (4 biquad).
-  var BW8 = [0.50979558, 0.60134489, 0.89997622, 2.56291545];
-  function bw8(ctx, type) {
-    var list = BW8.map(function (q) {
-      var f = ctx.createBiquadFilter();
-      f.type = type; f.Q.value = 20 * Math.log10(q); f.frequency.value = S.freq;
-      return f;
-    });
-    for (var i = 1; i < list.length; i++) list[i - 1].connect(list[i]);
-    return list;
+  // Crossover alami: Linkwitz-Riley 24 dB/oktaf (dua tahap Butterworth orde 2). Low + High rata, dengung sangat pendek.
+  // Q biquad lowpass/highpass di Web Audio satuannya dB.
+  function butter2(ctx, type) {
+    var f = ctx.createBiquadFilter();
+    f.type = type; f.Q.value = 20 * Math.log10(Math.SQRT1_2); f.frequency.value = S.freq;
+    return [f];
   }
+
 	
   // ---- Tone ala Poweramp Equalizer: dB = knob x dBmaks x |H(f)|. Bass (low-pass) di jalur SubBass, Treble (high-pass) di jalur MidHigh. ----
   var TONE_N = 8192;                 // FIR fase linear, tunda TONE_N/2, sama di kedua jalur
@@ -96,16 +93,26 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     })(i);
   }
 
-  // Soft clip per channel (pengganti limiter): tanpa attack/release, di bawah -3 dBFS tidak diubah, puncak di atasnya dibulatkan.
+  // Soft clip per channel (pengganti limiter): tanpa attack/release. Headroom = mulai dibulatkan sekian dB di bawah 0 dBFS;
+  // level tidak diturunkan (gain otomatis mengikuti), di bawah titik itu suara tidak diubah.
   function softClip(ctx) {
-    var n = 65536, c = new Float32Array(n + 1), K = 0.7, C = 0.985;
+    var pre = ctx.createGain(); pre.gain.value = 1 / 8;
+    return { inp: pre, out: ctx.createGain(), ws: null };
+  }
+  function setClip() {
+    var head = Math.max(0, Math.min(12, S.headDb));
+    if (!A.clip || A.clipHead === head) return;
+    A.clipHead = head;
+    var K = Math.min(0.97, dbToG(-head)), C = 0.985, n = 65536, c = new Float32Array(n + 1);
     for (var i = 0; i <= n; i++) {
       var x = (i / n * 2 - 1) * 8, a = Math.abs(x);
       c[i] = a <= K ? x : (x < 0 ? -1 : 1) * (K + (C - K) * Math.tanh((a - K) / (C - K)));
     }
-    var pre = ctx.createGain(), ws = ctx.createWaveShaper();
-    pre.gain.value = 1 / 8; ws.curve = c; ws.oversample = 'none'; pre.connect(ws);   // oversample membuat overshoot melewati 0 dBFS
-    return { inp: pre, out: ws };
+    A.clip.forEach(function (sc) {
+      var ws = A.ctx.createWaveShaper(); ws.curve = c;       // tanpa oversample: tidak ada overshoot di atas 0 dBFS
+      sc.inp.disconnect(); if (sc.ws) sc.ws.disconnect();
+      sc.inp.connect(ws); ws.connect(sc.out); sc.ws = ws;
+    });
   }
 
   function ensureGraph() {
@@ -117,14 +124,12 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     var mono = ctx.createGain();
     mono.channelCount = 1; mono.channelCountMode = 'explicit'; mono.channelInterpretation = 'speakers';
     A.mono = mono;
-    // Dua tahap Butterworth 8 (sebelum & sesudah limiter) = Linkwitz-Riley 96 dB/oktaf.
-    A.lp = bw8(ctx, 'lowpass'); A.hp = bw8(ctx, 'highpass');
-    A.lpOut = bw8(ctx, 'lowpass'); A.hpOut = bw8(ctx, 'highpass');
+    A.lp = butter2(ctx, 'lowpass'); A.hp = butter2(ctx, 'highpass');
+    A.lpOut = butter2(ctx, 'lowpass'); A.hpOut = butter2(ctx, 'highpass');
     // Reverb dipasang SEBELUM crossover: ekor gema ikut dipisah, jadi tidak bocor antar kanal.
     A.dry = ctx.createGain(); A.wet = ctx.createGain(); A.wet.gain.value = 0;
     var bus = ctx.createGain();
     A.bus = bus; mono.connect(A.dry); A.dry.connect(bus);
-    // Tone (Bass/Treble) kini di DynamicsProcessing native (mesin Poweramp). Crossover mengambil sinyal dari A.split.
     A.split = ctx.createGain();
     bus.connect(A.split);
     // Pengawas reverb: bandingkan sinyal masuk (mono) dengan keluaran konvolver.
@@ -138,10 +143,10 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     };
     A.wasRun = ctx.state === 'running';
     A.lowG = ctx.createGain(); A.highG = ctx.createGain();
-    A.lp[3].connect(A.lowG); A.hp[3].connect(A.highG);
+    A.lp[0].connect(A.lowG); A.hp[0].connect(A.highG);
     A.tone = [tonePath(ctx), tonePath(ctx)];
     A.lowT = ctx.createGain(); A.highT = ctx.createGain();
-    A.lpOut[3].connect(A.lowT); A.hpOut[3].connect(A.highT);
+    A.lpOut[0].connect(A.lowT); A.hpOut[0].connect(A.highT);
     A.lowX = ctx.createGain(); A.highX = ctx.createGain(); // kebocoran ke kanal seberang
     A.lowX.gain.value = A.highX.gain.value = S.leak / 100;
     A.an = ctx.createAnalyser(); A.an.fftSize = 8192; A.an.smoothingTimeConstant = 0.6;
@@ -149,7 +154,8 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     var sp = ctx.createChannelSplitter(2);
     A.out = ctx.createChannelMerger(2);
     A.merger.connect(sp);
-    for (var ch = 0; ch < 2; ch++) { var sc = softClip(ctx); sp.connect(sc.inp, ch); sc.out.connect(A.out, 0, ch); }
+    A.clip = []; A.clipHead = null;
+    for (var ch = 0; ch < 2; ch++) { var sc = softClip(ctx); A.clip.push(sc); sp.connect(sc.inp, ch); sc.out.connect(A.out, 0, ch); }
     A.out.connect(A.an);
     A.out.connect(ctx.destination);
     wire(); params(); reverbOut(); buildReverb();
@@ -348,10 +354,7 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     // Room + Reverb Level; -19 dB = kalibrasi supaya 0/+13 menghasilkan wet sekitar -6 dB.
     A.wet.gain.setTargetAtTime(S.rvOn && S.rvRoom > -90 ? dbToG(S.rvRoom + S.rvLevel - 19) : 0, t, 0.02);
     A.dry.gain.value = S.enabled ? 1 : 0;
-    // Headroom: sama untuk kedua jalur, keseimbangan SubBass/MidHigh tidak berubah.
-    var trim = dbToG(-S.headDb);
-    A.lowT.gain.setTargetAtTime(trim, t, 0.02);
-    A.highT.gain.setTargetAtTime(trim, t, 0.02);
+    setClip();
     clearTimeout(A.tnTimer); if (!A.tone[0].cur) toneUpdate(); else A.tnTimer = setTimeout(toneUpdate, 90);
   }
 

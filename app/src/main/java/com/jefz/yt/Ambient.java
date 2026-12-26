@@ -14,6 +14,26 @@ final class Ambient {
     private Ambient() { }
 
     static String top = "", bot = "";
+    /** Accent manual: tidak dihitung dari video/thumbnail (HP lebih dingin). */
+    static boolean manual;
+    static int color = 0xFF3EA6FF;
+    static final int[] COLORS = {0xFF9E9E9E, 0xFFFF5252, 0xFFFF9800, 0xFFFFC107, 0xFF4CAF50, 0xFF26C6DA, 0xFF3EA6FF, 0xFFB388FF, 0xFFFF6EC7};
+    /** Animasi & update latar dari video. */
+    static volatile boolean live = true;
+
+    static void load(android.content.Context c) {
+        manual = c.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).getBoolean("acc_manual", false);
+        color = AppPrefs.num(c, "acc_color", color);
+        live = AppPrefs.on(c, "anim_bg");
+    }
+
+    static void setManual(android.content.Context c, boolean on, int col) {
+        manual = on; color = col;
+        AppPrefs.set(c, "acc_manual", on); AppPrefs.setNum(c, "acc_color", col);
+        if (anim != null) anim.cancel();
+        accent = 0; target = 0;
+        for (Runnable x : new ArrayList<>(ls)) x.run();
+    }
     private static int accent = 0;   // 0 = pakai aksen tema
     private static final List<Runnable> ls = new ArrayList<>();
 
@@ -21,7 +41,7 @@ final class Ambient {
     /** Aksen dari frame video 16x9 (throttle ~1 dtk). */
     static void accentFromPx(int[] px) {
         long n = android.os.SystemClock.uptimeMillis();
-        if (px == null || px.length != 144 || n - lastPx < 900) return;
+        if (manual || px == null || px.length != 144 || n - lastPx < 900) return;
         lastPx = n;
         int[] a = new int[144];
         for (int i = 0; i < 144; i++) a[i] = 0xFF000000 | px[i];
@@ -31,13 +51,13 @@ final class Ambient {
     /** Ada video biasa yang diputar: latar & aksen seluruh app (termasuk Home) mengikuti halaman pemutar. Shorts tidak termasuk. */
     static boolean video() { return PlayerHolder.active() && PlayerHolder.thumb != null && !PlayerHolder.thumb.isEmpty(); }
 
-    static int accent() { return accent != 0 ? accent : JTheme.accent(); }
+    static int accent() { return manual ? color : accent != 0 ? accent : JTheme.accent(); }
     static void listen(Runnable r) { if (!ls.contains(r)) ls.add(r); }
     static void unlisten(Runnable r) { ls.remove(r); }
 
     /** Hitung warna aksen dari thumbnail kecil (20x12): rata-rata berbobot kejenuhan, lalu dicerahkan. */
     static void accentFrom(Bitmap b) {
-        if (b == null || b.getWidth() == 0 || b.getHeight() == 0) return;
+        if (manual || b == null || b.getWidth() == 0 || b.getHeight() == 0) return;
         int w = b.getWidth(), h = b.getHeight();
         int[] px = new int[w * h];
         b.getPixels(px, 0, w, 0, 0, w, h);
@@ -66,7 +86,7 @@ final class Ambient {
 
     /** Aksen berganti bertahap (rona berputar lewat jalur terpendek), bukan loncat. */
     private static void fadeTo(final int na) {
-        if (na == target || (target != 0 && near(na, target))) return;
+        if (manual || na == target || (target != 0 && near(na, target))) return;
         target = na;
         if (anim != null) anim.cancel();
         final float[] a = new float[3], b = new float[3], m = new float[3];

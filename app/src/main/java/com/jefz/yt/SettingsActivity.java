@@ -76,12 +76,52 @@ public class SettingsActivity extends Activity {
             row.addView(l, new LinearLayout.LayoutParams(0, -2, 1f));
             EqPanel.Tgl sw = new EqPanel.Tgl(this);
             sw.set(AppPrefs.on(this, it[0]), false);
-            sw.listen(on -> { AppPrefs.set(this, it[0], on); if (it[0].equals("video_prefetch")) VideoPool.refresh(this); });
+            sw.listen(on -> { AppPrefs.set(this, it[0], on); if (it[0].equals("video_prefetch")) VideoPool.refresh(this); if (it[0].equals("anim_bg")) { Ambient.live = on; recreate(); } });
             row.addView(sw);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.bottomMargin = p / 2;
             list.addView(row, lp);
         }
+        LinearLayout acBox = new LinearLayout(this);
+        acBox.setOrientation(LinearLayout.VERTICAL);
+        acBox.setPadding(p + 4, p, p, p);
+        acBox.setBackground(Net.paneAccent(18, d));
+        LinearLayout acRow = new LinearLayout(this);
+        acRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView acL = new TextView(this);
+        acL.setText("Manual accent color (runs cooler)"); acL.setTextColor(JTheme.text()); acL.setTextSize(15); Fonts.bold(acL);
+        acRow.addView(acL, new LinearLayout.LayoutParams(0, -2, 1f));
+        EqPanel.Tgl acSw = new EqPanel.Tgl(this);
+        acSw.set(Ambient.manual, false);
+        acRow.addView(acSw);
+        acBox.addView(acRow);
+        final LinearLayout dots = new LinearLayout(this);
+        dots.setPadding(0, p, 0, 0);
+        dots.setVisibility(Ambient.manual ? android.view.View.VISIBLE : android.view.View.GONE);
+        final android.view.View[] dv = new android.view.View[Ambient.COLORS.length];
+        final Runnable mark = () -> {
+            for (int i = 0; i < dv.length; i++) {
+                android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+                g.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                g.setColor(Ambient.COLORS[i]);
+                if (Ambient.COLORS[i] == Ambient.color) g.setStroke(Math.round(3 * d), JTheme.text());
+                dv[i].setBackground(g);
+            }
+        };
+        for (int i = 0; i < dv.length; i++) {
+            final int col = Ambient.COLORS[i];
+            dv[i] = new android.view.View(this);
+            dv[i].setOnClickListener(v -> { Ambient.setManual(this, true, col); mark.run(); });
+            FrameLayout cell = new FrameLayout(this);
+            cell.addView(dv[i], new FrameLayout.LayoutParams(Math.round(28 * d), Math.round(28 * d), Gravity.CENTER));
+            dots.addView(cell, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        mark.run();
+        acSw.listen(on -> { Ambient.setManual(this, on, Ambient.color); dots.setVisibility(on ? android.view.View.VISIBLE : android.view.View.GONE); });
+        acBox.addView(dots);
+        LinearLayout.LayoutParams acLp = new LinearLayout.LayoutParams(-1, -2);
+        acLp.bottomMargin = p / 2;
+        list.addView(acBox, acLp);
         LinearLayout adRow = new LinearLayout(this);
         adRow.setGravity(Gravity.CENTER_VERTICAL);
         adRow.setPadding(p + 4, p, p, p);

@@ -34,9 +34,13 @@ public class WaterView extends View {
         }
     }
 
-    @Override protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
-        if (!AppPrefs.on(getContext(), "anim_bg")) { invalidate(); return; }
+    /** Animasi hanya jalan bila diizinkan di Settings dan jendelanya terlihat. */
+    private void sync() {
+        if (!Ambient.live || !isAttachedToWindow() || getWindowVisibility() != VISIBLE) {
+            if (an != null) { an.cancel(); an = null; }
+            return;
+        }
+        if (an != null) return;
         an = ValueAnimator.ofFloat(0f, 1f);
         an.setDuration(60000); an.setInterpolator(new LinearInterpolator());
         an.setRepeatCount(ValueAnimator.INFINITE);
@@ -45,10 +49,15 @@ public class WaterView extends View {
             if (now - drawn < 50) return;
             drawn = now; t = (float) a.getAnimatedValue(); invalidate();
         });
+        float keep = t;
         an.start();
+        an.setCurrentFraction(keep);
     }
 
-    @Override protected void onDetachedFromWindow() { if (an != null) an.cancel(); super.onDetachedFromWindow(); }
+    @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); sync(); invalidate(); }
+    @Override protected void onWindowVisibilityChanged(int v) { super.onWindowVisibilityChanged(v); sync(); }
+    @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); sync(); }
+    @Override protected void onDetachedFromWindow() { if (an != null) { an.cancel(); an = null; } super.onDetachedFromWindow(); }
 
     @Override protected void onDraw(Canvas c) {
         c.drawColor(JTheme.cur().bg);

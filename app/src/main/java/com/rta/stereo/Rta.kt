@@ -30,7 +30,7 @@ object Rta {
         }
     }
     private fun sp(c: Context) = c.getSharedPreferences("rta_app", Context.MODE_PRIVATE)
-    @JvmStatic fun on(c: Context): Boolean = sp(c).getBoolean("on", true)
+    @JvmStatic fun on(c: Context): Boolean = sp(c).getBoolean("on", false)
     @JvmStatic fun setOn(c: Context, v: Boolean) { sp(c).edit().putBoolean("on", v).apply() }
     /** Dipanggil saat aplikasi mulai: EQ langsung terpasang tanpa membuka layar RTA. */
     @JvmStatic fun boot(c: Context) {

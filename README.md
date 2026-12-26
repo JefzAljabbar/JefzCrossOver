@@ -166,3 +166,15 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 - Kebocoran crossover diambil sebelum Tone, jadi boost tidak ikut bocor.
 - `Engine.kt` RTA kembali seperti v2.1.69. Limiter RTA bawaan OFF (dimatikan sekali saat update, bisa dinyalakan lagi).
 - EQ/Enhance RTA diproses **setelah** soft clip: kurva RTA yang dinaikkan masih bisa clipping.
+
+### v2.1.72
+- **Headroom tidak lagi memelankan suara** (0–12 dB, bawaan 6): gain mengikuti otomatis, yang diatur adalah seberapa awal puncak dibulatkan soft clip. Ukuran pada sinus 0 dBFS: THD ±3% (3 dB), ±5% (6 dB), ±6% (12 dB). Di bawah titik bulat suara tidak diubah. Bass/Treble tinggi pada lagu yang sudah keras tetap terdengar pecah.
+- **Settings → Manual accent color**: aksen tidak dihitung dari video/thumbnail.
+- **Settings → Background: animation & live update**: Off = animasi latar berhenti dan frame video tidak diambil.
+- **Bawaan baru** (diterapkan sekali saat update): PiP Off, preload video Off, preload Shorts On; J'EQ Tone, Crossover, Reverb, RTA Off.
+- **Tombol kunci** di tiap kartu J'EQ kecuali Volume master. Bawaan terkunci, terkunci lagi 30 detik setelah sentuhan terakhir di kartu itu.
+
+### v2.1.73 — suara SubBass "di dalam pipa"
+- Terukur di bawaan lama: **kebocoran 15% memasukkan mid/vokal ke SubBass pada −16 dB**, dan crossover tajam di 120 Hz berdengung ±89 ms.
+- Bawaan baru (diterapkan sekali saat update): kebocoran 0%, Crossover tajam Off = Linkwitz-Riley 24 dB/oktaf (dengung ±13 ms, 500 Hz di SubBass −50 dB, jumlah L+R rata, tunda ±90 ms).
+- "Crossover tajam" On tetap ada (brickwall) untuk dibandingkan.

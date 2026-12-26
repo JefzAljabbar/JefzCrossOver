@@ -2,7 +2,7 @@ package com.jefz.yt;
 
 import android.content.Context;
 
-/** Pengaturan On/Off semua fitur (bawaan: aktif). */
+/** Pengaturan On/Off fitur (bawaan: aktif, kecuali PiP dan preload video). */
 final class AppPrefs {
     private AppPrefs() { }
     static final String[][] ALL = {
@@ -15,11 +15,26 @@ final class AppPrefs {
         {"pip", "Picture in picture"},
         {"bg_play", "Playing in background"},
         {"blur", "Blur effects"},
-        {"anim_bg", "Animated background"},
+        {"anim_bg", "Background: animation & live update"},
         {"shorts_prefetch", "Shorts: preload next video"},
         {"video_prefetch", "Videos: preload top videos in list (uses data)"},
     };
-    static boolean on(Context c, String k) { return c.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean(k, true); }
+    static boolean def(String k) { return !(k.equals("pip") || k.equals("video_prefetch")); }
+    static boolean on(Context c, String k) { return c.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean(k, def(k)); }
+    /** Sekali saat update: terapkan bawaan baru ke pemasangan lama. */
+    static void migrate(Context c) {
+        android.content.SharedPreferences m = c.getSharedPreferences("jmig", Context.MODE_PRIVATE);
+        if (!m.getBoolean("sub173", false)) {   // suara SubBass alami: crossover 24 dB/okt, tanpa kebocoran
+            c.getSharedPreferences("jeq", Context.MODE_PRIVATE).edit().remove("sharp").remove("leak").apply();
+            m.edit().putBoolean("sub173", true).apply();
+        }
+        if (m.getBoolean("def172", false)) return;
+        c.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
+                .putBoolean("pip", false).putBoolean("video_prefetch", false).putBoolean("shorts_prefetch", true).apply();
+        c.getSharedPreferences("jeq", Context.MODE_PRIVATE).edit().remove("enabled").remove("tnOn").remove("rvOn").apply();
+        com.rta.stereo.Rta.setOn(c, false);
+        m.edit().putBoolean("def172", true).apply();
+    }
     static int num(Context c, String k, int d) { return c.getSharedPreferences("settings", Context.MODE_PRIVATE).getInt(k, d); }
     static void setNum(Context c, String k, int v) { c.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putInt(k, v).apply(); }
     static void set(Context c, String k, boolean v) { c.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean(k, v).apply(); }

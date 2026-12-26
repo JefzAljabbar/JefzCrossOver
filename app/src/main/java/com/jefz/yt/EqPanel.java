@@ -85,6 +85,27 @@ public class EqPanel extends ScrollView {
         }
     }
 
+    /** Isi kartu: saat terkunci sentuhan diabaikan (scroll tetap jalan). Terkunci lagi 30 dtk setelah sentuhan terakhir. */
+    static final class LockBox extends LinearLayout {
+        boolean locked;
+        Runnable changed;
+        private final Runnable auto = () -> set(true);
+        LockBox(Context c) { super(c); setOrientation(VERTICAL); set(true); }
+        void set(boolean b) {
+            locked = b;
+            removeCallbacks(auto);
+            if (!b) postDelayed(auto, 30000);
+            setAlpha(b ? 0.5f : 1f);
+            if (changed != null) changed.run();
+        }
+        @Override public boolean onInterceptTouchEvent(android.view.MotionEvent e) { return locked; }
+        @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+            if (!locked) { removeCallbacks(auto); postDelayed(auto, 30000); }
+            return super.dispatchTouchEvent(e);
+        }
+        @Override protected void onDetachedFromWindow() { set(true); super.onDetachedFromWindow(); }
+    }
+
     public EqPanel(Context c) {
         super(c);
         cx = c;
@@ -148,23 +169,23 @@ public class EqPanel extends ScrollView {
                 label("Terhubung ke volume media HP", 12), big, vol, rs));
 
         col.addView(pane("Tone", "tone", true, cardReset("Tone", "tnOn", "paBass", "paTreble", "tnBassF", "tnTrebleF", "paBassQ", "paTrebleQ"),
-                toggle("Tone aktif", "Bass → jalur SubBass · Treble → jalur MidHigh", "tnOn", true),
+                toggle("Tone aktif", "Bass → jalur SubBass · Treble → jalur MidHigh", "tnOn", false),
                 row2(knob("Bass", "paBass", 0, 100, 1, 0, false, 112), knob("Treble", "paTreble", 0, 100, 1, 0, false, 112)),
                 row2(knob("Bass Freq", "tnBassF", 20, 250, 1, 90, false, 84), knob("Treble Freq", "tnTrebleF", 5000, 15000, 10, 10000, false, 84)),
                 row2(knob("Bass Q", "paBassQ", 0.1f, 2f, 0.05f, 0.8f, false, 84), knob("Treble Q", "paTrebleQ", 0.1f, 2f, 0.05f, 0.6f, false, 84))));
         col.addView(pane("Crossover", "xo", true, cardReset("Crossover", "enabled", "sharp", "freq", "leak", "chMode", "swap"),
-                toggle("Crossover aktif", "Pisahkan bass dan mid/high ke kanal berbeda", "enabled", true),
-                toggle("Crossover tajam", "Suara tertunda ±0,1 dtk. Mati = IIR tanpa tunda FIR", "sharp", true),
+                toggle("Crossover aktif", "Pisahkan bass dan mid/high ke kanal berbeda", "enabled", false),
+                toggle("Crossover tajam", "Mati = alami (24 dB/okt) · Nyala = brickwall, sub bisa berdengung", "sharp", false),
                 slider("Frekuensi crossover", "Di bawah titik ini = Low (bass)", "freq", 40, 500, 5, 120, false),
-                slider("Kebocoran CrossOver", "0% = anti bocor · 100% = mono", "leak", 0, 100, 1, 15, false),
+                slider("Kebocoran CrossOver", "0% = anti bocor · 100% = mono", "leak", 0, 100, 1, 0, false),
                 dropdown("Channel Mode", "Normal: Low → R, Mid/High → L · Swap: kebalikannya · Mono: L = R setelah crossover",
                         new String[]{"Normal", "Swap", "Mono"})));
         col.addView(pane("Gain & headroom", "gain", false, cardReset("Gain & headroom", "lowDb", "highDb", "headDb"),
                 slider("Gain Low", "Sub + bass", "lowDb", -12, 12, 0.5f, 0, true),
                 slider("Gain High", "Mid + high", "highDb", -12, 12, 0.5f, 0, true),
-                slider("Headroom", "Makin besar makin bersih, makin pelan", "headDb", 0, 18, 0.5f, 6, false)));
+                slider("Headroom", "Volume tetap · makin besar, puncak makin halus", "headDb", 0, 12, 0.5f, 6, false)));
         col.addView(pane("Environmental Reverb", "rv", true, cardReset("Reverb", "rvOn", "rvRoom", "rvHf", "rvDecay", "rvRatio", "rvLevel", "rvDiff", "rvDens"),
-                toggle("Reverb aktif", "Diproses sebelum crossover", "rvOn", true),
+                toggle("Reverb aktif", "Diproses sebelum crossover", "rvOn", false),
                 slider("Room Level", "Level ruang (dB)", "rvRoom", -90, 0, 1, 0, true),
                 slider("Reverb Decay", "Panjang gema (ms)", "rvDecay", 100, 7000, 1, 1651, false),
                 slider("Reverb Level", "Level gema (dB)", "rvLevel", -90, 20, 1, 13, true),
@@ -225,21 +246,32 @@ public class EqPanel extends ScrollView {
         head.setGravity(Gravity.CENTER_VERTICAL);
         TextView t = label(title, 14); t.setTextColor(Ambient.accent()); accTx.add(t);
         head.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+        final LockBox box = card.equals("vol") ? null : new LockBox(cx);
         if (reset != null) {
             ImageView rs = icon(R.drawable.ic_reset, "Reset " + title);
-            rs.setOnClickListener(reset::accept);
+            rs.setOnClickListener(v -> {
+                if (box != null && box.locked) Toast.makeText(cx, "Kartu terkunci", Toast.LENGTH_SHORT).show();
+                else reset.accept(v);
+            });
             head.addView(rs, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        }
+        if (box != null) {
+            final ImageView lock = icon(R.drawable.ic_lock, "Kunci " + title);
+            box.changed = () -> lock.setImageResource(box.locked ? R.drawable.ic_lock : R.drawable.ic_lock_open);
+            lock.setOnClickListener(v -> box.set(!box.locked));
+            head.addView(lock, new LinearLayout.LayoutParams(dp(38), dp(38)));
         }
         final ImageView eye = hide ? icon(R.drawable.ic_eye, "Tampil / sembunyi") : null;
         if (eye != null) head.addView(eye, new LinearLayout.LayoutParams(dp(38), dp(38)));
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-1, -2);
-        hl.topMargin = reset == null ? 0 : -dp(6); hl.rightMargin = -dp(8);
+        hl.topMargin = reset == null && box == null ? 0 : -dp(6); hl.rightMargin = -dp(8);
         p.addView(head, hl);
         final List<View> fold = new ArrayList<>();
         for (int i = 0; i < kids.length; i++) {
-            p.addView(kids[i], new LinearLayout.LayoutParams(-1, -2));
+            (box != null ? box : p).addView(kids[i], new LinearLayout.LayoutParams(-1, -2));
             if (hide && i > 0) fold.add(kids[i]);
         }
+        if (box != null) p.addView(box, new LinearLayout.LayoutParams(-1, -2));
         if (eye != null) {
             final Runnable apply = () -> {
                 boolean h = Eq.hidden(cx, card);

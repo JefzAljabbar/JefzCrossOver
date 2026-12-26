@@ -27,12 +27,14 @@ public class JApp extends Application {
 
     @Override public void onCreate() {
         super.onCreate();
+        AppPrefs.migrate(this);
         try { com.rta.stereo.Rta.boot(this); } catch (Throwable ignored) { }
         Net.ctx = this;
         Fonts.init(this);
         Web.init(this);
         PlayerHolder.get(this);   // pasang autoplay global sejak proses hidup (tidak bergantung pada layar pemutar)
         JTheme.load(this);
+        Ambient.load(this);
         Ambient.listen(() -> { if (front != null) redraw(front.getWindow().getDecorView()); });   // gradasi aksen terlihat di semua halaman
         com.jefz.locker.LockerManager.watch(this, () -> {
             if (PlayerHolder.player != null) PlayerHolder.player.pause();
