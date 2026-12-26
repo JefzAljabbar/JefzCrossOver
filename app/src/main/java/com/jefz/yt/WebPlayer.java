@@ -34,7 +34,7 @@ public final class WebPlayer extends SimpleBasePlayer {
     private long pos, dur = C.TIME_UNSET, buf;
     private float speed = 1f, reqSpeed = 1f;
     private int reqQ;
-    private boolean fresh, started;
+    private boolean fresh, started, extPaused;
     private long lastKick;
     private long pausedSince;
     private int sCnt, eCnt;
@@ -57,7 +57,7 @@ public final class WebPlayer extends SimpleBasePlayer {
 
     /** Muat video baru (thread utama). quality 0 = auto. */
     public void load(String id, long startMs, int quality, float rate) {
-        vid = id; loaded = true; want = true; st = Player.STATE_BUFFERING;
+        vid = id; loaded = true; want = true; extPaused = false; st = Player.STATE_BUFFERING;
         pos = Math.max(0, startMs); dur = C.TIME_UNSET; buf = 0; vw = vh = 0; speed = reqSpeed = rate; reqQ = quality; fresh = true; started = false;
         heights.clear();
         Web.loadVideo(app, id, startMs, quality);
@@ -66,7 +66,7 @@ public final class WebPlayer extends SimpleBasePlayer {
 
     /** Pakai WebView siaga yang sudah dimuat (lihat VideoPool): tinggal dilepas, tanpa memuat halaman lagi. */
     public void adopted(String id, int quality, float rate) {
-        vid = id; loaded = true; want = true; st = Player.STATE_BUFFERING;
+        vid = id; loaded = true; want = true; extPaused = false; st = Player.STATE_BUFFERING;
         pos = 0; dur = C.TIME_UNSET; buf = 0; vw = vh = 0; speed = reqSpeed = rate; reqQ = quality; fresh = true; started = false; sCnt = eCnt = 0;
         heights.clear();
         Web.js("jz.rel()");
@@ -94,11 +94,14 @@ public final class WebPlayer extends SimpleBasePlayer {
                 Web.js("jz.rate(" + reqSpeed + ")"); if (want) Web.js("jz.play()");
             } else speed = (float) j.optDouble("r", 1);
             // Jangan percaya "pause" dari halaman: YouTube sering menjeda sendiri. Hanya perintah native yang mengubah `want`.
+            // x = dijeda sistem/app lain: ikut jeda, jangan direbut balik. Lanjut sendiri hanya bila sistem yang melanjutkan.
+            if (j.optInt("x") == 1) { if (want) { want = false; extPaused = true; } }
+            else if (extPaused && p) { want = true; extPaused = false; }
             long now = System.currentTimeMillis();
             if (!(want && !p && !s && !e && !fresh)) pausedSince = 0;
             else {
                 if (pausedSince == 0) pausedSince = now;
-                if (now - pausedSince > 2000 && now - lastKick > 4000) { lastKick = now; Web.js("jz.play()"); }
+                if (now - pausedSince > 3000 && now - lastKick > 4000) { lastKick = now; Web.js("jz.play()"); }
             }
             if (p && !s && !fresh && j.optInt("rs") >= 3 && dur != C.TIME_UNSET) started = true;
             if (s) sCnt++; else sCnt = 0;
@@ -141,7 +144,7 @@ public final class WebPlayer extends SimpleBasePlayer {
     }
 
     @Override protected ListenableFuture<?> handleSetPlayWhenReady(boolean p) {
-        want = p; Web.js(p ? "jz.play()" : "jz.pause()");
+        want = p; extPaused = false; Web.js(p ? "jz.play()" : "jz.pause()");
         if (p && st == Player.STATE_ENDED) { st = Player.STATE_BUFFERING; pos = 0; Web.js("jz.seek(0)"); }
         return Futures.immediateVoidFuture();
     }

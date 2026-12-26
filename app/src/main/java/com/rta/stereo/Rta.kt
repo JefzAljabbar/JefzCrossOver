@@ -13,6 +13,7 @@ object Rta {
     @JvmStatic fun visible(who: String, on: Boolean) {
         if (on) seeing.add(who) else seeing.remove(who)
         Engine.uiVisible = seeing.isNotEmpty()
+        if (who == "full") Engine.setFull(on)
         com.jefz.yt.RtaFeed.need(who, on)
     }
     @JvmStatic fun theme(accent: Int, bg: Int) {

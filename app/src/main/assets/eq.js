@@ -390,6 +390,7 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
   };
   function tryHook() {
     if (!S.enabled && !S.rvOn) return;
+    if (window.jz && window.jz.hold) return;   // halaman siaga: tidak membuat mesin audio (hemat CPU)
     var vs = document.getElementsByTagName('video');
     if (!vs.length) return;
     if (!A.ctx && !playing()) return;

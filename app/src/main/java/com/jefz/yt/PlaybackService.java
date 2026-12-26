@@ -28,6 +28,7 @@ public class PlaybackService extends Service {
     private static final int ID = 7;
     private PlayerNotificationManager nm;
     private MediaSession ms;
+    private String lastMeta = "";
     private final Handler h = new Handler(Looper.getMainLooper());
     private final Player.Listener ml = new Player.Listener() {
         @Override public void onIsPlayingChanged(boolean b) { syncSession(); }
@@ -37,7 +38,7 @@ public class PlaybackService extends Service {
         @Override public void onPlaybackParametersChanged(androidx.media3.common.PlaybackParameters pp) { syncSession(); }
     };
     private final Runnable tick = new Runnable() {
-        @Override public void run() { syncSession(); h.postDelayed(this, 1000); }
+        @Override public void run() { syncSession(); h.postDelayed(this, 5000); }
     };
 
     /** Sesi media: membuat notifikasi menampilkan slider waktu (bisa digeser) + posisi/durasi. */
@@ -51,7 +52,8 @@ public class PlaybackService extends Service {
                 .putString(MediaMetadata.METADATA_KEY_TITLE, PlayerHolder.title)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, PlayerHolder.channel);
         if (du > 0) mb.putLong(MediaMetadata.METADATA_KEY_DURATION, du);
-        ms.setMetadata(mb.build());
+        String key = PlayerHolder.title + '|' + PlayerHolder.channel + '|' + du;
+        if (!key.equals(lastMeta)) { lastMeta = key; ms.setMetadata(mb.build()); }
         int st = p.getPlaybackState() == Player.STATE_BUFFERING ? PlaybackState.STATE_BUFFERING
                 : (p.getPlayWhenReady() && p.getPlaybackState() != Player.STATE_ENDED ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED);
         ms.setPlaybackState(new PlaybackState.Builder()

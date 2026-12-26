@@ -178,3 +178,10 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 - Terukur di bawaan lama: **kebocoran 15% memasukkan mid/vokal ke SubBass pada −16 dB**, dan crossover tajam di 120 Hz berdengung ±89 ms.
 - Bawaan baru (diterapkan sekali saat update): kebocoran 0%, Crossover tajam Off = Linkwitz-Riley 24 dB/oktaf (dengung ±13 ms, 500 Hz di SubBass −50 dB, jumlah L+R rata, tunda ±90 ms).
 - "Crossover tajam" On tetap ada (brickwall) untuk dibandingkan.
+
+### v2.1.74 — rapikan pemutaran dan RTA
+- **Tidak berebut audio lagi:** video yang dijeda sistem (app lain, telepon, headset/Bluetooth lepas) tetap terjeda, tidak dipaksa play setelah 2 detik. Jeda sementara dilanjutkan sendiri bila sistem melanjutkannya.
+- Halaman siaga (preload) dibisukan sejak awal dan tidak membuat mesin audio. Shorts yang dijeda app lain lanjut dengan satu ketukan.
+- **RTA hanya bekerja di RTA Penuh:** mikrofon, meter/dominasi kanal, generator, autosave, dan loop gambar berhenti saat keluar (juga lewat tombol Home). Efek audio RTA tetap jalan.
+- Lebih ringan: RTA penuh ±18 gbr/dtk (senyap 5), RTA mini ±12 gbr/dtk dan tanpa mikrofon (kurva Out hanya di RTA Penuh).
+- Notifikasi media hanya diperbarui bila perlu.

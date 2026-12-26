@@ -759,8 +759,9 @@ public class ShortsActivity extends Activity {
     }
 
     private void toggle() {
-        paused = !paused;
         Pg p = pg[1];
+        if (!paused && p.slot != null && p.slot.ext) { p.slot.ext = false; p.slot.js("jz.go()"); return; }   // dijeda app lain: satu ketukan lanjut
+        paused = !paused;
         if (p.slot != null) p.slot.js(paused ? "jz.pause()" : "jz.go()");
     }
 

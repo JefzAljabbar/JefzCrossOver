@@ -186,7 +186,7 @@ public final class Web {
 
     private static final String PJS =
             "(function(){if(window.jz)return;if(/[?&]jzh=1/.test(location.search))window.__JZ_HOLD=1;var jz=window.jz={vid:'',wq:0,qt:0,want:!window.__JZ_HOLD,hold:window.__JZ_HOLD?1:0};" +
-            "var HP=HTMLMediaElement.prototype,op=HP.pause;jz.rp=function(v){op.call(v)};" +
+            "var HP=HTMLMediaElement.prototype,op=HP.pause;jz.rp=function(v){jz.selfT=Date.now();op.call(v)};jz.clr=function(){jz.ext=0;clearTimeout(jz.pt)};" +
             "var jq=location.search.match(/[?&]jzq=(\\d+)/);if(jq){jz.lo=1;jz.wq=+jq[1];jz.t0=Date.now();jz.ln=0;jz.nl=/[?&]jzn=1/.test(location.search)?1:0;var jl=location.search.match(/[?&]jzl=(\\d+)/);jz.lm=jl?+jl[1]:240}" +
             "HP.pause=function(){if(jz.want!==false)return;op.call(this)};" +
             "var AK=['adPlacements','playerAds','adSlots','adBreakHeartbeatParams','adBreakParams'];" +
@@ -194,7 +194,7 @@ public final class Web {
             "var _pr;try{Object.defineProperty(window,'ytInitialPlayerResponse',{configurable:true,get:function(){return _pr},set:function(x){_pr=pr(x)}})}catch(e){}" +
             "var oJP=JSON.parse;JSON.parse=function(){var r=oJP.apply(this,arguments);if(r&&typeof r==='object')pr(r);return r};" +
             "var oF=window.fetch;window.fetch=function(){var a=arguments,u=String(a[0]&&a[0].url||a[0]);var q=oF.apply(this,a);if(u.indexOf('/youtubei/v1/player')<0&&u.indexOf('/youtubei/v1/next')<0)return q;return q.then(function(r){return r.clone().text().then(function(t){try{return new Response(JSON.stringify(pr(JSON.parse(t))),{status:r.status,statusText:r.statusText,headers:r.headers})}catch(e){return r}})})};" +
-            "var opl=HP.play;HP.play=function(){if(jz.hold){try{this.muted=true}catch(e){}return Promise.reject(new DOMException('blocked','NotAllowedError'))}return opl.apply(this,arguments)};" +
+            "var opl=HP.play;HP.play=function(){if(jz.ext){return Promise.reject(new DOMException('blocked','NotAllowedError'))}if(jz.hold){try{this.muted=true}catch(e){}return Promise.reject(new DOMException('blocked','NotAllowedError'))}return opl.apply(this,arguments)};" +
             "try{Object.defineProperty(document,'hidden',{configurable:true,get:function(){return false}});" +
             "Object.defineProperty(document,'visibilityState',{configurable:true,get:function(){return 'visible'}});" +
             "document.addEventListener('visibilitychange',function(e){e.stopImmediatePropagation()},true);document.hasFocus=function(){return true};window.addEventListener('blur',function(e){e.stopImmediatePropagation()},true)}catch(e){}" +
@@ -213,15 +213,21 @@ public final class Web {
             "function setQA(){var p=P();if(!p)return;try{var a=p.getAvailableQualityLevels(),mn=null,mx=null;for(var i=0;i<a.length;i++){var x=L[a[i]];if(!x)continue;if(!mx||x>L[mx])mx=a[i];if(x>=480&&(!mn||x<L[mn]))mn=a[i]}if(mn&&mx)p.setPlaybackQualityRange(mn,mx)}catch(e){}}" +
             "function lowQ(a){var b=null,i,x;for(i=0;i<a.length;i++){x=L[a[i]];if(x&&x>=(jz.lm||240)&&(!b||x<L[b]))b=a[i]}if(!b)for(i=0;i<a.length;i++){x=L[a[i]];if(x&&(!b||x>L[b]))b=a[i]}return b}" +
             "jz.qa=function(){jz.wq=-1;jz.qt=0;jz.qn=0;setQA()};" +
-            "jz.play=function(){jz.want=true;var v=V();if(v){var r=v.play();if(r&&r.catch)r.catch(function(){})}};" +
-            "jz.pause=function(){jz.want=false;var v=V();if(v)jz.rp(v)};" +
-            "jz.standby=function(){jz.hold=1;jz.want=false;var v=V();if(v){v.muted=true;jz.rp(v);try{v.currentTime=0}catch(e){}}};" +
-            "jz.rel=function(){jz.hold=0;jz.want=true;jz.t0=Date.now();var v=V();if(v){v.loop=false;v.muted=false}jz.play()};" +
-            "jz.sw=function(id,t,h){var p=P();if(!p||!p.loadVideoById)return false;jz.vid=id;jz.hold=0;jz.want=true;jz.lo=1;jz.nl=1;jz.wq=h;jz.t0=Date.now();jz.ln=0;jz.lm=240;jz.qt=0;jz.qn=0;jz.swp=1;jz.swt=Date.now();jz.swS=t||0;" +
+            // Jeda dari halaman sudah diblokir; jadi video yang terjeda saat want=true berarti diambil sistem (fokus audio / headset lepas): terima.
+            "document.addEventListener('pause',function(e){var v=e.target;if(!v||v.tagName!=='VIDEO'||jz.want===false||jz.hold||v.ended||v.seeking||v.readyState<2||Date.now()-(jz.selfT||0)<1500)return;" +
+            "clearTimeout(jz.pt);jz.pt=setTimeout(function(){if(V()!==v||!v.paused||jz.want===false||jz.hold||jz.swp||v.ended||v.readyState<2)return;jz.want=false;jz.ext=1},1400)},true);" +
+            "document.addEventListener('playing',function(){clearTimeout(jz.pt);if(jz.ext){jz.ext=0;jz.want=true}},true);" +
+            // Halaman siaga harus bisu sejak awal, supaya tidak merebut fokus audio dari video yang sedang diputar.
+            "['play','loadstart','volumechange'].forEach(function(n){document.addEventListener(n,function(e){var v=e.target;if(!jz.hold||!v||v.tagName!=='VIDEO')return;if(!v.muted)v.muted=true;if(n==='play')jz.rp(v)},true)});" +
+            "jz.play=function(){jz.clr();jz.want=true;var v=V();if(v){var r=v.play();if(r&&r.catch)r.catch(function(){})}};" +
+            "jz.pause=function(){jz.clr();jz.want=false;var v=V();if(v)jz.rp(v)};" +
+            "jz.standby=function(){jz.clr();jz.hold=1;jz.want=false;var v=V();if(v){v.muted=true;jz.rp(v);try{v.currentTime=0}catch(e){}}};" +
+            "jz.rel=function(){jz.clr();jz.hold=0;jz.want=true;jz.t0=Date.now();var v=V();if(v){v.loop=false;v.muted=false}jz.play()};" +
+            "jz.sw=function(id,t,h){var p=P();if(!p||!p.loadVideoById)return false;jz.clr();jz.vid=id;jz.hold=0;jz.want=true;jz.lo=1;jz.nl=1;jz.wq=h;jz.t0=Date.now();jz.ln=0;jz.lm=240;jz.qt=0;jz.qn=0;jz.swp=1;jz.swt=Date.now();jz.swS=t||0;" +
             "try{history.replaceState(history.state,'','/watch?v='+id)}catch(e){}" +
             "var v0=V();if(v0){var f0=function(){jz.swp=0;v0.removeEventListener('emptied',f0)};v0.addEventListener('emptied',f0)}" +
             "try{p.loadVideoById({videoId:id,startSeconds:t||0})}catch(e){return false}return true};" +
-            "jz.go=function(){jz.hold=0;jz.want=true;var v=V();if(v){v.loop=true;v.muted=false}jz.play()};" +
+            "jz.go=function(){jz.clr();jz.hold=0;jz.want=true;var v=V();if(v){v.loop=true;v.muted=false}jz.play()};" +
             "jz.seek=function(t){var v=V();if(v)v.currentTime=t};" +
             "jz.rate=function(r){var v=V();if(v)v.playbackRate=r;jz.sp=r};" +
             "jz.fit=function(m){jz.fitm=m;var v=V();if(v)v.style.setProperty('object-fit',m,'important')};" +
@@ -254,7 +260,7 @@ public final class Web {
             "var bf=v.buffered.length?v.buffered.end(v.buffered.length-1):0;" +
             "var e2=v.ended&&!ad&&Date.now()-(jz.adT||0)>2500;" +
             "window.JP&&JP.st(JSON.stringify({p:!v.paused,c:ad?(jz.lc||0):v.currentTime,d:(ad||!isFinite(v.duration))?0:v.duration,b:bf,e:e2,r:v.playbackRate," +
-            "t:document.title,i:(location.href.match(/[?&]v=([\\w-]{11})/)||[])[1]||'',rs:v.readyState,w:v.videoWidth,h:v.videoHeight,s:(v.readyState<3&&!v.paused)||ad,q:qs()}))}," + "400);" + FRJS + "})();";
+            "t:document.title,i:(location.href.match(/[?&]v=([\\w-]{11})/)||[])[1]||'',rs:v.readyState,w:v.videoWidth,h:v.videoHeight,s:(v.readyState<3&&!v.paused)||ad,x:jz.ext?1:0,q:qs()}))}," + "400);" + FRJS + "})();";
 
     private static HostView pl;
     private static String eqJs;

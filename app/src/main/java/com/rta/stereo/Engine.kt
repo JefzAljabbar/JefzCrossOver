@@ -103,7 +103,19 @@ object Engine {
     val refAn = Array(2) { Analyzer() }
     val peak = FloatArray(2) { -100f }
     val outPeak = FloatArray(2) { -100f }          // peak level OUT (mic) untuk meter Master
-    @Volatile var uiVisible = true   // UI tampil? (bila tidak, gambar RTA berhenti agar HP tidak panas)
+    @Volatile var uiVisible = false  // RTA penuh ATAU mini tampil (hanya untuk gambar/umpan)
+    @Volatile var fullVisible = false // RTA penuh tampil: hanya saat ini mic, meter, dan generator boleh hidup
+    @Volatile private var micGen = 0
+    fun setFull(on: Boolean) {
+        if (fullVisible == on) return
+        fullVisible = on
+        if (on) { if (run) { ensureMic(); startBands(); Eq.request() } }
+        else {
+            micGen++; micAlive = false; bandGen++; Gen.stop(); Model.genMode = 0
+            for (x in outAn) x.configure(Model.fftSize, Model.fftWin)      // kurva Out (mic) dikosongkan, tidak membeku
+            outPeak.fill(-100f); outHold.fill(-100f)
+        }
+    }
     @Volatile var domV = -1      // channel dominan untuk Vocal (-1 = keduanya)
     @Volatile var domS = -1      // channel dominan untuk SubBass
     const val VOC_HI = 20000f        // Vocal = Mid-High (250 Hz .. 20 kHz)
@@ -203,12 +215,13 @@ object Engine {
     @Volatile private var bandGen = 0
     private fun startBands() {
         val g = ++bandGen
+        if (!fullVisible) return
         domVc.reset(); domSc.reset(); domV = -1; domS = -1; lastBand = 0L
         Thread {
             var n = 0
             while (run && g == bandGen) {
                 try { if (Model.power) { if (n++ % 3 == 0) updateBands(); updateMeters() } else { vocLvl = -100f; subLvl = -100f; vocHold = -100f; subHold = -100f } } catch (_: Throwable) {}
-                try { Thread.sleep(if (uiVisible) 33L else 500L) } catch (_: Throwable) {}
+                try { Thread.sleep(50L) } catch (_: Throwable) {}
             }
         }.start()
     }
@@ -232,7 +245,7 @@ object Engine {
     fun applyFft() { inAn.configure(Model.fftSize, Model.fftWin); for (a in outAn) a.configure(Model.fftSize, Model.fftWin); for (a in refAn) a.configure(Model.fftSize, Model.fftWin) }
 
     @Volatile private var micAlive = false
-    fun ensureMic() { if (run && !micAlive) startOut() }
+    fun ensureMic() { if (run && fullVisible && !micAlive) startOut() }
 
     fun restartIn() { inGen++; if (run) startIn() }
 
@@ -276,7 +289,9 @@ object Engine {
 
     @SuppressLint("MissingPermission")
     private fun startOut() {
+        if (!fullVisible) return
         micAlive = true
+        val gen = ++micGen
         Thread {
             var rec: AudioRecord? = null
             var ch = 2
@@ -296,13 +311,11 @@ object Engine {
                 }
             }
             val r = rec
-            if (r == null) { micAlive = false; return@Thread }
+            if (r == null) { if (gen == micGen) micAlive = false; return@Thread }
             try {
-                var on = false
                 val buf = FloatArray(2048)
-                while (run) {
-                    if (!uiVisible) { if (on) { r.stop(); on = false }; Thread.sleep(300); continue }   // mic hanya saat layar RTA tampil
-                    if (!on) { r.startRecording(); on = true }
+                r.startRecording()
+                while (run && gen == micGen) {          // keluar dari RTA penuh: thread selesai, mic dilepas
                     val n = r.read(buf, 0, buf.size, AudioRecord.READ_BLOCKING)
                     if (n <= 0) continue
                     val fr = n / ch
@@ -319,7 +332,7 @@ object Engine {
                     }
                 }
             } catch (_: Throwable) {
-            } finally { micAlive = false; try { r.stop(); r.release() } catch (_: Throwable) {} }
+            } finally { if (gen == micGen) micAlive = false; try { r.stop(); r.release() } catch (_: Throwable) {} }
         }.start()
     }
 }

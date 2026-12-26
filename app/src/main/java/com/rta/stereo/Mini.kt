@@ -49,7 +49,7 @@ fun miniRta(a: Activity): View {
                     val seen = view.hasWindowFocus() && view.isShown && view.getGlobalVisibleRect(android.graphics.Rect())
                     Rta.visible("mini", seen)
                     if (seen) tick.intValue++
-                    delay(if (seen) 50L else 500L)
+                    delay(if (seen) 80L else 500L)
                 }
             }
             DisposableEffect(Unit) { onDispose { Rta.visible("mini", false) } }

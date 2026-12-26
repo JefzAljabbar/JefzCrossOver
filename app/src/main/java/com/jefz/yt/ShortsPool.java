@@ -50,7 +50,7 @@ final class ShortsPool {
     private static final Map<String, Slot> slots = new LinkedHashMap<>();
 
     static final class Slot {
-        final String vid; final Web.HostView wv; volatile boolean ready, playing, wantFrames; volatile String title = ""; Runnable onReady, onPlaying;
+        final String vid; final Web.HostView wv; volatile boolean ready, playing, wantFrames, ext; volatile String title = ""; Runnable onReady, onPlaying;
         /** Posisi/durasi terakhir dari halaman (detik), kapan diterima, dan apakah sedang jalan: untuk slider durasi. */
         volatile double cur, dur; volatile boolean pl; volatile long stAt;
         Slot(String vid, Web.HostView wv) { this.vid = vid; this.wv = wv; }
@@ -77,6 +77,7 @@ final class ShortsPool {
                 s.cur = j.optDouble("c", 0); s.dur = j.optDouble("d", 0); s.pl = j.optBoolean("p"); s.stAt = android.os.SystemClock.uptimeMillis();
                 String tt = j.optString("t", "").replace(" - YouTube", "").trim();
                 if (!tt.isEmpty() && !tt.equals("YouTube")) s.title = tt;
+                s.ext = j.optInt("x") == 1;
                 if (!s.playing && j.optBoolean("p") && j.optDouble("c", 0) > 0.12) {   // frame pertama benar-benar sudah tampil
                     s.playing = true;
                     ui.post(() -> { Runnable r = s.onPlaying; if (r != null) r.run(); });

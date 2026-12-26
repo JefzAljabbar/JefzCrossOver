@@ -161,7 +161,7 @@ fun MediaStrip() {
     val ctx = LocalContext.current
     LaunchedEffect(Unit) {
         while (true) {
-            if (Engine.uiVisible) { withContext(Dispatchers.IO) { MediaCtl.refresh(ctx) }; delay(400) } else delay(1500)
+            if (Engine.fullVisible) { withContext(Dispatchers.IO) { MediaCtl.refresh(ctx) }; delay(400) } else delay(1500)
         }
     }
     val has = MediaCtl.hasSession

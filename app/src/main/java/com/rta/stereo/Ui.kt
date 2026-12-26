@@ -134,12 +134,19 @@ fun App(act: RtaActivity) {
         val panelPx = with(LocalDensity.current) { PANEL_W.toPx() }
         val nav = remember { NavState(scope) { panelPx } }
         val open = nav.open
-        LaunchedEffect(Unit) { while (true) { try { withContext(Dispatchers.Default) { History.tick() } } catch (_: Throwable) {}; delay(400) } }   // riwayat Undo/Redo, di thread latar
+        LaunchedEffect(Unit) { while (true) { if (Engine.fullVisible) try { withContext(Dispatchers.Default) { History.tick() } } catch (_: Throwable) {}; delay(500) } }   // riwayat Undo/Redo, di thread latar
         val tick = remember { mutableIntStateOf(0) }
         // gambar ulang RTA ~25x/detik hanya saat aplikasi tampil (dominasi kanal dihitung di thread Engine, bukan di sini)
-        LaunchedEffect(Unit) { while (true) { if (Engine.uiVisible) { tick.intValue++; delay(40) } else delay(300) } }
+        LaunchedEffect(Unit) {
+            while (true) {
+                if (!Engine.fullVisible) { delay(500); continue }
+                tick.intValue++
+                val sig = maxOf(Engine.peak[0], Engine.peak[1], Engine.outPeak[0], Engine.outPeak[1])
+                delay(if (sig > -90f) 55L else 200L)     // ~18 gbr/dtk; senyap: 5 gbr/dtk
+            }
+        }
         // simpan semua pengaturan otomatis bila ada perubahan (selain itu juga disimpan di onPause/onStop)
-        LaunchedEffect(Unit) { var last = ""; while (true) { delay(1500); try { val j = withContext(Dispatchers.Default) { Store.styleJson() }; if (j != last) { last = j; Store.saveStyle(j) } } catch (_: Throwable) {} } }
+        LaunchedEffect(Unit) { var last = ""; while (true) { delay(1500); if (!Engine.fullVisible) continue; try { val j = withContext(Dispatchers.Default) { Store.styleJson() }; if (j != last) { last = j; Store.saveStyle(j) } } catch (_: Throwable) {} } }
         val panelMod = remember { Modifier.wrapContentWidth(Alignment.Start, unbounded = true).width(PANEL_W) }
         val pw = PANEL_W * (nav.pos + 1f).coerceIn(0f, 1f)          // lebar panel mengikuti jari saat dibuka/ditutup
         CompositionLocalProvider(LocalTextStyle provides LocalTextStyle.current.copy(textAlign = TextAlign.Center)) {
