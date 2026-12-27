@@ -186,20 +186,7 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 - Lebih ringan: RTA penuh ±18 gbr/dtk (senyap 5), RTA mini ±12 gbr/dtk dan tanpa mikrofon (kurva Out hanya di RTA Penuh).
 - Notifikasi media hanya diperbarui bila perlu.
 
-### v2.1.75 — bass di bawah ±40 Hz tidak natural
-- Terukur di v2.1.74 (eq.js di Chromium, sinus 40 Hz): soft clip bawaan memberi THD 3,6% pada sinyal keras, 20% pada Tone Bass 50%, 40% pada 100%. Nada 15–30 Hz lolos penuh ke speaker sub.
-- **Subsonic filter** 24 dB/oktaf di jalur SubBass (bawaan 35 Hz, 0 = mati), di kartu Crossover.
-- Soft clip diganti **limiter per kanal** (THD 40 Hz di bawah 0,7% pada uji yang sama). Slider Headroom dihapus.
-- Reverb: masukan di-high-pass 150 Hz, bass tidak ikut bergema.
-- RTA: frame DynamicsProcessing 10 ms → 40 ms; band sub multiband netral; Enhance (+7 dB di 40–80 Hz) dimatikan sekali saat update, bawaan baru Sub 2 dB / Punch 3 dB.
-
-### v2.1.76 — semua frekuensi rendah dipertahankan
-- Subsonic bawaan 35 Hz dari v2.1.75 dibatalkan. Kini **Potong bawah** (opsional, bawaan Mati); subsonic Enhance RTA juga bawaan 0.
-- **Penjaga sub** (kartu Crossover, bawaan -8 dB): hanya bagian di bawah 45 Hz yang ditahan halus saat lebih keras dari batas. 0 = mati.
-- Diukur di Chromium: pada level -18 dBFS selisih 10–200 Hz terhadap v2.1.74 = 0,00 dB; sinyal sangat keras: 30 Hz -2,3 dB, 40 Hz -0,6 dB, THD 30 Hz 3,7% → 0,3%.
-
-### v2.1.77 — Hentakan Bass
-- Slider **Hentakan Bass** (kartu Crossover, bawaan 60): hanya awal pukulan 45–160 Hz di jalur SubBass yang diangkat. Nada bertahan dan sub dalam tidak diubah.
-- Level kedua kanal diturunkan sebagai ruang pukulan (3 dB di 60, 5 dB di 100).
-- Diukur di Chromium: kick terhadap sisa nada +2,6 s/d +5,9 dB (60), +4,3 s/d +10 dB (100); dua nada berdenyut tetap bersih (di bawah -85 dB); nada tunggal 45/60/100 Hz tidak berubah.
-- Jalur MidHigh ditunda 8 ms agar tetap sejajar.
+### v2.1.75 — kurva In RTA sama dengan JefzRTA asli
+- In diambil dari **sumber video sebelum crossover/Tone/EQ** sebagai PCM penuh (bukan 96 titik +13 dB), lalu diolah pipeline asli: FFT size, jendela, attack/release, peak hold. Meter In kiri/kanan terpisah.
+- Tetap tampil walau Crossover Off (saat RTA terlihat, suara video dilewatkan Web Audio tanpa diubah).
+- Bedanya dengan aslinya: hanya video di aplikasi ini (tanpa izin rekam layar, jadi app lain tidak ikut).

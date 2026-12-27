@@ -29,16 +29,6 @@ object Rta {
         if (!mig.getBoolean("lim171", false)) {        // v2.1.71: tanpa limiter (masih bisa dinyalakan di RTA)
             Model.antiClip = false; Store.saveNow(); mig.edit().putBoolean("lim171", true).apply()
         }
-        if (!mig.getBoolean("bass175", false)) {       // v2.1.75: Enhance dimatikan sekali (dulu +7 dB di 40-80 Hz -> clipping)
-            Model.enhOn = false
-            if (Model.enhSub == 7f) Model.enhSub = 2f
-            if (Model.enhPunch == 4.5f) Model.enhPunch = 3f
-            Store.saveNow(); mig.edit().putBoolean("bass175", true).apply()
-        }
-        if (!mig.getBoolean("full176", false)) {       // v2.1.76: tidak ada frekuensi rendah yang dipotong
-            if (Model.enhSubsonic == 25f) Model.enhSubsonic = 0f
-            Store.saveNow(); mig.edit().putBoolean("full176", true).apply()
-        }
     }
     private fun sp(c: Context) = c.getSharedPreferences("rta_app", Context.MODE_PRIVATE)
     @JvmStatic fun on(c: Context): Boolean = sp(c).getBoolean("on", false)
@@ -67,15 +57,9 @@ object Rta {
     @JvmStatic fun exportAll(): String = Store.exportJson(Store.presets.toList())
     @JvmStatic fun importText(s: String): Int = Store.importJson(s)
     @JvmStatic fun curve(c: Int, f: Float): Float = curveDb(c, f)
-    /** 96 titik log 20 Hz..20 kHz dari Web Audio -> kurva In RTA. +13 dB = menyamakan skala analyser browser. */
-    @JvmStatic fun feed(db: FloatArray) {
-        val s = Engine.inAn.spec
-        var top = -100f
-        for (k in s.indices) {
-            val f = k * 24000f / (s.size - 1)
-            s[k] = if (f < 20f || f > 20000f) -120f else db[(96 * kotlin.math.ln(f / 20f) / kotlin.math.ln(1000f)).toInt().coerceIn(0, 95)] + 13f
-            if (s[k] > top) top = s[k]
-        }
-        Engine.peak[0] = top; Engine.peak[1] = top
+    /** PCM 48 kHz dari sumber video -> kurva In RTA (FFT di luar thread UI). */
+    private val feedPool = java.util.concurrent.Executors.newSingleThreadExecutor()
+    @JvmStatic fun feedPcm(mono: FloatArray, pl: Float, pr: Float) {
+        feedPool.execute { try { Engine.feedIn(mono, pl, pr) } catch (_: Throwable) {} }
     }
 }

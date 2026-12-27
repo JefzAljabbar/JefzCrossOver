@@ -173,20 +173,17 @@ public class EqPanel extends ScrollView {
                 row2(knob("Bass", "paBass", 0, 100, 1, 0, false, 112), knob("Treble", "paTreble", 0, 100, 1, 0, false, 112)),
                 row2(knob("Bass Freq", "tnBassF", 20, 250, 1, 90, false, 84), knob("Treble Freq", "tnTrebleF", 5000, 15000, 10, 10000, false, 84)),
                 row2(knob("Bass Q", "paBassQ", 0.1f, 2f, 0.05f, 0.8f, false, 84), knob("Treble Q", "paTrebleQ", 0.1f, 2f, 0.05f, 0.6f, false, 84))));
-        col.addView(pane("Crossover", "xo", true, cardReset("Crossover", "enabled", "sharp", "freq", "punch", "guardDb", "lowCut", "leak", "chMode", "swap"),
+        col.addView(pane("Crossover", "xo", true, cardReset("Crossover", "enabled", "sharp", "freq", "leak", "chMode", "swap"),
                 toggle("Crossover aktif", "Pisahkan bass dan mid/high ke kanal berbeda", "enabled", false),
                 toggle("Crossover tajam", "Mati = alami (24 dB/okt) · Nyala = brickwall, sub bisa berdengung", "sharp", false),
                 slider("Frekuensi crossover", "Di bawah titik ini = Low (bass)", "freq", 40, 500, 5, 120, false),
-                slider("Hentakan Bass", "Hanya awal pukulan yang diangkat · 0 = mati", "punch", 0, 100, 5, 60, false),
-                slider("Penjaga sub", "Di bawah 45 Hz ditahan halus saat lebih keras dari ini · 0 = mati", "guardDb", -24, 0, 1, -8, false),
-                slider("Potong bawah", "Opsional · Mati = semua frekuensi lewat", "lowCut", 0, 60, 1, 0, false),
                 slider("Kebocoran CrossOver", "0% = anti bocor · 100% = mono", "leak", 0, 100, 1, 0, false),
                 dropdown("Channel Mode", "Normal: Low → R, Mid/High → L · Swap: kebalikannya · Mono: L = R setelah crossover",
                         new String[]{"Normal", "Swap", "Mono"})));
-        col.addView(pane("Gain", "gain", false, cardReset("Gain", "lowDb", "highDb"),
+        col.addView(pane("Gain & headroom", "gain", false, cardReset("Gain & headroom", "lowDb", "highDb", "headDb"),
                 slider("Gain Low", "Sub + bass", "lowDb", -12, 12, 0.5f, 0, true),
                 slider("Gain High", "Mid + high", "highDb", -12, 12, 0.5f, 0, true),
-                label("Puncak dijaga limiter otomatis, jadi boost tidak membuat bass pecah", 12)));
+                slider("Headroom", "Volume tetap · makin besar, puncak makin halus", "headDb", 0, 12, 0.5f, 6, false)));
         col.addView(pane("Environmental Reverb", "rv", true, cardReset("Reverb", "rvOn", "rvRoom", "rvHf", "rvDecay", "rvRatio", "rvLevel", "rvDiff", "rvDens"),
                 toggle("Reverb aktif", "Diproses sebelum crossover", "rvOn", false),
                 slider("Room Level", "Level ruang (dB)", "rvRoom", -90, 0, 1, 0, true),
@@ -204,11 +201,10 @@ public class EqPanel extends ScrollView {
 
     private static String fmt(String key, float v, boolean db) {
         if (db) return (v > 0 ? "+" : "") + (Math.round(v * 10) / 10f) + " dB";
-        if (key.equals("lowCut")) return v < 1 ? "Mati" : Math.round(v) + " Hz";
-        if (key.equals("guardDb")) return v > -0.5f ? "Mati" : Math.round(v) + " dB";
+        if (key.equals("headDb")) return (Math.round(v * 10) / 10f) + " dB";
         if (key.equals("rvRatio")) return String.format(java.util.Locale.US, "%.2f", v);
         if (key.equals("rvDecay")) return Math.round(v) + " ms";
-        if (key.equals("rvDiff") || key.equals("rvDens") || key.equals("leak") || key.equals("punch")) return Math.round(v) + " %";
+        if (key.equals("rvDiff") || key.equals("rvDens") || key.equals("leak")) return Math.round(v) + " %";
         return Math.round(v) + " Hz";
     }
 

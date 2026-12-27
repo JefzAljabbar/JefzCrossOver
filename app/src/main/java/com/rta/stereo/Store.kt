@@ -125,9 +125,9 @@ object Store {
             Model.ecOn = o.optBoolean("ecOn", false); Model.ecDelay = o.optDouble("ecDelay", 350.0).toFloat()
             Model.ecFb = o.optDouble("ecFb", 0.4).toFloat(); Model.ecMix = o.optDouble("ecMix", 0.3).toFloat()
             // Enhance
-            Model.enhOn = o.optBoolean("enhOn", false); Model.enhSub = o.optDouble("enhSub", 2.0).toFloat(); Model.enhPunch = o.optDouble("enhPunch", 3.0).toFloat()
+            Model.enhOn = o.optBoolean("enhOn", true); Model.enhSub = o.optDouble("enhSub", 7.0).toFloat(); Model.enhPunch = o.optDouble("enhPunch", 4.5).toFloat()
             Model.enhMud = o.optDouble("enhMud", -3.5).toFloat(); Model.enhTak = o.optDouble("enhTak", 4.0).toFloat(); Model.enhPres = o.optDouble("enhPres", 2.5).toFloat()
-            Model.enhAir = o.optDouble("enhAir", 2.0).toFloat(); Model.enhSubsonic = o.optDouble("enhSubsonic", 0.0).toFloat(); Model.enhDyn = o.optDouble("enhDyn", 0.7).toFloat()
+            Model.enhAir = o.optDouble("enhAir", 2.0).toFloat(); Model.enhSubsonic = o.optDouble("enhSubsonic", 25.0).toFloat(); Model.enhDyn = o.optDouble("enhDyn", 0.7).toFloat()
             Model.antiClip = o.optBoolean("antiClip", true); Model.limCeil = o.optDouble("limCeil", -1.0).toFloat()
             // kunci
             Model.lockAll = o.optBoolean("lockAll", false)

@@ -95,14 +95,14 @@ object Model {
     var ecFb by mutableFloatStateOf(0.4f)
     var ecMix by mutableFloatStateOf(0.3f)
     // Enhance (Post-EQ kontur + Multiband punch + Limiter anti-clip; semua di DynamicsProcessing sistem)
-    var enhOn by mutableStateOf(false)
-    var enhSub by mutableFloatStateOf(2f)       // dB, puncak ~42 Hz (dasar bass)
-    var enhPunch by mutableFloatStateOf(3f)   // dB, ~85 Hz (pukulan kick / nonjok)
+    var enhOn by mutableStateOf(true)
+    var enhSub by mutableFloatStateOf(7f)       // dB, puncak ~42 Hz (dasar bass)
+    var enhPunch by mutableFloatStateOf(4.5f)   // dB, ~85 Hz (pukulan kick / nonjok)
     var enhMud by mutableFloatStateOf(-3.5f)    // dB, ~280 Hz (potong kabur)
     var enhTak by mutableFloatStateOf(4f)       // dB, ~1 kHz (tak / serangan)
     var enhPres by mutableFloatStateOf(2.5f)    // dB, ~3.2 kHz (kejelasan)
     var enhAir by mutableFloatStateOf(2f)       // dB, shelf 9 kHz ke atas
-    var enhSubsonic by mutableFloatStateOf(0f) // Hz, high-pass pembuang infrasonik (0 = mati)
+    var enhSubsonic by mutableFloatStateOf(25f) // Hz, high-pass pembuang infrasonik (0 = mati)
     var enhDyn by mutableFloatStateOf(0.7f)     // 0..1, kekuatan kompresor multiband (attack lambat = transient lolos)
     var antiClip by mutableStateOf(false)        // limiter anti-clipping dari sisi HP
     var limCeil by mutableFloatStateOf(-1f)     // dBFS
@@ -216,8 +216,8 @@ fun resetToneCh(c: Int) { for (i in 0..4) Model.ch[c].tone[i] = 0f; Model.toneFx
 fun resetLevel() { Model.pre = 0f; Model.gain = 0f; Model.balance = 0f; Eq.request() }
 fun resetStereo() { Model.stereo = true; Model.rev++; Eq.request() }
 fun resetEnhance() {
-    Model.enhOn = false; Model.enhSub = 2f; Model.enhPunch = 3f; Model.enhMud = -3.5f; Model.enhTak = 4f; Model.enhPres = 2.5f
-    Model.enhAir = 2f; Model.enhSubsonic = 0f; Model.enhDyn = 0.7f; Model.antiClip = false; Model.limCeil = -1f; Eq.request()
+    Model.enhOn = true; Model.enhSub = 7f; Model.enhPunch = 4.5f; Model.enhMud = -3.5f; Model.enhTak = 4f; Model.enhPres = 2.5f
+    Model.enhAir = 2f; Model.enhSubsonic = 25f; Model.enhDyn = 0.7f; Model.antiClip = false; Model.limCeil = -1f; Eq.request()
 }
 fun resetTone() { resetLevel(); resetToneCh(0); resetToneCh(1) }
 fun setPower(on: Boolean) { Model.power = on; Eq.applyPower(); if (!on) { Gen.stop(); Model.genMode = 0 } }
