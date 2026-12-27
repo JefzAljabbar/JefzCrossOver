@@ -29,6 +29,12 @@ object Rta {
         if (!mig.getBoolean("lim171", false)) {        // v2.1.71: tanpa limiter (masih bisa dinyalakan di RTA)
             Model.antiClip = false; Store.saveNow(); mig.edit().putBoolean("lim171", true).apply()
         }
+        if (!mig.getBoolean("bass175", false)) {       // v2.1.75: Enhance dimatikan sekali (dulu +7 dB di 40-80 Hz -> clipping)
+            Model.enhOn = false
+            if (Model.enhSub == 7f) Model.enhSub = 2f
+            if (Model.enhPunch == 4.5f) Model.enhPunch = 3f
+            Store.saveNow(); mig.edit().putBoolean("bass175", true).apply()
+        }
     }
     private fun sp(c: Context) = c.getSharedPreferences("rta_app", Context.MODE_PRIVATE)
     @JvmStatic fun on(c: Context): Boolean = sp(c).getBoolean("on", false)

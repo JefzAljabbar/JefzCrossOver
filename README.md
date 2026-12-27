@@ -185,3 +185,10 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 - **RTA hanya bekerja di RTA Penuh:** mikrofon, meter/dominasi kanal, generator, autosave, dan loop gambar berhenti saat keluar (juga lewat tombol Home). Efek audio RTA tetap jalan.
 - Lebih ringan: RTA penuh ±18 gbr/dtk (senyap 5), RTA mini ±12 gbr/dtk dan tanpa mikrofon (kurva Out hanya di RTA Penuh).
 - Notifikasi media hanya diperbarui bila perlu.
+
+### v2.1.75 — bass di bawah ±40 Hz tidak natural
+- Terukur di v2.1.74 (eq.js di Chromium, sinus 40 Hz): soft clip bawaan memberi THD 3,6% pada sinyal keras, 20% pada Tone Bass 50%, 40% pada 100%. Nada 15–30 Hz lolos penuh ke speaker sub.
+- **Subsonic filter** 24 dB/oktaf di jalur SubBass (bawaan 35 Hz, 0 = mati), di kartu Crossover.
+- Soft clip diganti **limiter per kanal** (THD 40 Hz di bawah 0,7% pada uji yang sama). Slider Headroom dihapus.
+- Reverb: masukan di-high-pass 150 Hz, bass tidak ikut bergema.
+- RTA: frame DynamicsProcessing 10 ms → 40 ms; band sub multiband netral; Enhance (+7 dB di 40–80 Hz) dimatikan sekali saat update, bawaan baru Sub 2 dB / Punch 3 dB.

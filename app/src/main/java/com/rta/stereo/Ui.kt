@@ -1134,8 +1134,8 @@ fun EnhanceTab() {
                 drawPath(pa, Color(Model.eqColor[c]), style = Stroke(2.dp.toPx()))
             }
         }
-        LSlider("Sub ~42 Hz (dB)", Model.enhSub, -12f..18f, "%.1f", lk, def = 7f) { Model.enhSub = it; Eq.request() }
-        LSlider("Punch / kick ~85 Hz (dB)", Model.enhPunch, -12f..18f, "%.1f", lk, def = 4.5f) { Model.enhPunch = it; Eq.request() }
+        LSlider("Sub ~42 Hz (dB)", Model.enhSub, -12f..18f, "%.1f", lk, def = 2f) { Model.enhSub = it; Eq.request() }
+        LSlider("Punch / kick ~85 Hz (dB)", Model.enhPunch, -12f..18f, "%.1f", lk, def = 3f) { Model.enhPunch = it; Eq.request() }
         LSlider("Mud cut ~280 Hz (dB)", Model.enhMud, -12f..6f, "%.1f", lk, def = -3.5f) { Model.enhMud = it; Eq.request() }
         LSlider("Tak ~1 kHz (dB)", Model.enhTak, -12f..12f, "%.1f", lk, def = 4f) { Model.enhTak = it; Eq.request() }
         LSlider("Presence ~3.2 kHz (dB)", Model.enhPres, -12f..12f, "%.1f", lk, def = 2.5f) { Model.enhPres = it; Eq.request() }
