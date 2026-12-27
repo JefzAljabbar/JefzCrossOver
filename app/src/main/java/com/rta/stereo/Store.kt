@@ -127,7 +127,7 @@ object Store {
             // Enhance
             Model.enhOn = o.optBoolean("enhOn", false); Model.enhSub = o.optDouble("enhSub", 2.0).toFloat(); Model.enhPunch = o.optDouble("enhPunch", 3.0).toFloat()
             Model.enhMud = o.optDouble("enhMud", -3.5).toFloat(); Model.enhTak = o.optDouble("enhTak", 4.0).toFloat(); Model.enhPres = o.optDouble("enhPres", 2.5).toFloat()
-            Model.enhAir = o.optDouble("enhAir", 2.0).toFloat(); Model.enhSubsonic = o.optDouble("enhSubsonic", 25.0).toFloat(); Model.enhDyn = o.optDouble("enhDyn", 0.7).toFloat()
+            Model.enhAir = o.optDouble("enhAir", 2.0).toFloat(); Model.enhSubsonic = o.optDouble("enhSubsonic", 0.0).toFloat(); Model.enhDyn = o.optDouble("enhDyn", 0.7).toFloat()
             Model.antiClip = o.optBoolean("antiClip", true); Model.limCeil = o.optDouble("limCeil", -1.0).toFloat()
             // kunci
             Model.lockAll = o.optBoolean("lockAll", false)

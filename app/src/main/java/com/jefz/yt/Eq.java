@@ -65,7 +65,7 @@ final class Eq {
         try {
             return new JSONObject().put("enabled", b(c, "enabled", false)).put("chMode", chMode(c))
                     .put("freq", f(c, "freq", 120)).put("lowDb", f(c, "lowDb", 0)).put("highDb", f(c, "highDb", 0))
-                    .put("subHz", f(c, "subHz", 35)).put("sharp", b(c, "sharp", false)).put("leak", f(c, "leak", 0))
+                    .put("lowCut", f(c, "lowCut", 0)).put("guardDb", f(c, "guardDb", -8)).put("punch", f(c, "punch", 60)).put("sharp", b(c, "sharp", false)).put("leak", f(c, "leak", 0))
                     .put("tnOn", b(c, "tnOn", false)).put("paBass", f(c, "paBass", 0)).put("paTreble", f(c, "paTreble", 0))
                     .put("tnBassF", f(c, "tnBassF", 90)).put("tnTrebleF", f(c, "tnTrebleF", 10000))
                     .put("paBassQ", Math.round(f(c, "paBassQ", 0.8f) * 100) / 100.0).put("paTrebleQ", Math.round(f(c, "paTrebleQ", 0.6f) * 100) / 100.0)

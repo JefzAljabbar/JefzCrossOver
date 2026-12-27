@@ -35,6 +35,10 @@ object Rta {
             if (Model.enhPunch == 4.5f) Model.enhPunch = 3f
             Store.saveNow(); mig.edit().putBoolean("bass175", true).apply()
         }
+        if (!mig.getBoolean("full176", false)) {       // v2.1.76: tidak ada frekuensi rendah yang dipotong
+            if (Model.enhSubsonic == 25f) Model.enhSubsonic = 0f
+            Store.saveNow(); mig.edit().putBoolean("full176", true).apply()
+        }
     }
     private fun sp(c: Context) = c.getSharedPreferences("rta_app", Context.MODE_PRIVATE)
     @JvmStatic fun on(c: Context): Boolean = sp(c).getBoolean("on", false)
