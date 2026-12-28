@@ -28,6 +28,13 @@ final class AppPrefs {
             c.getSharedPreferences("jeq", Context.MODE_PRIVATE).edit().remove("sharp").remove("leak").apply();
             m.edit().putBoolean("sub173", true).apply();
         }
+        if (!m.getBoolean("clean179", false)) {   // jalur bersih: tanpa Hentakan/penjaga/limiter, nilai Mixer Penuh dikosongkan
+            android.content.SharedPreferences q = c.getSharedPreferences("jeq", Context.MODE_PRIVATE);
+            android.content.SharedPreferences.Editor ed = q.edit().remove("punch").remove("guardDb").remove("leak");
+            for (String k : q.getAll().keySet()) if (k.startsWith("mx")) ed.remove(k);
+            ed.apply();
+            m.edit().putBoolean("clean179", true).apply();
+        }
         if (m.getBoolean("def172", false)) return;
         c.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
                 .putBoolean("pip", false).putBoolean("video_prefetch", false).putBoolean("shorts_prefetch", true).apply();

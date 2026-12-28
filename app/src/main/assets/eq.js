@@ -1,5 +1,5 @@
 (function(){if(window.jzEq)return;
-var S={enabled:false,chMode:0,freq:120,lowDb:0,highDb:0,lowCut:0,guardDb:-8,punch:60,leak:0,
+var S={enabled:false,chMode:0,freq:120,lowDb:0,highDb:0,lowCut:0,guardDb:0,punch:0,safeLim:false,leak:0,
   rvOn:false,rvRoom:0,rvHf:0,rvDecay:1651,rvRatio:0.97,rvLevel:13,rvDiff:0,rvDens:100,sharp:false,
   tnOn:false,mxMuteL:false,mxMuteH:false,mxSoloL:false,mxSoloH:false,mxInvL:false,mxInvH:false,mxDlyL:0,mxDlyH:0,mxCmpL:false,mxCmpH:false,mxThrL:-12,mxThrH:-12,mxRatL:3,mxRatH:3,mxMkL:0,mxMkH:0,mxDs:false,mxDsF:6500,mxDsT:-30,mxDsR:6,paBass:0,paTreble:0,tnBassF:90,tnTrebleF:10000,paBassQ:0.8,paTrebleQ:0.6};
 // Setelan terakhir disimpan di halaman, supaya WebView/halaman baru langsung memakai nilai yang benar.
@@ -98,7 +98,7 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
   // yang membuat bass pecah). Tiap kanal sendiri, jadi SubBass tidak ikut menekan MidHigh.
   var LIM_T = -1.5, LIM_R = 20;
   function safetyCurve() {
-    var K = 0.97, C = 0.985, n = 65536, c = new Float32Array(n + 1);
+    var K = 0.89, C = 0.985, n = 65536, c = new Float32Array(n + 1);
     for (var i = 0; i <= n; i++) {
       var x = (i / n * 2 - 1) * 8, a = Math.abs(x);
       c[i] = a <= K ? x : (x < 0 ? -1 : 1) * (K + (C - K) * Math.tanh((a - K) / (C - K)));
@@ -123,7 +123,8 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
   }
   function setGuard() {
     var T = Math.max(-24, Math.min(0, S.guardDb)), R = T < 0 ? GUARD_R : 1;   // 0 = tanpa batas
-    (A.guard || []).forEach(function (g) {
+    (A.guard || []).forEach(function (o) {
+      var g = o.guard;
       g.cp.threshold.value = T; g.cp.ratio.value = R;
       g.trim.gain.value = dbToG(0.6 * T * (1 - 1 / R));                       // batalkan makeup gain otomatis
     });
@@ -182,17 +183,30 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     A.punch.diff.connect(w); w.connect(A.punch.ampGain); A.punch.shape = w;
   }
 
+  // Tahap akhir per kanal. Penjaga sub dan limiter hanya disambung bila dinyalakan; bila mati sinyal lewat langsung.
   function outStage(ctx) {
     var lim = ctx.createDynamicsCompressor();
     lim.channelCount = 1; lim.channelCountMode = 'explicit';
     lim.threshold.value = LIM_T; lim.knee.value = 0; lim.ratio.value = LIM_R;
     lim.attack.value = 0.003; lim.release.value = 0.4;
-    // Kompresor Web Audio menambah makeup gain otomatis: dibatalkan di sini. /8 = skala masukan WaveShaper.
-    var trim = ctx.createGain(); trim.gain.value = dbToG(0.6 * LIM_T * (1 - 1 / LIM_R)) / 8;
+    // Kompresor Web Audio menambah makeup gain otomatis: dibatalkan di sini.
+    var trim = ctx.createGain(); trim.gain.value = dbToG(0.6 * LIM_T * (1 - 1 / LIM_R));
+    var pre = ctx.createGain(); pre.gain.value = 1 / 8;          // skala masukan WaveShaper
     var ws = ctx.createWaveShaper(); ws.curve = safetyCurve();   // tanpa oversample: tidak ada overshoot di atas 0 dBFS
     var guard = subGuard(ctx);
-    guard.out.connect(lim); lim.connect(trim); trim.connect(ws);
-    return { inp: guard.inp, out: ws, guard: guard };
+    lim.connect(trim); pre.connect(ws);
+    return { inp: ctx.createGain(), out: ws, guard: guard, lim: lim, trim: trim, pre: pre, mode: null };
+  }
+  function setOut() {
+    var g = S.guardDb < 0, l = !!S.safeLim, mode = g + '|' + l;
+    (A.guard || []).forEach(function (o) {
+      if (o.mode === mode) return;
+      o.mode = mode;
+      try { o.inp.disconnect(); o.guard.out.disconnect(); o.trim.disconnect(); } catch (e) {}
+      var next = l ? o.lim : o.pre;
+      if (l) o.trim.connect(o.pre);
+      if (g) { o.inp.connect(o.guard.inp); o.guard.out.connect(next); } else o.inp.connect(next);
+    });
   }
 
   // ---- Strip Mixer Penuh per jalur: (de-esser, khusus MidHigh) -> delay -> kompresor. Netral (tanpa tunda) bila semua mati.
@@ -338,7 +352,7 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     A.out = ctx.createChannelMerger(2);
     A.merger.connect(sp);
     A.guard = [];
-    for (var ch = 0; ch < 2; ch++) { var os = outStage(ctx); A.guard.push(os.guard); sp.connect(os.inp, ch); os.out.connect(A.out, 0, ch); }
+    for (var ch = 0; ch < 2; ch++) { var os = outStage(ctx); A.guard.push(os); sp.connect(os.inp, ch); os.out.connect(A.out, 0, ch); }
     A.out.connect(ctx.destination);
     wire(); params(); reverbOut(); buildReverb();
     return ctx;
@@ -537,9 +551,9 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     A.wet.gain.setTargetAtTime(S.rvOn && S.rvRoom > -90 ? dbToG(S.rvRoom + S.rvLevel - 19) : 0, t, 0.02);
     A.dry.gain.value = S.enabled ? 1 : 0;
     A.sub.forEach(function (n) { n.frequency.setTargetAtTime(S.lowCut, t, 0.02); });
-    setGuard(); setPunch();
+    setGuard(); setOut(); setPunch();
     var room = dbToG(-PUNCH_HEAD * Math.max(0, Math.min(100, S.punch)) / 100);
-    (A.guard || []).forEach(function (g) { g.inp.gain.setTargetAtTime(room, t, 0.02); });
+    A.lowS.gain.setTargetAtTime(room, t, 0.02);   // ruang Hentakan hanya di jalur SubBass: MidHigh tidak ikut turun
     mixParams();
     clearTimeout(A.tnTimer); if (!A.tone[0].cur) toneUpdate(); else A.tnTimer = setTimeout(toneUpdate, 90);
   }

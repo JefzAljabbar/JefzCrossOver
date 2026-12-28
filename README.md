@@ -208,3 +208,11 @@ GitHub Actions (`.github/workflows/build.yml`), APK di Releases. Keystore tetap 
 - **Kurva In RTA** seperti JefzRTA asli: PCM penuh dari sumber video sebelum crossover/Tone/EQ, lewat FFT, attack/release dan peak hold asli (tanpa izin rekam layar, jadi hanya video di aplikasi ini).
 - Tombol **Mixer Penuh** di sebelah RTA penuh. Strip SubBass dan MidHigh: meter, mute, solo, balik fase, gain, delay 0–20 ms, Bass/Treble, makeup, kompresor; de-esser di MidHigh. Hentakan Bass, Penjaga sub, Potong bawah juga ada di strip SubBass (satu nilai dengan kartu Crossover).
 - Limiter, penjaga sub dan Hentakan Bass v2.1.77 tidak diubah. Saat semua fitur mixer mati, keluaran identik dengan v2.1.77.
+
+### v2.1.79 — audit routing: jalur bersih
+Diukur di Chromium (eq.js). Antar-kanal tidak saling memengaruhi; dua sumber "tertutup" ditemukan dan diperbaiki:
+- **Hentakan Bass** menurunkan kedua kanal (MidHigh −3 dB di 60). Kini hanya jalur SubBass, bawaan 0.
+- **Limiter** (release 400 ms) menekan bass 80–100 Hz sampai 2,5 dB saat sub keras. Kini opsional (**Limiter pengaman**, bawaan Mati).
+- **Penjaga sub** bawaan Mati. Penjaga dan limiter tidak disambung sama sekali bila mati; tersisa pembulat puncak di atas −1 dBFS.
+- Sekali saat update: Hentakan, penjaga, kebocoran dan nilai Mixer Penuh dikembalikan ke netral.
+- Hasil bawaan: MidHigh 0,0 dB mulai 500 Hz; SubBass 30–60 Hz −0,5 dB ke atas; −6 dB per jalur di 120 Hz; jumlah L+R rata.
