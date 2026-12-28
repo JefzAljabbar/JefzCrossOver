@@ -44,6 +44,7 @@
         </service>
         <activity android:name=".PresetFileActivity" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:configChanges="orientation|screenSize" />
         <activity android:name=".EqActivity" android:exported="false" />
+        <activity android:name=".MixerActivity" android:exported="false" />
         <activity android:name=".ListActivity" android:exported="false" />
         <activity android:name=".ShortsActivity" android:exported="false"
             android:theme="@style/ShortsTheme"

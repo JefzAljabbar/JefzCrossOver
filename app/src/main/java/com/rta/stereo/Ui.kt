@@ -1134,13 +1134,13 @@ fun EnhanceTab() {
                 drawPath(pa, Color(Model.eqColor[c]), style = Stroke(2.dp.toPx()))
             }
         }
-        LSlider("Sub ~42 Hz (dB)", Model.enhSub, -12f..18f, "%.1f", lk, def = 7f) { Model.enhSub = it; Eq.request() }
-        LSlider("Punch / kick ~85 Hz (dB)", Model.enhPunch, -12f..18f, "%.1f", lk, def = 4.5f) { Model.enhPunch = it; Eq.request() }
+        LSlider("Sub ~42 Hz (dB)", Model.enhSub, -12f..18f, "%.1f", lk, def = 2f) { Model.enhSub = it; Eq.request() }
+        LSlider("Punch / kick ~85 Hz (dB)", Model.enhPunch, -12f..18f, "%.1f", lk, def = 3f) { Model.enhPunch = it; Eq.request() }
         LSlider("Mud cut ~280 Hz (dB)", Model.enhMud, -12f..6f, "%.1f", lk, def = -3.5f) { Model.enhMud = it; Eq.request() }
         LSlider("Tak ~1 kHz (dB)", Model.enhTak, -12f..12f, "%.1f", lk, def = 4f) { Model.enhTak = it; Eq.request() }
         LSlider("Presence ~3.2 kHz (dB)", Model.enhPres, -12f..12f, "%.1f", lk, def = 2.5f) { Model.enhPres = it; Eq.request() }
         LSlider("Air >9 kHz (dB)", Model.enhAir, -12f..12f, "%.1f", lk, def = 2f) { Model.enhAir = it; Eq.request() }
-        LSlider("Subsonic filter (Hz, 0 = mati)", Model.enhSubsonic, 0f..40f, "%.0f", lk, def = 25f) { Model.enhSubsonic = if (it < 8f) 0f else it; Eq.request() }
+        LSlider("Subsonic filter (Hz, 0 = mati)", Model.enhSubsonic, 0f..40f, "%.0f", lk, def = 0f) { Model.enhSubsonic = if (it < 8f) 0f else it; Eq.request() }
         LSlider("Punch dynamics (kompresor multiband)", Model.enhDyn, 0f..1f, "%.2f", lk, def = 0.7f) { Model.enhDyn = it; Eq.request() }
         FilterChip(selected = Model.antiClip, onClick = { if (!isLocked("enh")) { Model.antiClip = !Model.antiClip; Eq.request() } },
             label = { Text(if (Model.antiClip) "Limiter anti-clip ON" else "Limiter anti-clip OFF") })

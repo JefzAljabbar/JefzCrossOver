@@ -1140,6 +1140,7 @@ public class MainActivity extends Activity {
         if (PlayerHolder.player != null) PlayerHolder.player.addListener(miniListener);
         Blur.enabled = AppPrefs.on(this, "blur");
         Web.frameCb = homeFrameCb;
+        if (tab == 4) eqPage.refresh();   // nilai bisa berubah dari Mixer Penuh
         refreshMini();
         publishMini();
         ShortsPool.parkRoot = stack;

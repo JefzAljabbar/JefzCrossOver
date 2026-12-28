@@ -413,14 +413,16 @@ object Eq {
 
     // ---- Enhance: Pre-EQ (kurva user) -> MBC (punch) -> Post-EQ (kontur) -> Limiter (anti-clip)
     private const val MB = 5
+    // Bawaan Android 10 ms = FFT 512 (1 bin = 94 Hz): EQ tidak bisa membedakan frekuensi bass. 40 ms = FFT 2048 (23 Hz).
+    private const val FRAME_MS = 40f
     private val mbcCut = floatArrayOf(70f, 220f, 900f, 4500f, 20000f)
     private val mbcMid = floatArrayOf(35f, 120f, 450f, 2000f, 9000f)
-    private val mbAtk = floatArrayOf(25f, 20f, 15f, 8f, 4f)             // ms: attack lambat -> awal pukulan lolos (punch)
-    private val mbRel = floatArrayOf(120f, 100f, 90f, 70f, 60f)
-    private val mbRat = floatArrayOf(2.2f, 2.0f, 0.6f, 1.2f, 0f)         // ratio = 1 + nilai * enhDyn
+    private val mbAtk = floatArrayOf(60f, 20f, 15f, 8f, 4f)             // ms: attack lambat -> awal pukulan lolos (punch)
+    private val mbRel = floatArrayOf(300f, 100f, 90f, 70f, 60f)
+    private val mbRat = floatArrayOf(0f, 2.0f, 0.6f, 1.2f, 0f)         // ratio = 1 + nilai * enhDyn
     private val mbThr = floatArrayOf(-16f, -16f, -20f, -22f, -30f)
     private val mbKnee = floatArrayOf(8f, 6f, 6f, 6f, 6f)
-    private val mbPost = floatArrayOf(3.0f, 2.5f, 0f, 2.0f, 0f)          // makeup dB * enhDyn
+    private val mbPost = floatArrayOf(0f, 2.5f, 0f, 2.0f, 0f)          // makeup dB * enhDyn
     private var full = false
     private val lastPre = Array(2) { FloatArray(NB) { Float.NaN } }
     private val lastPost = Array(2) { FloatArray(NB) { Float.NaN } }
@@ -435,9 +437,9 @@ object Eq {
 
     private fun build(withEnh: Boolean): DynamicsProcessing {
         val cfg = if (withEnh) DynamicsProcessing.Config.Builder(
-            DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2, true, NB, true, MB, true, NB, true).build()
+            DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2, true, NB, true, MB, true, NB, true).setPreferredFrameDuration(FRAME_MS).build()
         else DynamicsProcessing.Config.Builder(
-            DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2, true, NB, false, 0, false, 0, false).build()
+            DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2, true, NB, false, 0, false, 0, false).setPreferredFrameDuration(FRAME_MS).build()
         val d = DynamicsProcessing(0, 0, cfg)
         for (c in 0..1) {
             val e = DynamicsProcessing.Eq(true, true, NB)

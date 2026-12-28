@@ -1,7 +1,7 @@
 (function(){if(window.jzEq)return;
-var S={enabled:false,chMode:0,freq:120,lowDb:0,highDb:0,headDb:6,leak:0,
+var S={enabled:false,chMode:0,freq:120,lowDb:0,highDb:0,lowCut:0,guardDb:-8,punch:60,leak:0,
   rvOn:false,rvRoom:0,rvHf:0,rvDecay:1651,rvRatio:0.97,rvLevel:13,rvDiff:0,rvDens:100,sharp:false,
-  tnOn:false,paBass:0,paTreble:0,tnBassF:90,tnTrebleF:10000,paBassQ:0.8,paTrebleQ:0.6};
+  tnOn:false,mxMuteL:false,mxMuteH:false,mxSoloL:false,mxSoloH:false,mxInvL:false,mxInvH:false,mxDlyL:0,mxDlyH:0,mxCmpL:false,mxCmpH:false,mxThrL:-12,mxThrH:-12,mxRatL:3,mxRatH:3,mxMkL:0,mxMkH:0,mxDs:false,mxDsF:6500,mxDsT:-30,mxDsR:6,paBass:0,paTreble:0,tnBassF:90,tnTrebleF:10000,paBassQ:0.8,paTrebleQ:0.6};
 // Setelan terakhir disimpan di halaman, supaya WebView/halaman baru langsung memakai nilai yang benar.
 function load(o){for(var k in S)if(typeof o[k]===typeof S[k])S[k]=o[k];}
 try{load(JSON.parse(localStorage.getItem('jzEq'))||{})}catch(e){}
@@ -93,27 +93,192 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     })(i);
   }
 
-  // Soft clip per channel (pengganti limiter): tanpa attack/release. Headroom = mulai dibulatkan sekian dB di bawah 0 dBFS;
-  // level tidak diturunkan (gain otomatis mengikuti), di bawah titik itu suara tidak diubah.
-  function softClip(ctx) {
-    var pre = ctx.createGain(); pre.gain.value = 1 / 8;
-    return { inp: pre, out: ctx.createGain(), ws: null };
-  }
-  function setClip() {
-    var head = Math.max(0, Math.min(12, S.headDb));
-    if (!A.clip || A.clipHead === head) return;
-    A.clipHead = head;
-    var K = Math.min(0.97, dbToG(-head)), C = 0.985, n = 65536, c = new Float32Array(n + 1);
+  // Tahap akhir per channel: limiter bersih + pengaman plafon.
+  // Limiter menurunkan gain secara halus HANYA bila puncak melewati LIM_T dBFS (bukan memotong gelombang seperti soft clip lama,
+  // yang membuat bass pecah). Tiap kanal sendiri, jadi SubBass tidak ikut menekan MidHigh.
+  var LIM_T = -1.5, LIM_R = 20;
+  function safetyCurve() {
+    var K = 0.97, C = 0.985, n = 65536, c = new Float32Array(n + 1);
     for (var i = 0; i <= n; i++) {
       var x = (i / n * 2 - 1) * 8, a = Math.abs(x);
       c[i] = a <= K ? x : (x < 0 ? -1 : 1) * (K + (C - K) * Math.tanh((a - K) / (C - K)));
     }
-    A.clip.forEach(function (sc) {
-      var ws = A.ctx.createWaveShaper(); ws.curve = c;       // tanpa oversample: tidak ada overshoot di atas 0 dBFS
-      sc.inp.disconnect(); if (sc.ws) sc.ws.disconnect();
-      sc.inp.connect(ws); ws.connect(sc.out); sc.ws = ws;
+    return c;
+  }
+  // Penjaga sub: sinyal dipecah Linkwitz-Riley di GUARD_F lalu dijumlah lagi (rata, tidak ada nada dibuang).
+  // Hanya bagian di bawah GUARD_F yang ditahan halus, dan hanya saat lebih keras dari S.guardDb.
+  var GUARD_F = 45, GUARD_R = 3, LOOKAHEAD = 0.006;   // LOOKAHEAD = tunda bawaan DynamicsCompressor, disamakan di jalur atas
+  function subGuard(ctx) {
+    function half(type) {
+      var f = ctx.createBiquadFilter(); f.type = type; f.Q.value = 20 * Math.log10(Math.SQRT1_2); f.frequency.value = GUARD_F; return f;
+    }
+    var inp = ctx.createGain(), out = ctx.createGain(), l1 = half('lowpass'), l2 = half('lowpass'), h1 = half('highpass'), h2 = half('highpass');
+    var cp = ctx.createDynamicsCompressor();
+    cp.channelCount = 1; cp.channelCountMode = 'explicit';
+    cp.knee.value = 0; cp.attack.value = 0.02; cp.release.value = 0.35;
+    var trim = ctx.createGain(), dly = ctx.createDelay(0.05); dly.delayTime.value = LOOKAHEAD;
+    inp.connect(l1); l1.connect(l2); l2.connect(cp); cp.connect(trim); trim.connect(out);
+    inp.connect(h1); h1.connect(h2); h2.connect(dly); dly.connect(out);
+    return { inp: inp, out: out, cp: cp, trim: trim };
+  }
+  function setGuard() {
+    var T = Math.max(-24, Math.min(0, S.guardDb)), R = T < 0 ? GUARD_R : 1;   // 0 = tanpa batas
+    (A.guard || []).forEach(function (g) {
+      g.cp.threshold.value = T; g.cp.ratio.value = R;
+      g.trim.gain.value = dbToG(0.6 * T * (1 - 1 / R));                       // batalkan makeup gain otomatis
     });
   }
+
+  // Hentakan bass (transient shaper): HANYA awal pukulan di 45-160 Hz yang diangkat. Nada yang bertahan dan sub dalam
+  // tidak diubah, jadi bukan sekadar dikeraskan. Cara kerja: envelope sekarang dibandingkan dengan yang TERTINGGI pada
+  // 40-215 ms sebelumnya. Hanya pukulan baru yang melampauinya; denyut dua nada berdekatan tidak ikut memicu (tidak bergetar aneh).
+  var PUNCH_DELAY = 0.008;    // audio ditunda supaya gain sampai tepat saat pukulan; jalur MidHigh ditunda sama
+  var PUNCH_HEAD = 5;         // dB ruang di atas (kedua kanal) pada 100%, agar pukulan tidak tertahan limiter
+  function curveOf(fn) {
+    var n = 65536, c = new Float32Array(n + 1);
+    for (var i = 0; i <= n; i++) c[i] = fn(i / n * 2 - 1);
+    return c;
+  }
+  var PUNCH_TAPS = [0.04, 0.065, 0.095, 0.13, 0.17, 0.215];
+  function punchCurve(pct) {   // masukan: (sekarang - tertinggi sebelumnya) / 60 dB; keluaran: tambahan gain linear
+    return curveOf(function (d) { return dbToG(Math.min(12, Math.max(0, d * 60 - 1.5) * 1.5) * pct) - 1; });
+  }
+  function punchStage(ctx) {
+    function bq(type, hz) {
+      var f = ctx.createBiquadFilter(); f.type = type; f.Q.value = 20 * Math.log10(Math.SQRT1_2); f.frequency.value = hz; return f;
+    }
+    function ws(curve) { var w = ctx.createWaveShaper(); w.curve = curve; return w; }
+    var inp = ctx.createGain(), out = ctx.createGain(), dry = ctx.createDelay(0.05), bdly = ctx.createDelay(0.05);
+    dry.delayTime.value = bdly.delayTime.value = PUNCH_DELAY;
+    var hp = bq('highpass', 45), lp = bq('lowpass', 160), amp = ctx.createGain(); amp.gain.value = 0;
+    var absC = new Float32Array([1, 0, 1]), rect = ws(absC), fast = bq('lowpass', 25);
+    function gn(v) { var g = ctx.createGain(); g.gain.value = v; return g; }
+    function max2(a, b) {   // max(a,b) = (a + b + |a - b|) / 2
+      var m = gn(0.5), df = gn(1), neg2 = gn(-1), ab = ws(absC);
+      a.connect(m); b.connect(m); a.connect(df); b.connect(neg2); neg2.connect(df); df.connect(ab); ab.connect(m);
+      return m;
+    }
+    var toDb = curveOf(function (x) { return x > 0.001 ? (20 * Math.log10(x) + 60) / 60 : 0; });
+    var dbF = ws(toDb), dbS = ws(toDb), neg = ctx.createGain(), diff = ctx.createGain(), shape = ws(punchCurve(0));
+    neg.gain.value = -1;
+    inp.connect(dry); dry.connect(out);
+    inp.connect(hp); hp.connect(lp); lp.connect(bdly); bdly.connect(amp); amp.connect(out);
+    lp.connect(rect); rect.connect(fast);
+    var ref = null;
+    PUNCH_TAPS.forEach(function (sec) {
+      var d = ctx.createDelay(0.3); d.delayTime.value = sec; fast.connect(d);
+      ref = ref ? max2(ref, d) : d;
+    });
+    fast.connect(dbF); dbF.connect(diff); ref.connect(dbS); dbS.connect(neg); neg.connect(diff);
+    diff.connect(shape); shape.connect(amp.gain);
+    return { inp: inp, out: out, shape: shape, diff: diff, ampGain: amp.gain, pct: -1 };
+  }
+  function setPunch() {
+    var p = Math.max(0, Math.min(100, S.punch)) / 100;
+    if (!A.punch || A.punch.pct === p) return;
+    A.punch.pct = p;
+    var w = A.ctx.createWaveShaper(); w.curve = punchCurve(p);
+    A.punch.diff.disconnect(); A.punch.shape.disconnect();
+    A.punch.diff.connect(w); w.connect(A.punch.ampGain); A.punch.shape = w;
+  }
+
+  function outStage(ctx) {
+    var lim = ctx.createDynamicsCompressor();
+    lim.channelCount = 1; lim.channelCountMode = 'explicit';
+    lim.threshold.value = LIM_T; lim.knee.value = 0; lim.ratio.value = LIM_R;
+    lim.attack.value = 0.003; lim.release.value = 0.4;
+    // Kompresor Web Audio menambah makeup gain otomatis: dibatalkan di sini. /8 = skala masukan WaveShaper.
+    var trim = ctx.createGain(); trim.gain.value = dbToG(0.6 * LIM_T * (1 - 1 / LIM_R)) / 8;
+    var ws = ctx.createWaveShaper(); ws.curve = safetyCurve();   // tanpa oversample: tidak ada overshoot di atas 0 dBFS
+    var guard = subGuard(ctx);
+    guard.out.connect(lim); lim.connect(trim); trim.connect(ws);
+    return { inp: guard.inp, out: ws, guard: guard };
+  }
+
+  // ---- Strip Mixer Penuh per jalur: (de-esser, khusus MidHigh) -> delay -> kompresor. Netral (tanpa tunda) bila semua mati.
+  // Kompresor & de-esser memakai side-chain sendiri: tanpa lookahead dan tanpa makeup otomatis, jadi kedua jalur tetap sejajar.
+  function envFollow(ctx, hz) {
+    var sh = ctx.createWaveShaper(), lp = ctx.createBiquadFilter();
+    sh.curve = new Float32Array([1, 0, 1]); lp.type = 'lowpass'; lp.Q.value = -3; lp.frequency.value = hz; sh.connect(lp);
+    return { inp: sh, out: lp };
+  }
+  function gainCurve(fn) {   // selubung (rata-rata |x|) -> nilai pengatur
+    var n = 4096, c = new Float32Array(n + 1);
+    for (var i = 0; i <= n; i++) c[i] = fn(20 * Math.log10(Math.max(0, i / n * 2 - 1) * Math.PI / 2 + 1e-6));
+    return c;
+  }
+  function makeStrip(ctx, inNode, high) {
+    var s = { high: high, ds: null, dly: ctx.createDelay(0.05), cmp: ctx.createGain(), out: ctx.createGain(),
+      meter: ctx.createAnalyser(), env: envFollow(ctx, high ? 60 : 12), envAn: ctx.createAnalyser(), ws: null, key: '',
+      buf: new Float32Array(2048), eb: new Float32Array(32) };
+    s.meter.fftSize = 2048; s.envAn.fftSize = 32;
+    var head = inNode;
+    if (high) {
+      s.ds = ctx.createBiquadFilter(); s.ds.type = 'highshelf'; s.ds.frequency.value = S.mxDsF;
+      s.hp = ctx.createBiquadFilter(); s.hp.type = 'highpass'; s.hp.frequency.value = S.mxDsF;
+      s.dsEnv = envFollow(ctx, 80); s.dsAn = ctx.createAnalyser(); s.dsAn.fftSize = 32; s.dsWs = null; s.dsKey = '';
+      inNode.connect(s.ds); inNode.connect(s.hp); s.hp.connect(s.dsEnv.inp); s.dsEnv.out.connect(s.dsAn); head = s.ds;
+    }
+    head.connect(s.dly); s.dly.connect(s.cmp); s.dly.connect(s.env.inp); s.env.out.connect(s.envAn);
+    s.cmp.connect(s.out); s.cmp.connect(s.meter);
+    return s;
+  }
+  function setStrip(s, k) {
+    var on = !!S['mxCmp' + k], thr = S['mxThr' + k], rat = Math.max(1, S['mxRat' + k]), mk = S['mxMk' + k];
+    var key = on ? [thr, rat, mk].join() : 'off';
+    if (s.key !== key) {
+      s.key = key;
+      if (s.ws) { s.env.out.disconnect(s.ws); s.ws.disconnect(); s.ws = null; }
+      if (on) {
+        s.ws = A.ctx.createWaveShaper();
+        s.ws.curve = gainCurve(function (db) { return dbToG(mk - Math.max(0, db - thr) * (1 - 1 / rat)); });
+        s.env.out.connect(s.ws); s.cmp.gain.value = 0; s.ws.connect(s.cmp.gain);
+      } else s.cmp.gain.value = 1;
+    }
+    if (!s.high) return;
+    s.ds.frequency.value = S.mxDsF; s.hp.frequency.value = S.mxDsF;
+    var dk = S.mxDs ? [S.mxDsT, S.mxDsR].join() : 'off';
+    if (s.dsKey !== dk) {
+      s.dsKey = dk;
+      if (s.dsWs) { s.dsEnv.out.disconnect(s.dsWs); s.dsWs.disconnect(); s.dsWs = null; }
+      if (S.mxDs) {
+        var t = S.mxDsT, max = S.mxDsR;
+        s.dsWs = A.ctx.createWaveShaper();
+        s.dsWs.curve = gainCurve(function (db) { return -Math.min(max, Math.max(0, db - t)); });
+        s.dsEnv.out.connect(s.dsWs); s.dsWs.connect(s.ds.gain);
+      }
+    }
+  }
+  function mixParams() {
+    if (!A.strip) return;
+    var solo = S.mxSoloL || S.mxSoloH;
+    ['L', 'H'].forEach(function (k, i) {
+      var live = !S['mxMute' + k] && (!solo || S['mxSolo' + k]);
+      (i ? A.highT : A.lowT).gain.setTargetAtTime(live ? (S['mxInv' + k] ? -1 : 1) : 0, A.ctx.currentTime, 0.02);
+      A.strip[i].dly.delayTime.setTargetAtTime(Math.max(0, Math.min(20, S['mxDly' + k])) / 1000, A.ctx.currentTime, 0.02);
+      setStrip(A.strip[i], k);
+    });
+  }
+  // Meter Mixer Penuh: [puncakSub, reduksiSub, puncakMid, reduksiMid, potonganDeEsser] dalam dB.
+  window.jzMix = function () {
+    if (!A.strip || A.ctx.state !== 'running') return null;
+    var o = [];
+    A.strip.forEach(function (s, i) {
+      var k = i ? 'H' : 'L', p = 0, j, gr = 0;
+      s.meter.getFloatTimeDomainData(s.buf);
+      for (j = 0; j < s.buf.length; j++) p = Math.max(p, Math.abs(s.buf[j]));
+      if (s.ws) {
+        s.envAn.getFloatTimeDomainData(s.eb);
+        var db = 20 * Math.log10(Math.max(0, s.eb[31]) * Math.PI / 2 + 1e-6);
+        gr = -Math.max(0, db - S['mxThr' + k]) * (1 - 1 / Math.max(1, S['mxRat' + k]));
+      }
+      o.push(Math.max(-90, Math.round(20 * Math.log10(p + 1e-6) * 10) / 10), Math.round(gr * 10) / 10);
+    });
+    var d = A.strip[1], cut = 0;
+    if (d.dsWs) { d.dsAn.getFloatTimeDomainData(d.eb); cut = -Math.min(S.mxDsR, Math.max(0, 20 * Math.log10(Math.max(0, d.eb[31]) * Math.PI / 2 + 1e-6) - S.mxDsT)); }
+    o.push(Math.round(cut * 10) / 10);
+    return o;
+  };
 
   function ensureGraph() {
     if (A.ctx) return A.ctx;
@@ -133,7 +298,10 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     A.split = ctx.createGain();
     bus.connect(A.split);
     // Pengawas reverb: bandingkan sinyal masuk (mono) dengan keluaran konvolver.
-    A.anIn = ctx.createAnalyser(); A.anIn.fftSize = 2048; mono.connect(A.anIn);
+    // Bass tidak ikut digemakan (ekor gema di bawah 150 Hz membuat sub terdengar bergemuruh).
+    A.rvSend = ctx.createBiquadFilter(); A.rvSend.type = 'highpass'; A.rvSend.Q.value = 20 * Math.log10(Math.SQRT1_2); A.rvSend.frequency.value = 150;
+    mono.connect(A.rvSend);
+    A.anIn = ctx.createAnalyser(); A.anIn.fftSize = 2048; A.rvSend.connect(A.anIn);
     A.anCv = ctx.createAnalyser(); A.anCv.fftSize = 2048;
     // Konteks kembali 'running' (mis. setelah app di latar / fokus audio hilang): bangun ulang reverb dari nol.
     ctx.onstatechange = function () {
@@ -144,9 +312,19 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     A.wasRun = ctx.state === 'running';
     A.lowG = ctx.createGain(); A.highG = ctx.createGain();
     A.lp[0].connect(A.lowG); A.hp[0].connect(A.highG);
+    // Potong bawah (opsional, bawaan 0 = mati): high-pass 24 dB/oktaf khusus jalur SubBass.
+    A.sub = [0.5412, 1.3066].map(function (q) {
+      var f = ctx.createBiquadFilter(); f.type = 'highpass'; f.Q.value = 20 * Math.log10(q); f.frequency.value = S.lowCut; return f;
+    });
+    A.lowS = ctx.createGain();
+    A.punch = punchStage(ctx);
+    A.lowG.connect(A.punch.inp); A.punch.out.connect(A.sub[0]); A.sub[0].connect(A.sub[1]); A.sub[1].connect(A.lowS);
+    A.highD = ctx.createDelay(0.05); A.highD.delayTime.value = PUNCH_DELAY; A.highS = ctx.createGain();
+    A.highG.connect(A.highD); A.highD.connect(A.highS);
     A.tone = [tonePath(ctx), tonePath(ctx)];
     A.lowT = ctx.createGain(); A.highT = ctx.createGain();
     A.lpOut[0].connect(A.lowT); A.hpOut[0].connect(A.highT);
+    A.strip = [makeStrip(ctx, A.lowT, false), makeStrip(ctx, A.highT, true)];
     A.lowX = ctx.createGain(); A.highX = ctx.createGain(); // kebocoran ke kanal seberang
     A.lowX.gain.value = A.highX.gain.value = S.leak / 100;
     // Sadapan kurva In RTA: sumber mentah (sebelum crossover/Tone), kiri dan kanan.
@@ -159,17 +337,17 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     var sp = ctx.createChannelSplitter(2);
     A.out = ctx.createChannelMerger(2);
     A.merger.connect(sp);
-    A.clip = []; A.clipHead = null;
-    for (var ch = 0; ch < 2; ch++) { var sc = softClip(ctx); A.clip.push(sc); sp.connect(sc.inp, ch); sc.out.connect(A.out, 0, ch); }
+    A.guard = [];
+    for (var ch = 0; ch < 2; ch++) { var os = outStage(ctx); A.guard.push(os.guard); sp.connect(os.inp, ch); os.out.connect(A.out, 0, ch); }
     A.out.connect(ctx.destination);
     wire(); params(); reverbOut(); buildReverb();
     return ctx;
   }
 
-  function wireBand(G, out, last, idxs, X, T) {
+  function wireBand(G, out, inp, last, idxs, X, T) {
     G.disconnect(); last.disconnect(); X.disconnect(); T.out.disconnect(); T.dly.disconnect();
     // Mode tajam: FIR sudah memisahkan, filter tambahan tidak dipakai (dulu membuat lubang di titik crossover saat L+R dijumlah).
-    G.connect(S.sharp ? last : out[0]);
+    G.connect(S.sharp ? inp : out[0]);
     last.connect(T.inp);
     for (var i = 0; i < idxs.length; i++) T.out.connect(A.merger, 0, idxs[i]);
     // Kebocoran diambil SEBELUM tone: boost Bass/Treble tidak ikut bocor ke kanal seberang.
@@ -224,14 +402,14 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
   // Sambungan rantai reverb (connect pada pasangan yang sama berulang itu aman: diabaikan).
   function rvLink() {
     if (!A.ctx || !A.rv) return;
-    try { A.mono.connect(A.rv.cv); A.rv.cv.connect(A.rv.g); A.rv.g.connect(A.wet); A.rv.cv.connect(A.anCv); } catch (e) {}
+    try { A.rvSend.connect(A.rv.cv); A.rv.cv.connect(A.rv.g); A.rv.g.connect(A.wet); A.rv.cv.connect(A.anCv); } catch (e) {}
   }
   function rvRetire() {
     var old = A.rv; A.rv = null; A.irKey = '';
     if (!old) return;
     try { var t = A.ctx.currentTime; old.g.gain.cancelScheduledValues(t); old.g.gain.setValueAtTime(old.g.gain.value, t); old.g.gain.linearRampToValueAtTime(0, t + 0.05); } catch (e) {}
     setTimeout(function () {
-      try { A.mono.disconnect(old.cv); } catch (e) {} try { old.cv.disconnect(); } catch (e) {} try { old.g.disconnect(); } catch (e) {}
+      try { A.rvSend.disconnect(old.cv); } catch (e) {} try { old.cv.disconnect(); } catch (e) {} try { old.g.disconnect(); } catch (e) {}
     }, 300);
   }
   // force=true: selalu bangun konvolver BARU. Reverb mati = rantai dibongkar; menyala lagi = rantai segar.
@@ -244,9 +422,9 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     try {
       cv = ctx.createConvolver(); cv.normalize = false; cv.buffer = makeIR(ctx);
       g = ctx.createGain();
-      A.mono.connect(cv); cv.connect(g); g.connect(A.wet); cv.connect(A.anCv);
+      A.rvSend.connect(cv); cv.connect(g); g.connect(A.wet); cv.connect(A.anCv);
     } catch (e) {   // gagal: jangan dianggap berhasil, dicoba lagi pada putaran pengawas berikutnya
-      try { if (cv) { A.mono.disconnect(cv); cv.disconnect(); } } catch (e2) {}
+      try { if (cv) { A.rvSend.disconnect(cv); cv.disconnect(); } } catch (e2) {}
       A.irKey = ''; return;
     }
     var old = A.rv;
@@ -254,7 +432,7 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + (old ? 0.15 : 0.05));
     if (old) { // silang halus supaya tidak klik
       old.g.gain.cancelScheduledValues(t); old.g.gain.setValueAtTime(old.g.gain.value, t); old.g.gain.linearRampToValueAtTime(0, t + 0.15);
-      setTimeout(function () { try { A.mono.disconnect(old.cv); } catch (e) {} try { old.cv.disconnect(); } catch (e) {} try { old.g.disconnect(); } catch (e) {} }, 400);
+      setTimeout(function () { try { A.rvSend.disconnect(old.cv); } catch (e) {} try { old.cv.disconnect(); } catch (e) {} try { old.g.disconnect(); } catch (e) {} }, 400);
     }
   }
   // Pengawas (tiap 1 dtk): ada sinyal masuk tetapi konvolver diam terus beberapa detik = macet -> bangun ulang.
@@ -283,8 +461,8 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     A.wired = key;
     var lo = S.chMode === 2 ? [0, 1] : [S.chMode === 1 ? 0 : 1];
     var hi = S.chMode === 2 ? [0, 1] : [S.chMode === 1 ? 1 : 0];
-    wireBand(A.lowG, A.lpOut, A.lowT, lo, A.lowX, A.tone[0]);
-    wireBand(A.highG, A.hpOut, A.highT, hi, A.highX, A.tone[1]);
+    wireBand(A.lowS, A.lpOut, A.lowT, A.strip[0].out, lo, A.lowX, A.tone[0]);
+    wireBand(A.highS, A.hpOut, A.highT, A.strip[1].out, hi, A.highX, A.tone[1]);
   }
   // ---- FIR tajam: dibangun ulang (dengan crossfade) saat frekuensi berubah ----
   function firBuild() {
@@ -358,7 +536,11 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     // Room + Reverb Level; -19 dB = kalibrasi supaya 0/+13 menghasilkan wet sekitar -6 dB.
     A.wet.gain.setTargetAtTime(S.rvOn && S.rvRoom > -90 ? dbToG(S.rvRoom + S.rvLevel - 19) : 0, t, 0.02);
     A.dry.gain.value = S.enabled ? 1 : 0;
-    setClip();
+    A.sub.forEach(function (n) { n.frequency.setTargetAtTime(S.lowCut, t, 0.02); });
+    setGuard(); setPunch();
+    var room = dbToG(-PUNCH_HEAD * Math.max(0, Math.min(100, S.punch)) / 100);
+    (A.guard || []).forEach(function (g) { g.inp.gain.setTargetAtTime(room, t, 0.02); });
+    mixParams();
     clearTimeout(A.tnTimer); if (!A.tone[0].cur) toneUpdate(); else A.tnTimer = setTimeout(toneUpdate, 90);
   }
 

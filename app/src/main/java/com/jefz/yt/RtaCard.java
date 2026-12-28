@@ -39,6 +39,8 @@ final class RtaCard extends LinearLayout {
         open.addView(text(mini ? "Tutup RTA mini" : "Buka RTA mini", true, () -> { Eq.setHidden(cx, "mini", mini); reload(); }),
                 new LayoutParams(0, -2, 1f));
         open.addView(text("RTA penuh", true, () -> cx.startActivity(new Intent(cx, RtaActivity.class))), new LayoutParams(0, -2, 1f));
+        open.addView(text("Mixer Penuh", true, () -> cx.startActivity(new Intent(cx, MixerActivity.class))), new LayoutParams(0, -2, 1f));
+        open.setTag("nav");
         addView(open);
         if (mini && cx instanceof android.app.Activity) {
             RtaFeed.theme();

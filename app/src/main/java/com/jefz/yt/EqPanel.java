@@ -98,7 +98,20 @@ public class EqPanel extends ScrollView {
             setAlpha(b ? 0.5f : 1f);
             if (changed != null) changed.run();
         }
-        @Override public boolean onInterceptTouchEvent(android.view.MotionEvent e) { return locked; }
+        @Override public boolean onInterceptTouchEvent(android.view.MotionEvent e) { return locked && !onNav(this, e.getRawX(), e.getRawY()); }
+        /** Tombol buka layar (tag "nav") tetap bisa dipakai walau kartu terkunci. */
+        private static boolean onNav(View v, float x, float y) {
+            if ("nav".equals(v.getTag())) {
+                int[] at = new int[2];
+                v.getLocationOnScreen(at);
+                return x >= at[0] && x < at[0] + v.getWidth() && y >= at[1] && y < at[1] + v.getHeight();
+            }
+            if (v instanceof android.view.ViewGroup) {
+                android.view.ViewGroup g = (android.view.ViewGroup) v;
+                for (int i = 0; i < g.getChildCount(); i++) if (onNav(g.getChildAt(i), x, y)) return true;
+            }
+            return false;
+        }
         @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
             if (!locked) { removeCallbacks(auto); postDelayed(auto, 30000); }
             return super.dispatchTouchEvent(e);
@@ -106,8 +119,14 @@ public class EqPanel extends ScrollView {
         @Override protected void onDetachedFromWindow() { set(true); super.onDetachedFromWindow(); }
     }
 
-    public EqPanel(Context c) {
+    private boolean mixer;
+    private final MeterBar[] meterBars = new MeterBar[2];
+
+    public EqPanel(Context c) { this(c, false); }
+
+    EqPanel(Context c, boolean fullMixer) {
         super(c);
+        mixer = fullMixer;
         cx = c;
         d = c.getResources().getDisplayMetrics().density;
         setClipToPadding(false);
@@ -123,12 +142,13 @@ public class EqPanel extends ScrollView {
         titleIc.setColorFilter(Ambient.accent(), android.graphics.PorterDuff.Mode.SRC_IN);
         titleRow.addView(titleIc, new LinearLayout.LayoutParams(dp(26), dp(26)));
         TextView t = new TextView(c);
-        t.setText("J'EQ"); t.setTextColor(JTheme.text()); t.setTextSize(22);
+        t.setText(mixer ? "Mixer Penuh" : "J'EQ"); t.setTextColor(JTheme.text()); t.setTextSize(22);
         Fonts.bold(t);
         t.setPadding(dp(8), 0, 0, 0);
         titleRow.addView(t);
         titleRow.setPadding(dp(4), 0, 0, 0);
         col.addView(titleRow);
+        if (mixer) { buildMixer(col); refresh(); return; }
 
         final AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
         final int max = Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
@@ -173,17 +193,20 @@ public class EqPanel extends ScrollView {
                 row2(knob("Bass", "paBass", 0, 100, 1, 0, false, 112), knob("Treble", "paTreble", 0, 100, 1, 0, false, 112)),
                 row2(knob("Bass Freq", "tnBassF", 20, 250, 1, 90, false, 84), knob("Treble Freq", "tnTrebleF", 5000, 15000, 10, 10000, false, 84)),
                 row2(knob("Bass Q", "paBassQ", 0.1f, 2f, 0.05f, 0.8f, false, 84), knob("Treble Q", "paTrebleQ", 0.1f, 2f, 0.05f, 0.6f, false, 84))));
-        col.addView(pane("Crossover", "xo", true, cardReset("Crossover", "enabled", "sharp", "freq", "leak", "chMode", "swap"),
+        col.addView(pane("Crossover", "xo", true, cardReset("Crossover", "enabled", "sharp", "freq", "punch", "guardDb", "lowCut", "leak", "chMode", "swap"),
                 toggle("Crossover aktif", "Pisahkan bass dan mid/high ke kanal berbeda", "enabled", false),
                 toggle("Crossover tajam", "Mati = alami (24 dB/okt) · Nyala = brickwall, sub bisa berdengung", "sharp", false),
                 slider("Frekuensi crossover", "Di bawah titik ini = Low (bass)", "freq", 40, 500, 5, 120, false),
+                slider("Hentakan Bass", "Hanya awal pukulan yang diangkat · 0 = mati", "punch", 0, 100, 5, 60, false),
+                slider("Penjaga sub", "Di bawah 45 Hz ditahan halus saat lebih keras dari ini · 0 = mati", "guardDb", -24, 0, 1, -8, false),
+                slider("Potong bawah", "Opsional · Mati = semua frekuensi lewat", "lowCut", 0, 60, 1, 0, false),
                 slider("Kebocoran CrossOver", "0% = anti bocor · 100% = mono", "leak", 0, 100, 1, 0, false),
                 dropdown("Channel Mode", "Normal: Low → R, Mid/High → L · Swap: kebalikannya · Mono: L = R setelah crossover",
                         new String[]{"Normal", "Swap", "Mono"})));
-        col.addView(pane("Gain & headroom", "gain", false, cardReset("Gain & headroom", "lowDb", "highDb", "headDb"),
+        col.addView(pane("Gain", "gain", false, cardReset("Gain", "lowDb", "highDb"),
                 slider("Gain Low", "Sub + bass", "lowDb", -12, 12, 0.5f, 0, true),
                 slider("Gain High", "Mid + high", "highDb", -12, 12, 0.5f, 0, true),
-                slider("Headroom", "Volume tetap · makin besar, puncak makin halus", "headDb", 0, 12, 0.5f, 6, false)));
+                label("Puncak dijaga limiter otomatis, jadi boost tidak membuat bass pecah", 12)));
         col.addView(pane("Environmental Reverb", "rv", true, cardReset("Reverb", "rvOn", "rvRoom", "rvHf", "rvDecay", "rvRatio", "rvLevel", "rvDiff", "rvDens"),
                 toggle("Reverb aktif", "Diproses sebelum crossover", "rvOn", false),
                 slider("Room Level", "Level ruang (dB)", "rvRoom", -90, 0, 1, 0, true),
@@ -199,12 +222,83 @@ public class EqPanel extends ScrollView {
         refresh();
     }
 
+    /** Bar level jalur + reduksi gain (kompresor / de-esser). */
+    static final class MeterBar extends View {
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private float pk = -90, gr;
+        MeterBar(Context c) { super(c); }
+        void set(float peak, float reduction) { pk = peak; gr = reduction; invalidate(); }
+        @Override protected void onMeasure(int w, int h) { setMeasuredDimension(MeasureSpec.getSize(w), Math.round(34 * getResources().getDisplayMetrics().density)); }
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            float d = getResources().getDisplayMetrics().density, w = getWidth(), top = 4 * d, bot = 14 * d;
+            p.setColor(JTheme.sub()); p.setAlpha(60); c.drawRoundRect(0, top, w, bot, 5 * d, 5 * d, p);
+            p.setColor(Ambient.accent()); p.setAlpha(255);
+            c.drawRoundRect(0, top, w * Math.max(0f, Math.min(1f, (pk + 48f) / 48f)), bot, 5 * d, 5 * d, p);
+            p.setColor(JTheme.sub()); p.setTextSize(11 * d);
+            c.drawText((pk <= -89 ? "senyap" : Math.round(pk) + " dB") + (gr < -0.1f ? "  ·  reduksi " + (Math.round(gr * 10) / 10f) + " dB" : ""), 0, 30 * d, p);
+        }
+    }
+
+    void meters(String json) {
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(json);
+            if (meterBars[0] != null) meterBars[0].set((float) a.getDouble(0), (float) a.getDouble(1));
+            if (meterBars[1] != null) meterBars[1].set((float) a.getDouble(2), (float) (a.getDouble(3) + a.getDouble(4)));
+        } catch (Exception ignored) { }
+    }
+
+    private void buildMixer(LinearLayout col) {
+        col.addView(pane("Master", "mxm", false, cardReset("Master", "freq"),
+                toggle("Crossover aktif", "Strip di bawah bekerja saat Crossover aktif", "enabled", false),
+                toggle("Tone aktif", "Bass → SubBass · Treble → MidHigh", "tnOn", false),
+                slider("Frekuensi crossover", "Batas SubBass / MidHigh", "freq", 40, 500, 5, 120, false)));
+        col.addView(strip(0, "SubBass", "L"));
+        col.addView(strip(1, "MidHigh", "H"));
+        TextView more = label("EQ parametrik · FFT · Enhance  →  RTA Penuh", 15);
+        more.setGravity(Gravity.CENTER); more.setPadding(0, dp(18), 0, dp(18));
+        more.setOnClickListener(v -> cx.startActivity(new android.content.Intent(cx, com.rta.stereo.RtaActivity.class)));
+        col.addView(more);
+    }
+
+    private View strip(int i, String name, String k) {
+        boolean high = i == 1;
+        List<View> v = new ArrayList<>();
+        List<String> keys = new ArrayList<>(java.util.Arrays.asList(high ? "highDb" : "lowDb", high ? "paTreble" : "paBass"));
+        for (String n : new String[]{"mxMute", "mxSolo", "mxInv", "mxDly", "mxCmp", "mxThr", "mxRat", "mxMk"}) keys.add(n + k);
+        meterBars[i] = new MeterBar(cx);
+        tgls.add(meterBars[i]);
+        v.add(meterBars[i]);
+        v.add(toggle("Mute", "Bisukan jalur ini", "mxMute" + k, false));
+        v.add(toggle("Solo", "Hanya jalur ini yang bunyi", "mxSolo" + k, false));
+        v.add(toggle("Balik fase", "Polaritas 180°, untuk menyatukan sub dan mid", "mxInv" + k, false));
+        v.add(slider("Gain", "Sama dengan Gain di J'EQ", high ? "highDb" : "lowDb", -12, 12, 0.5f, 0, true));
+        v.add(slider("Delay", "Menyelaraskan jarak speaker", "mxDly" + k, 0, 20, 0.1f, 0, false));
+        v.add(row2(knob(high ? "Treble" : "Bass", high ? "paTreble" : "paBass", 0, 100, 1, 0, false, 96), knob("Makeup", "mxMk" + k, 0, 12, 0.5f, 0, false, 96)));
+        v.add(toggle("Kompresor", "Meratakan puncak jalur ini", "mxCmp" + k, false));
+        v.add(row2(knob("Threshold", "mxThr" + k, -30, 0, 1, -12, false, 84), knob("Ratio", "mxRat" + k, 1, 8, 0.5f, 3, false, 84)));
+        if (!high) {
+            java.util.Collections.addAll(keys, "punch", "guardDb", "lowCut");
+            v.add(slider("Hentakan Bass", "Hanya awal pukulan yang diangkat · 0 = mati", "punch", 0, 100, 5, 60, false));
+            v.add(slider("Penjaga sub", "Di bawah 45 Hz ditahan halus saat lebih keras dari ini · 0 = mati", "guardDb", -24, 0, 1, -8, false));
+            v.add(slider("Potong bawah", "Opsional · Mati = semua frekuensi lewat", "lowCut", 0, 60, 1, 0, false));
+        }
+        if (high) {
+            java.util.Collections.addAll(keys, "mxDs", "mxDsF", "mxDsT", "mxDsR");
+            v.add(toggle("De-esser", "Meredam desis \"s\" hanya saat muncul", "mxDs", false));
+            v.add(row2(knob("Frekuensi", "mxDsF", 4000, 10000, 100, 6500, false, 84), knob("Ambang", "mxDsT", -40, -10, 1, -30, false, 84)));
+            v.add(row2(knob("Maks potong", "mxDsR", 0, 12, 0.5f, 6, false, 84), new View(cx)));
+        }
+        return pane(name, "mx" + k, false, cardReset(name, keys.toArray(new String[0])), v.toArray(new View[0]));
+    }
+
     private static String fmt(String key, float v, boolean db) {
+        if (key.startsWith("mxDly")) return (Math.round(v * 10) / 10f) + " ms";
         if (db) return (v > 0 ? "+" : "") + (Math.round(v * 10) / 10f) + " dB";
-        if (key.equals("headDb")) return (Math.round(v * 10) / 10f) + " dB";
+        if (key.equals("lowCut")) return v < 1 ? "Mati" : Math.round(v) + " Hz";
+        if (key.equals("guardDb")) return v > -0.5f ? "Mati" : Math.round(v) + " dB";
         if (key.equals("rvRatio")) return String.format(java.util.Locale.US, "%.2f", v);
         if (key.equals("rvDecay")) return Math.round(v) + " ms";
-        if (key.equals("rvDiff") || key.equals("rvDens") || key.equals("leak")) return Math.round(v) + " %";
+        if (key.equals("rvDiff") || key.equals("rvDens") || key.equals("leak") || key.equals("punch")) return Math.round(v) + " %";
         return Math.round(v) + " Hz";
     }
 
@@ -246,7 +340,7 @@ public class EqPanel extends ScrollView {
         head.setGravity(Gravity.CENTER_VERTICAL);
         TextView t = label(title, 14); t.setTextColor(Ambient.accent()); accTx.add(t);
         head.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
-        final LockBox box = card.equals("vol") ? null : new LockBox(cx);
+        final LockBox box = card.equals("vol") || mixer ? null : new LockBox(cx);   // Mixer Penuh tanpa kunci
         if (reset != null) {
             ImageView rs = icon(R.drawable.ic_reset, "Reset " + title);
             rs.setOnClickListener(v -> {
@@ -297,6 +391,8 @@ public class EqPanel extends ScrollView {
     }
 
     private static String kfmt(String key, float v) {
+        if (key.startsWith("mxRat")) return (Math.round(v * 10) / 10f) + " : 1";
+        if (key.startsWith("mxThr") || key.startsWith("mxMk") || key.equals("mxDsT") || key.equals("mxDsR")) return (Math.round(v * 10) / 10f) + " dB";
         if (key.equals("paBass") || key.equals("paTreble")) return Math.round(v) + " %";
         if (key.endsWith("Q")) return String.format(java.util.Locale.US, "Q %.2f", v);
         return v >= 1000 ? String.format(java.util.Locale.US, "%.1f kHz", v / 1000f) : Math.round(v) + " Hz";
