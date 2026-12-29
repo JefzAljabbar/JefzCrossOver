@@ -157,59 +157,17 @@ object Engine {
         }
         return m
     }
-    /**
-     * Penentu kanal dominan yang STABIL (anti kedap-kedip): level dihaluskan (EMA ~0.4 dtk), ada zona mati (hysteresis),
-     * dan perpindahan hanya terjadi bila selisih bertahan `dwellMs` serta sudah `holdMs` sejak perpindahan terakhir.
-     * state: 0 = L, 1 = R, -1 = keduanya.
-     */
-    private class Dom(val enter: Float, val dwellMs: Long, val holdMs: Long) {
-        var state = -1; private var cand = -1; private var candSince = 0L; private var lastSwitch = 0L
-        private var a = Float.NaN; private var b = Float.NaN
-        fun reset() { state = -1; cand = -1; candSince = 0L; lastSwitch = 0L; a = Float.NaN; b = Float.NaN }
-        fun update(la: Float, lb: Float, now: Long, dtMs: Float): Int {
-            if (la < -80f && lb < -80f) { cand = state; return state }          // senyap / band dilarang: pertahankan
-            val x = la.coerceAtLeast(-120f); val y = lb.coerceAtLeast(-120f)
-            if (a.isNaN() || b.isNaN()) { a = x; b = y }
-            else { val k = 1f - exp(-dtMs / 400f); a += (x - a) * k; b += (y - b) * k }
-            val d = a - b
-            val want = when {
-                d > enter -> 0
-                d < -enter -> 1
-                abs(d) < enter * 0.35f -> -1
-                else -> state                                                    // zona mati: jangan berubah
-            }
-            if (want == state) { cand = state; return state }
-            if (want != cand) { cand = want; candSince = now }
-            if (now - candSince >= dwellMs && now - lastSwitch >= holdMs) { state = want; lastSwitch = now }
-            return state
-        }
-    }
-    private val domVc = Dom(5f, 800L, 2000L)      // Vocal: paling ketat (tidak mudah pindah kanal)
-    private val domSc = Dom(4f, 500L, 1200L)
-    private var lastBand = 0L
     @Volatile private var run = false
     @Volatile private var inGen = 0
     private var proj: MediaProjection? = null
     val hasCapture get() = proj != null
-    /** gain Vocal / SubBass yang SEDANG diterapkan ke kanal c (dikeluarkan dari level Out agar tidak terjadi umpan balik) */
-    private fun appliedV(c: Int) = if (!Model.stereo || domV == -1 || domV == c) Model.vocalDb else 0f
-    private fun appliedS(c: Int) = if (!Model.stereo || domS == -1 || domS == c) Model.subDb else 0f
-
-    /**
-     * Vocal = band Tone Mid sampai High (250 Hz ke atas), SubBass = band Tone Sub+Bass (10-250 Hz); frekuensi yang dipakai tetap
-     * (hanya band Tone yang aktif). Penentuan kanal dominan memakai sumber OUT (mic); meter memakai level hasil dari In.
-     * Dipanggil ~10x/detik dari thread khusus (bukan UI), jadi tetap berjalan saat aplikasi di latar belakang.
-     */
-    fun updateBands() {
-        val now = System.nanoTime() / 1_000_000L
-        val dt = (now - lastBand).coerceIn(1L, 500L).toFloat(); lastBand = now
-        val vl = tonePeak(outAn[0].spec, 250f, VOC_HI, 0, false) - appliedV(0)
-        val vr = tonePeak(outAn[1].spec, 250f, VOC_HI, 1, false) - appliedV(1)
-        val sl = tonePeak(outAn[0].spec, 10f, 250f, 0, false) - appliedS(0)
-        val sr = tonePeak(outAn[1].spec, 10f, 250f, 1, false) - appliedS(1)
-        val nv = domVc.update(vl, vr, now, dt); val ns = domSc.update(sl, sr, now, dt)
-        if (nv != domV || ns != domS) { domV = nv; domS = ns; Eq.request() }
+    /** Jalur Vocal (MidHigh) dan SubBass ditentukan setelan crossover; -1 = kedua kanal. Tidak ditebak dari suara. */
+    fun routeBands(sub: Int, mid: Int) {
+        if (sub == domS && mid == domV) return
+        domS = sub; domV = mid
+        Eq.request()
     }
+
     /** meter Vocal/SubBass dari OUT: spektrum sudah dihaluskan Analyzer (attack/release sama dengan kurva), jadi dipakai langsung tanpa filter tambahan. */
     private fun updateMeters() {
         val now = System.nanoTime(); val dt = if (meterT == 0L) 0.033f else ((now - meterT) / 1e9f).coerceIn(0.005f, 0.2f); meterT = now
@@ -224,11 +182,9 @@ object Engine {
     private fun startBands() {
         val g = ++bandGen
         if (!fullVisible) return
-        domVc.reset(); domSc.reset(); domV = -1; domS = -1; lastBand = 0L
         Thread {
-            var n = 0
             while (run && g == bandGen) {
-                try { if (Model.power) { if (n++ % 3 == 0) updateBands(); updateMeters() } else { vocLvl = -100f; subLvl = -100f; vocHold = -100f; subHold = -100f } } catch (_: Throwable) {}
+                try { if (Model.power) updateMeters() else { vocLvl = -100f; subLvl = -100f; vocHold = -100f; subHold = -100f } } catch (_: Throwable) {}
                 try { Thread.sleep(50L) } catch (_: Throwable) {}
             }
         }.start()

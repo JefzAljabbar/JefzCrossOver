@@ -1,5 +1,5 @@
 (function(){if(window.jzEq)return;
-var S={enabled:false,chMode:0,freq:120,lowDb:0,highDb:0,lowCut:0,guardDb:0,punch:0,safeLim:false,leak:0,
+var S={enabled:false,chMode:0,freq:120,lowDb:0,highDb:0,lowCut:0,guardDb:-8,punch:60,safeLim:true,leak:0,
   rvOn:false,rvRoom:0,rvHf:0,rvDecay:1651,rvRatio:0.97,rvLevel:13,rvDiff:0,rvDens:100,sharp:false,
   tnOn:false,mxMuteL:false,mxMuteH:false,mxSoloL:false,mxSoloH:false,mxInvL:false,mxInvH:false,mxDlyL:0,mxDlyH:0,mxCmpL:false,mxCmpH:false,mxThrL:-12,mxThrH:-12,mxRatL:3,mxRatH:3,mxMkL:0,mxMkH:0,mxDs:false,mxDsF:6500,mxDsT:-30,mxDsR:6,paBass:0,paTreble:0,tnBassF:90,tnTrebleF:10000,paBassQ:0.8,paTrebleQ:0.6};
 // Setelan terakhir disimpan di halaman, supaya WebView/halaman baru langsung memakai nilai yang benar.
@@ -98,7 +98,7 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
   // yang membuat bass pecah). Tiap kanal sendiri, jadi SubBass tidak ikut menekan MidHigh.
   var LIM_T = -1.5, LIM_R = 20;
   function safetyCurve() {
-    var K = 0.89, C = 0.985, n = 65536, c = new Float32Array(n + 1);
+    var K = 0.97, C = 0.985, n = 65536, c = new Float32Array(n + 1);
     for (var i = 0; i <= n; i++) {
       var x = (i / n * 2 - 1) * 8, a = Math.abs(x);
       c[i] = a <= K ? x : (x < 0 ? -1 : 1) * (K + (C - K) * Math.tanh((a - K) / (C - K)));
@@ -198,8 +198,12 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     return { inp: ctx.createGain(), out: ws, guard: guard, lim: lim, trim: trim, pre: pre, mode: null };
   }
   function setOut() {
-    var g = S.guardDb < 0, l = !!S.safeLim, mode = g + '|' + l;
-    (A.guard || []).forEach(function (o) {
+    var g = S.guardDb < 0, l = !!S.safeLim;
+    (A.guard || []).forEach(function (o, ch) {
+      // Limiter hanya bekerja di kanal SubBass. Kanal MidHigh memakai tahap yang sama dengan rasio 1 (tidak menahan, waktu tetap sejajar).
+      var bass = S.chMode === 2 || ch === (S.chMode === 1 ? 0 : 1), mode = g + '|' + l + '|' + bass;
+      o.lim.threshold.value = bass ? LIM_T : 0; o.lim.ratio.value = bass ? LIM_R : 1;
+      o.trim.gain.value = bass ? dbToG(0.6 * LIM_T * (1 - 1 / LIM_R)) : 1;
       if (o.mode === mode) return;
       o.mode = mode;
       try { o.inp.disconnect(); o.guard.out.disconnect(); o.trim.disconnect(); } catch (e) {}

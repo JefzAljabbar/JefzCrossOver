@@ -216,3 +216,9 @@ Diukur di Chromium (eq.js). Antar-kanal tidak saling memengaruhi; dua sumber "te
 - **Penjaga sub** bawaan Mati. Penjaga dan limiter tidak disambung sama sekali bila mati; tersisa pembulat puncak di atas −1 dBFS.
 - Sekali saat update: Hentakan, penjaga, kebocoran dan nilai Mixer Penuh dikembalikan ke netral.
 - Hasil bawaan: MidHigh 0,0 dB mulai 500 Hz; SubBass 30–60 Hz −0,5 dB ke atas; −6 dB per jalur di 120 Hz; jumlah L+R rata.
+
+### v2.1.80
+- **SubBass kembali seperti 2.1.78** (Hentakan 60, Penjaga sub −8, limiter): gelombang SubBass identik (selisih −91 dBFS). Ruang Hentakan hanya di SubBass; MidHigh tidak dilimit dan tidak diturunkan.
+- **Slider SubBass/Vocal RTA tidak lagi menebak kanal dari mikrofon.** SubBass selalu ke jalur SubBass, Vocal ke jalur MidHigh (mengikuti Normal/Swap); Mono atau Crossover Off = kedua kanal.
+- Sekali saat update: Hentakan, Penjaga sub dan saklar limiter kembali ke bawaan.
+- Catatan: boost slider RTA diterapkan sesudah limiter; dinaikkan banyak bisa pecah.

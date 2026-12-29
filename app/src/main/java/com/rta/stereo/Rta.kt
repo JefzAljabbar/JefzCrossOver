@@ -69,6 +69,8 @@ object Rta {
     @JvmStatic fun curve(c: Int, f: Float): Float = curveDb(c, f)
     /** PCM 48 kHz dari sumber video -> kurva In RTA (FFT di luar thread UI). */
     private val feedPool = java.util.concurrent.Executors.newSingleThreadExecutor()
+    /** Kanal slider SubBass/Vocal mengikuti crossover. */
+    @JvmStatic fun routeBands(sub: Int, mid: Int) { Engine.routeBands(sub, mid) }
     @JvmStatic fun feedPcm(mono: FloatArray, pl: Float, pr: Float) {
         feedPool.execute { try { Engine.feedIn(mono, pl, pr) } catch (_: Throwable) {} }
     }

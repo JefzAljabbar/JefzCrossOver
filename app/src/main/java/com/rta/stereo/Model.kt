@@ -168,8 +168,8 @@ fun curveDb(c: Int, f: Float, withCal: Boolean = true): Float {
     var s = Model.ch[par].toneDb(f)
     val l = Model.pts[par]
     for (p in l) s += biquadDb(p.type, p.f, p.gain, stdQ(l, p), f)
-    if (!Model.stereo || Engine.domV == -1 || Engine.domV == c) s += Model.vocalDb * bandW(250f, Engine.VOC_HI, f)
-    if (!Model.stereo || Engine.domS == -1 || Engine.domS == c) s += Model.subDb * bandW(20f, 250f, f)
+    if (Engine.domV == -1 || Engine.domV == c) s += Model.vocalDb * bandW(250f, Engine.VOC_HI, f)
+    if (Engine.domS == -1 || Engine.domS == c) s += Model.subDb * bandW(20f, 250f, f)
     if (withCal) s += calAt(par, f)
     return s.coerceIn(-75f, 75f)
 }

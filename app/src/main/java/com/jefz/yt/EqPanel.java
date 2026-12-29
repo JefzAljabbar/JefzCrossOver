@@ -197,9 +197,9 @@ public class EqPanel extends ScrollView {
                 toggle("Crossover aktif", "Pisahkan bass dan mid/high ke kanal berbeda", "enabled", false),
                 toggle("Crossover tajam", "Mati = alami (24 dB/okt) · Nyala = brickwall, sub bisa berdengung", "sharp", false),
                 slider("Frekuensi crossover", "Di bawah titik ini = Low (bass)", "freq", 40, 500, 5, 120, false),
-                slider("Hentakan Bass", "Hanya awal pukulan yang diangkat · 0 = mati", "punch", 0, 100, 5, 0, false),
-                slider("Penjaga sub", "Di bawah 45 Hz ditahan halus saat lebih keras dari ini · 0 = mati", "guardDb", -24, 0, 1, 0, false),
-                toggle("Limiter pengaman", "Mati = tidak ada yang ditahan. Nyalakan bila pecah saat digeber", "safeLim", false),
+                slider("Hentakan Bass", "Hanya awal pukulan yang diangkat · 0 = mati", "punch", 0, 100, 5, 60, false),
+                slider("Penjaga sub", "Di bawah 45 Hz ditahan halus saat lebih keras dari ini · 0 = mati", "guardDb", -24, 0, 1, -8, false),
+                toggle("Limiter SubBass", "Menjaga SubBass tidak pecah. MidHigh tidak pernah dilimit", "safeLim", true),
                 slider("Potong bawah", "Opsional · Mati = semua frekuensi lewat", "lowCut", 0, 60, 1, 0, false),
                 slider("Kebocoran CrossOver", "0% = anti bocor · 100% = mono", "leak", 0, 100, 1, 0, false),
                 dropdown("Channel Mode", "Normal: Low → R, Mid/High → L · Swap: kebalikannya · Mono: L = R setelah crossover",
@@ -279,8 +279,8 @@ public class EqPanel extends ScrollView {
         v.add(row2(knob("Threshold", "mxThr" + k, -30, 0, 1, -12, false, 84), knob("Ratio", "mxRat" + k, 1, 8, 0.5f, 3, false, 84)));
         if (!high) {
             java.util.Collections.addAll(keys, "punch", "guardDb", "lowCut");
-            v.add(slider("Hentakan Bass", "Hanya awal pukulan yang diangkat · 0 = mati", "punch", 0, 100, 5, 0, false));
-            v.add(slider("Penjaga sub", "Di bawah 45 Hz ditahan halus saat lebih keras dari ini · 0 = mati", "guardDb", -24, 0, 1, 0, false));
+            v.add(slider("Hentakan Bass", "Hanya awal pukulan yang diangkat · 0 = mati", "punch", 0, 100, 5, 60, false));
+            v.add(slider("Penjaga sub", "Di bawah 45 Hz ditahan halus saat lebih keras dari ini · 0 = mati", "guardDb", -24, 0, 1, -8, false));
             v.add(slider("Potong bawah", "Opsional · Mati = semua frekuensi lewat", "lowCut", 0, 60, 1, 0, false));
         }
         if (high) {

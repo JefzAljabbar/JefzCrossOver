@@ -807,7 +807,7 @@ fun Strip(name: String, caption: String, value: Float, min: Float, max: Float, v
     }
 }
 
-private fun domTxt(d: Int) = if (!Model.stereo || d < 0) "ch L+R" else if (d == 0) "ch L" else "ch R"
+private fun domTxt(d: Int) = if (d < 0) "ch L+R" else if (d == 0) "ch L" else "ch R"
 
 @Composable
 fun MixTab(tickState: IntState, live: Boolean) {

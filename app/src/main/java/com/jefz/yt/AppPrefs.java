@@ -28,6 +28,10 @@ final class AppPrefs {
             c.getSharedPreferences("jeq", Context.MODE_PRIVATE).edit().remove("sharp").remove("leak").apply();
             m.edit().putBoolean("sub173", true).apply();
         }
+        if (!m.getBoolean("sub180", false)) {     // SubBass kembali ke setelan 2.1.78
+            c.getSharedPreferences("jeq", Context.MODE_PRIVATE).edit().remove("punch").remove("guardDb").remove("safeLim").apply();
+            m.edit().putBoolean("sub180", true).apply();
+        }
         if (!m.getBoolean("clean179", false)) {   // jalur bersih: tanpa Hentakan/penjaga/limiter, nilai Mixer Penuh dikosongkan
             android.content.SharedPreferences q = c.getSharedPreferences("jeq", Context.MODE_PRIVATE);
             android.content.SharedPreferences.Editor ed = q.edit().remove("punch").remove("guardDb").remove("leak");

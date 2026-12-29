@@ -70,7 +70,7 @@ final class Eq {
                     .put("mxMuteH", b(c, "mxMuteH", false)).put("mxSoloH", b(c, "mxSoloH", false)).put("mxInvH", b(c, "mxInvH", false)).put("mxCmpH", b(c, "mxCmpH", false))
                     .put("mxDlyH", f(c, "mxDlyH", 0)).put("mxThrH", f(c, "mxThrH", -12)).put("mxRatH", f(c, "mxRatH", 3)).put("mxMkH", f(c, "mxMkH", 0))
                     .put("mxDs", b(c, "mxDs", false)).put("mxDsF", f(c, "mxDsF", 6500)).put("mxDsT", f(c, "mxDsT", -30)).put("mxDsR", f(c, "mxDsR", 6))
-                    .put("lowCut", f(c, "lowCut", 0)).put("guardDb", f(c, "guardDb", 0)).put("punch", f(c, "punch", 0)).put("safeLim", b(c, "safeLim", false)).put("sharp", b(c, "sharp", false)).put("leak", f(c, "leak", 0))
+                    .put("lowCut", f(c, "lowCut", 0)).put("guardDb", f(c, "guardDb", -8)).put("punch", f(c, "punch", 60)).put("safeLim", b(c, "safeLim", true)).put("sharp", b(c, "sharp", false)).put("leak", f(c, "leak", 0))
                     .put("tnOn", b(c, "tnOn", false)).put("paBass", f(c, "paBass", 0)).put("paTreble", f(c, "paTreble", 0))
                     .put("tnBassF", f(c, "tnBassF", 90)).put("tnTrebleF", f(c, "tnTrebleF", 10000))
                     .put("paBassQ", Math.round(f(c, "paBassQ", 0.8f) * 100) / 100.0).put("paTrebleQ", Math.round(f(c, "paTrebleQ", 0.6f) * 100) / 100.0)
@@ -86,5 +86,14 @@ final class Eq {
         return "window.jzEq&&jzEq(" + JSONObject.quote(json(c)) + ");window.jz&&(jz.ab=" + (adblock ? 1 : 0) + ")";
     }
 
-    static void sync(Context c) { Web.evalAll(syncJs(c)); }
+    /** Slider SubBass/Vocal di RTA mengikuti jalur crossover (bukan tebakan dari mikrofon). -1 = kedua kanal. */
+    static void route(Context c) {
+        int m = chMode(c);
+        boolean split = b(c, "enabled", false) && m != 2;
+        com.rta.stereo.Rta.routeBands(split ? (m == 1 ? 0 : 1) : -1, split ? (m == 1 ? 1 : 0) : -1);
+    }
+    static void sync(Context c) {
+        Web.evalAll(syncJs(c));
+        try { route(c); } catch (Throwable ignored) { }
+    }
 }
