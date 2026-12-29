@@ -250,13 +250,9 @@ public final class Web {
             "if(ad){jz.mu=1;jz.adT=Date.now()}else jz.lc=v.currentTime;" +
             "if(jz.sp&&!ad&&v.playbackRate!==jz.sp)v.playbackRate=jz.sp;" +
             "if(jz.lo&&!ad){var p2=P(),a2=[];try{a2=p2.getAvailableQualityLevels()}catch(e){}" +
-            "var lq=a2.length?lowQ(a2):null,bb=v.buffered.length?v.buffered.end(v.buffered.length-1)-v.currentTime:0,go=false;" +
-            "if(jz.lo===1){if(!lq){if(Date.now()-jz.t0>12000)go=true}" +
-            "else if(jz.wq&&L[lq]>=jz.wq)jz.lo=0;" +
-            "else{if(!jz.nl&&p2.getPlaybackQuality()!==lq&&jz.ln<3&&Date.now()-(jz.ls||0)>1500){jz.ls=Date.now();jz.ln++;try{p2.setPlaybackQualityRange(lq,lq);p2.setPlaybackQuality(lq)}catch(e){}}" +
-            "if(v.readyState>=3&&!v.paused&&v.currentTime>0.5&&(bb>=5||Date.now()-jz.t0>9000))go=true}}" +
-            "if(go){jz.lo=0;setQ(jz.wq);jz.qt=Date.now();jz.qn=5}}" +
-            "if(jz.wq&&!jz.lo&&!ad&&jz.qn<6&&(!v.paused||jz.hold)&&v.readyState>=2&&Date.now()-jz.qt>3000){jz.qt=Date.now();jz.qn++;if(jz.wq===-1)setQA();else setQ(jz.wq)}" +
+            "if(jz.hold){var lq=a2.length?lowQ(a2):null;if(lq&&!jz.nl&&p2.getPlaybackQuality()!==lq&&jz.ln<3&&Date.now()-(jz.ls||0)>1500){jz.ls=Date.now();jz.ln++;try{p2.setPlaybackQualityRange(lq,lq);p2.setPlaybackQuality(lq)}catch(e){}}}" +
+            "else if(a2.length){jz.lo=0;if(jz.wq||jz.ln)setQ(jz.wq);jz.qt=Date.now()}}" +
+            "if(jz.wq&&!jz.lo&&!ad&&jz.qn<3&&Date.now()-jz.t0<5000&&(!v.paused||jz.hold)&&v.readyState>=2&&Date.now()-jz.qt>3000){jz.qt=Date.now();jz.qn++;if(jz.wq===-1)setQA();else setQ(jz.wq)}" +
             "var bf=v.buffered.length?v.buffered.end(v.buffered.length-1):0;" +
             "var e2=v.ended&&!ad&&Date.now()-(jz.adT||0)>2500;" +
             "window.JP&&JP.st(JSON.stringify({p:!v.paused,c:ad?(jz.lc||0):v.currentTime,d:(ad||!isFinite(v.duration))?0:v.duration,b:bf,e:e2,r:v.playbackRate," +
@@ -438,7 +434,7 @@ public final class Web {
             });
             ui.postDelayed(() -> {   // cadangan: bila video baru tak kunjung siap, muat ulang halaman seperti biasa
                 if (vid.equals(curVid) && pl != null && !WebPlayer.get(app).ready()) { pageWatch = false; pl.loadUrl(url); }
-            }, 3500);
+            }, 7000);
         } else pl.loadUrl(url);
     }
 
@@ -476,7 +472,10 @@ public final class Web {
         if (pl.getParent() == root) return;
         if (pl.getParent() instanceof ViewGroup) ((ViewGroup) pl.getParent()).removeView(pl);
         pl.setScaleX(1f); pl.setScaleY(1f);
-        root.addView(pl, new ViewGroup.LayoutParams(1, 1));
+        android.util.DisplayMetrics dm = root.getResources().getDisplayMetrics();
+        int fw = Math.min(dm.widthPixels, dm.heightPixels), fh = fw * 9 / 16;
+        root.addView(pl, new ViewGroup.LayoutParams(fw, fh));
+        pl.setScaleX(1f / fw); pl.setScaleY(1f / fh);
         pl.setAlpha(0.01f);
         revive();
     }

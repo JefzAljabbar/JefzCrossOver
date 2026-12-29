@@ -197,10 +197,12 @@ object Engine {
         restartIn(); startOut(); startBands()
     }
 
-    fun refresh() { android.os.Handler(android.os.Looper.getMainLooper()).post { if (run && Model.running) Eq.init() } }
+    @Volatile private var primed = false
+    /** Pasang ulang efek hanya sekali setelah mesin start, atau bila efeknya lepas (pemasangan ulang membuat suara tersendat). */
+    fun refresh() { android.os.Handler(android.os.Looper.getMainLooper()).post { if (run && Model.running && (!primed || !Eq.healthy())) { primed = true; Eq.init() } } }
 
     fun stop() {
-        run = false; inGen++; bandGen++
+        primed = false; run = false; inGen++; bandGen++
         Gen.stop()
         try { proj?.stop() } catch (_: Throwable) {}
         proj = null
@@ -364,6 +366,7 @@ object Eq {
     val centers = FloatArray(NB) { sqrt((if (it == 0) 10f else edges[it - 1]) * edges[it]) }
     private var dp: DynamicsProcessing? = null
     private var eq: Equalizer? = null
+    fun healthy(): Boolean = try { val x: android.media.audiofx.AudioEffect? = dp ?: eq; x != null && x.hasControl() && x.enabled == Model.power } catch (_: Throwable) { false }
     var status by mutableStateOf("EQ: off")
     private val ex = Executors.newSingleThreadExecutor()
     @Volatile private var dirty = false
