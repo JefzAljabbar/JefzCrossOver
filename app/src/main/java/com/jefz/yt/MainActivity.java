@@ -1,5 +1,6 @@
 package com.jefz.yt;
 
+import android.view.ViewGroup;
 import android.app.Activity;
 import java.util.ArrayList;
 import java.util.List;
