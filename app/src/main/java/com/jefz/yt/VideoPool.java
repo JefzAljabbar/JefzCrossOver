@@ -19,9 +19,9 @@ final class VideoPool {
 
     /** Jumlah video siaga (dari yang terlihat ke bawah). Tiap video memakai satu WebView: kecilkan bila HP terasa berat. */
     static final int[] COUNTS = {3, 5, 10, 15, 20, 30}, RES = {144, 240, 360, 480}, GAPS = {250, 700, 1500};
-    static int count(Context c) { return AppPrefs.num(c, "vp_count", 10); }
+    static int count(Context c) { return AppPrefs.num(c, "vp_count", 3); }
     static int res(Context c) { return AppPrefs.num(c, "vp_res", 144); }
-    static int gap(Context c) { return AppPrefs.num(c, "vp_gap", 700); }
+    static int gap(Context c) { return AppPrefs.num(c, "vp_gap", 1500); }
     /** Batas keras jumlah WebView siaga yang dipertahankan (pengaman memori). */
     static final int CAP = 40;
     private static List<Video> last;

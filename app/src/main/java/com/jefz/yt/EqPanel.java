@@ -186,6 +186,7 @@ public class EqPanel extends ScrollView {
         rs.setGravity(Gravity.CENTER); rs.setPadding(0, dp(12), 0, dp(12));
         rs.setOnClickListener(master::accept);
         col.addView(pane("Volume master", "vol", false, null,
+                toggle("Master ON/OFF", "Off = suara asli (Crossover, Tone, Reverb, RTA dilewati)", "master", false),
                 label("Terhubung ke volume media HP", 12), big, vol, rs));
 
         col.addView(pane("Tone", "tone", true, cardReset("Tone", "tnOn", "paBass", "paTreble", "tnBassF", "tnTrebleF", "paBassQ", "paTrebleQ"),
@@ -461,7 +462,7 @@ public class EqPanel extends ScrollView {
         final Tgl sw = new Tgl(cx);
         tgls.add(sw);
         row.addView(sw);
-        sw.listen(on -> Eq.setB(cx, key, on));
+        sw.listen(on -> { Eq.setB(cx, key, on); if (key.equals("master")) { com.rta.stereo.Rta.sync(cx); refresh(); } });
         redraw.add(() -> sw.set(Eq.b(cx, key, def), false));
         return row;
     }

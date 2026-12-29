@@ -75,7 +75,7 @@ public final class WebPlayer extends SimpleBasePlayer {
 
     public void setQuality(int h) { Web.js("jz.q(" + h + ")"); }
 
-    void onCrash() { want = false; st = Player.STATE_IDLE; invalidateState(); }
+    void onCrash() { want = false; loaded = false; vid = ""; st = Player.STATE_IDLE; invalidateState(); }
 
     void onState(String json) {
         if (!loaded) return;
@@ -101,9 +101,9 @@ public final class WebPlayer extends SimpleBasePlayer {
             if (!(want && !p && !s && !e && !fresh)) pausedSince = 0;
             else {
                 if (pausedSince == 0) pausedSince = now;
-                if (now - pausedSince > 3000 && now - lastKick > 4000) { lastKick = now; Web.js("jz.play()"); }
+                if (now - pausedSince > 3000 && now - lastKick > 4000 && Web.mayResume(true)) { lastKick = now; Web.js("jz.play()"); }
             }
-            if (p && !s && !fresh && j.optInt("rs") >= 3 && dur != C.TIME_UNSET) started = true;
+            if (p && !s && !fresh && j.optInt("rs") >= 3 && dur != C.TIME_UNSET && !started) { started = true; try { com.rta.stereo.Rta.sync(app); } catch (Throwable ignored) { } }
             if (s) sCnt++; else sCnt = 0;
             if (e) eCnt++; else eCnt = 0;
             st = (e && eCnt >= 2) ? Player.STATE_ENDED : (sCnt >= 3 || dur == C.TIME_UNSET || (want && !started)) ? Player.STATE_BUFFERING : Player.STATE_READY;
@@ -144,7 +144,7 @@ public final class WebPlayer extends SimpleBasePlayer {
     }
 
     @Override protected ListenableFuture<?> handleSetPlayWhenReady(boolean p) {
-        want = p; extPaused = false; Web.js(p ? "jz.play()" : "jz.pause()");
+        want = p; extPaused = false; Web.js(p ? "jz.play()" : "jz.pause()"); if (p) Web.revive();
         if (p && st == Player.STATE_ENDED) { st = Player.STATE_BUFFERING; pos = 0; Web.js("jz.seek(0)"); }
         return Futures.immediateVoidFuture();
     }

@@ -56,7 +56,7 @@ public class JApp extends Application {
                     a.getWindow().getDecorView().post(a::recreate);
                 }
             }
-            @Override public void onActivityStarted(Activity a) { started++; }
+            @Override public void onActivityStarted(Activity a) { started++; Web.front = true; }
             @Override public void onActivityPaused(Activity a) {
                 if (front == a) front = null;
                 if (MiniBar.wanted(a)) MiniBar.of(a).pause();
@@ -67,6 +67,7 @@ public class JApp extends Application {
                     started = 0;
                     PlayerHolder.player.pause();
                 }
+                Web.front = started > 0;
             }
             @Override public void onActivitySaveInstanceState(Activity a, Bundle b) { }
             @Override public void onActivityDestroyed(Activity a) { }

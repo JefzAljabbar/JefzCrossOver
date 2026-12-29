@@ -215,7 +215,7 @@ public final class Web {
             "jz.qa=function(){jz.wq=-1;jz.qt=0;jz.qn=0;setQA()};" +
             // Jeda dari halaman sudah diblokir; jadi video yang terjeda saat want=true berarti diambil sistem (fokus audio / headset lepas): terima.
             "document.addEventListener('pause',function(e){var v=e.target;if(!v||v.tagName!=='VIDEO'||jz.want===false||jz.hold||v.ended||v.seeking||v.readyState<2||Date.now()-(jz.selfT||0)<1500)return;" +
-            "clearTimeout(jz.pt);jz.pt=setTimeout(function(){if(V()!==v||!v.paused||jz.want===false||jz.hold||jz.swp||v.ended||v.readyState<2)return;jz.want=false;jz.ext=1},1400)},true);" +
+            "clearTimeout(jz.pt);jz.pt=setTimeout(function(){if(V()!==v||!v.paused||jz.want===false||jz.hold||jz.swp||v.ended||v.readyState<2)return;if(Date.now()-(jz.nav||0)<2000&&window.JP&&JP.ok()){jz.play();return}jz.want=false;jz.ext=1},1400)},true);" +
             "document.addEventListener('playing',function(){clearTimeout(jz.pt);if(jz.ext){jz.ext=0;jz.want=true}},true);" +
             // Halaman siaga harus bisu sejak awal, supaya tidak merebut fokus audio dari video yang sedang diputar.
             "['play','loadstart','volumechange'].forEach(function(n){document.addEventListener(n,function(e){var v=e.target;if(!jz.hold||!v||v.tagName!=='VIDEO')return;if(!v.muted)v.muted=true;if(n==='play')jz.rp(v)},true)});" +
@@ -311,11 +311,21 @@ public final class Web {
     interface FrameCb { void on(int[] px); }
     static volatile FrameCb frameCb;
 
+    /** true selama ada layar aplikasi yang tampil. */
+    static volatile boolean front;
+    /** Boleh menyambung otomatis? Tidak saat telepon; di latar hanya bila diizinkan dan tidak ada audio lain. */
+    static boolean mayResume(boolean background) {
+        android.media.AudioManager am = (android.media.AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
+        if (am == null || am.getMode() != android.media.AudioManager.MODE_NORMAL) return false;
+        return front || (background && !am.isMusicActive());
+    }
+
     static final class StBridge {
         final String id; volatile boolean adopted, ready;
         StBridge(String id, boolean adopted) { this.id = id; this.adopted = adopted; }
         /** Halaman bertanya: perlu kirim frame? (hanya untuk pemutar aktif saat halaman pemutar tampil) */
         @JavascriptInterface public boolean fm() { return adopted && frameCb != null && Ambient.live; }
+        @JavascriptInterface public boolean ok() { return mayResume(false); }
         @JavascriptInterface public void fr(String s) {
             final FrameCb cb = frameCb;
             if (!adopted || cb == null) return;
@@ -382,7 +392,7 @@ public final class Web {
                 CookieManager.getInstance().flush();
             }
             @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
-                if (v == pl) { pageWatch = false; WebPlayer.get(app).onCrash(); } else VideoPool.dropView(v);
+                if (v == pl) { pageWatch = false; pl = null; curVid = ""; if (v.getParent() instanceof ViewGroup) ((ViewGroup) v.getParent()).removeView(v); v.destroy(); WebPlayer.get(app).onCrash(); } else VideoPool.dropView(v);
                 return true;
             }
         });
@@ -442,7 +452,7 @@ public final class Web {
 
     /** Setelah WebView dipindah induk, Chromium bisa menjeda video sesaat: bangunkan & putar lagi segera (bukan menunggu 2 detik). */
     static void revive() {
-        final String k = "window.jz&&jz.want&&!jz.hold&&(function(){var v=document.querySelector('video.video-stream')||document.querySelector('video');if(v&&v.paused)jz.play()})()";
+        final String k = "window.jz&&(jz.nav=Date.now())&&jz.want&&!jz.hold&&(function(){var v=document.querySelector('video.video-stream')||document.querySelector('video');if(v&&v.paused)jz.play()})()";
         for (int t : new int[]{0, 50, 150, 350, 700, 1200}) ui.postDelayed(() -> {
             if (pl == null) return;
             try { pl.onResume(); pl.resumeTimers(); } catch (Throwable ignored) { }

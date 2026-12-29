@@ -19,7 +19,7 @@ final class AppPrefs {
         {"shorts_prefetch", "Shorts: preload next video"},
         {"video_prefetch", "Videos: preload top videos in list (uses data)"},
     };
-    static boolean def(String k) { return !(k.equals("pip") || k.equals("video_prefetch")); }
+    static boolean def(String k) { return !(k.equals("pip") || k.equals("video_prefetch") || k.equals("anim_bg")); }
     static boolean on(Context c, String k) { return c.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean(k, def(k)); }
     /** Sekali saat update: terapkan bawaan baru ke pemasangan lama. */
     static void migrate(Context c) {

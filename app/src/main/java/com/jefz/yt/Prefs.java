@@ -20,8 +20,8 @@ final class Prefs {
 
     /** Id tema tersimpan; bawaan: Gelap. */
     static String theme(Context c) {
-        String t = sp(c).getString(KEY_THEME, THEME_DARK);
-        return t == null ? THEME_DARK : t;
+        String t = sp(c).getString(KEY_THEME, THEME_BLACK);
+        return t == null ? THEME_BLACK : t;
     }
 
     static void setTheme(Context c, String id) {

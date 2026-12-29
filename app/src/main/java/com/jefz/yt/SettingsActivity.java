@@ -149,9 +149,9 @@ public class SettingsActivity extends Activity {
         String[] cnN = new String[cn.length], rsN = new String[rs.length];
         for (int i = 0; i < cn.length; i++) cnN[i] = cn[i] + " videos";
         for (int i = 0; i < rs.length; i++) rsN[i] = rs[i] + "p";
-        list.addView(opt("Videos to preload", cnN, cn, "vp_count", 10, d, p), optLp(p));
+        list.addView(opt("Videos to preload", cnN, cn, "vp_count", 3, d, p), optLp(p));
         list.addView(opt("Quality per video (lower = less data)", rsN, rs, "vp_res", 144, d, p), optLp(p));
-        list.addView(opt("Load speed (delay between videos)", new String[]{"Fast", "Normal", "Slow"}, gp, "vp_gap", 700, d, p), optLp(p));
+        list.addView(opt("Load speed (delay between videos)", new String[]{"Fast", "Normal", "Slow"}, gp, "vp_gap", 1500, d, p), optLp(p));
         sv.addView(list);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         stack.addView(root, new FrameLayout.LayoutParams(-1, -1));

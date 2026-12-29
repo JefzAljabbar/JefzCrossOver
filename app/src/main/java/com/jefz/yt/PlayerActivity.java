@@ -1054,7 +1054,6 @@ public class PlayerActivity extends Activity {
     @Override protected void onUserLeaveHint() {
         if (Build.VERSION.SDK_INT >= 26 && player != null && player.isPlaying() && AppPrefs.on(this, "pip"))
             enterPictureInPictureMode(new PictureInPictureParams.Builder().setAspectRatio(new Rational(16, 9)).build());
-        else if (player != null && !AppPrefs.on(this, "bg_play")) player.pause();
     }
 
     @Override public void onPictureInPictureModeChanged(boolean in, Configuration c) {

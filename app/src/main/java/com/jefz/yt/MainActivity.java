@@ -194,7 +194,7 @@ public class MainActivity extends Activity {
         sIcon.setImageResource(R.drawable.ic_search);
         sIcon.setPadding(dp(10), dp(10), dp(10), dp(10));
         searchBtn = sIcon; sIcon.setBackground(new Blur.Glass(sIcon, searchSrc, 26 * d, 0x88000000, 0x66FFFFFF, d));
-        sIcon.setOnClickListener(v -> startActivity(new Intent(this, SearchActivity.class)));
+        sIcon.setOnClickListener(v -> openSearch());
         row.addView(sIcon, new LinearLayout.LayoutParams(dp(46), dp(46)));
         header.addView(row, new LinearLayout.LayoutParams(-1, dp(54)));
 
@@ -1157,7 +1157,26 @@ public class MainActivity extends Activity {
         stack.removeCallbacks(refresher);
     }
 
+    private SearchDrop drop;
+    private void openSearch() {
+        if (drop != null) return;
+        drop = new SearchDrop(this, this::closeSearch);
+        ((ViewGroup) findViewById(android.R.id.content)).addView(drop, new FrameLayout.LayoutParams(-1, -1));
+    }
+    private void closeSearch() {
+        if (drop == null) return;
+        drop.close();
+        ((ViewGroup) drop.getParent()).removeView(drop);
+        drop = null;
+    }
+    /** Membuka layar lain (video, channel, dll.) menutup dropdown, jadi Back tidak kembali ke pencarian. */
+    @Override public void startActivityForResult(Intent i, int code, android.os.Bundle o) {
+        closeSearch();
+        super.startActivityForResult(i, code, o);
+    }
+
     @Override public void onBackPressed() {
-        if (tab != 0) selectTab(0); else super.onBackPressed();
+        if (drop != null) closeSearch();
+        else if (tab != 0) selectTab(0); else super.onBackPressed();
     }
 }

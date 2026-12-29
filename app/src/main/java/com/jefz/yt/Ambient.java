@@ -16,13 +16,13 @@ final class Ambient {
     static String top = "", bot = "";
     /** Accent manual: tidak dihitung dari video/thumbnail (HP lebih dingin). */
     static boolean manual;
-    static int color = 0xFF3EA6FF;
+    static int color = 0xFFFF9800;
     static final int[] COLORS = {0xFF9E9E9E, 0xFFFF5252, 0xFFFF9800, 0xFFFFC107, 0xFF4CAF50, 0xFF26C6DA, 0xFF3EA6FF, 0xFFB388FF, 0xFFFF6EC7};
     /** Animasi & update latar dari video. */
     static volatile boolean live = true;
 
     static void load(android.content.Context c) {
-        manual = c.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).getBoolean("acc_manual", false);
+        manual = c.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).getBoolean("acc_manual", true);
         color = AppPrefs.num(c, "acc_color", color);
         live = AppPrefs.on(c, "anim_bg");
     }

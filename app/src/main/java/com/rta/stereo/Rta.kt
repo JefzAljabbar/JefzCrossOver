@@ -46,7 +46,15 @@ object Rta {
     /** Dipanggil saat aplikasi mulai: EQ langsung terpasang tanpa membuka layar RTA. */
     @JvmStatic fun boot(c: Context) {
         init(c)
-        if (on(c) && !Model.running) { Engine.uiVisible = false; Engine.start(null) }
+        if (on(c) && master(c) && !Model.running) { Engine.uiVisible = false; Engine.start(null) }
+    }
+    @JvmStatic fun master(c: Context): Boolean = c.getSharedPreferences("jeq", Context.MODE_PRIVATE).getBoolean("master", false)
+    @JvmStatic fun masterOn(c: Context) { c.getSharedPreferences("jeq", Context.MODE_PRIVATE).edit().putBoolean("master", true).apply() }
+    /** Samakan mesin dengan saklar; bila sudah jalan, pasang ulang efeknya (Android bisa melepasnya diam-diam). */
+    @JvmStatic fun sync(c: Context) {
+        if (!master(c)) { if (Model.running) Engine.stop() }
+        else if (Model.running) Engine.refresh()
+        else boot(c)
     }
     @JvmStatic fun power(c: Context, v: Boolean) {
         setOn(c, v)

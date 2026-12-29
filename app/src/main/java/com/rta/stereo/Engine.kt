@@ -197,6 +197,8 @@ object Engine {
         restartIn(); startOut(); startBands()
     }
 
+    fun refresh() { android.os.Handler(android.os.Looper.getMainLooper()).post { if (run && Model.running) Eq.init() } }
+
     fun stop() {
         run = false; inGen++; bandGen++
         Gen.stop()
