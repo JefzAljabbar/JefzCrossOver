@@ -250,12 +250,23 @@ public class EqPanel extends ScrollView {
     }
 
     private void buildMixer(LinearLayout col) {
-        col.addView(pane("Master", "mxm", false, cardReset("Master", "freq"),
+        col.addView(pane("Master", "mxm", true, cardReset("Master", "freq"),
                 toggle("Crossover aktif", "Strip di bawah bekerja saat Crossover aktif", "enabled", false),
                 toggle("Tone aktif", "Bass → SubBass · Treble → MidHigh", "tnOn", false),
                 slider("Frekuensi crossover", "Batas SubBass / MidHigh", "freq", 40, 500, 5, 120, false)));
         col.addView(strip(0, "SubBass", "L"));
         col.addView(strip(1, "MidHigh", "H"));
+        final android.widget.TextView st = new android.widget.TextView(col.getContext());
+        st.setTextColor(0xFF9AA4B2);
+        st.post(new Runnable() { public void run() { st.setText(Fx.status); st.postDelayed(this, 500); } });
+        String fx = "Widener · Tube · Saturation";
+        col.addView(pane(fx, "wts", true, cardReset(fx, "wid", "tube", "satOn", "drive", "virtMode"),
+                slider("Widener (%)", "", "wid", 0, 100, 1, 0, false),
+                slider("Tube Drive", "", "tube", 0, 15, 0.1f, 0, true),
+                toggle("Saturation (versi sendiri)", "Bukan mesin TaGunner; hanya video di aplikasi ini", "satOn", false),
+                slider("Drive", "", "drive", 1, 10, 1, 3, false),
+                slider("Mode Widener: 0 Auto, 1 Headphone, 2 Speaker", "", "virtMode", 0, 2, 1, 0, false),
+                st));
         TextView more = label("EQ parametrik · FFT · Enhance  →  RTA Penuh", 15);
         more.setGravity(Gravity.CENTER); more.setPadding(0, dp(18), 0, dp(18));
         more.setOnClickListener(v -> cx.startActivity(new android.content.Intent(cx, com.rta.stereo.RtaActivity.class)));
@@ -290,7 +301,7 @@ public class EqPanel extends ScrollView {
             v.add(row2(knob("Frekuensi", "mxDsF", 4000, 10000, 100, 6500, false, 84), knob("Ambang", "mxDsT", -40, -10, 1, -30, false, 84)));
             v.add(row2(knob("Maks potong", "mxDsR", 0, 12, 0.5f, 6, false, 84), new View(cx)));
         }
-        return pane(name, "mx" + k, false, cardReset(name, keys.toArray(new String[0])), v.toArray(new View[0]));
+        return pane(name, "mx" + k, true, cardReset(name, keys.toArray(new String[0])), v.toArray(new View[0]));
     }
 
     private static String fmt(String key, float v, boolean db) {
@@ -342,7 +353,7 @@ public class EqPanel extends ScrollView {
         head.setGravity(Gravity.CENTER_VERTICAL);
         TextView t = label(title, 14); t.setTextColor(Ambient.accent()); accTx.add(t);
         head.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
-        final LockBox box = card.equals("vol") || mixer ? null : new LockBox(cx);   // Mixer Penuh tanpa kunci
+        final LockBox box = card.equals("vol") ? null : new LockBox(cx);   // Mixer Penuh tanpa kunci
         if (reset != null) {
             ImageView rs = icon(R.drawable.ic_reset, "Reset " + title);
             rs.setOnClickListener(v -> {

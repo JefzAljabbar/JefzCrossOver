@@ -1,5 +1,5 @@
 (function(){if(window.jzEq)return;
-var S={enabled:false,chMode:0,freq:120,lowDb:0,highDb:0,lowCut:0,guardDb:-8,punch:60,safeLim:true,leak:0,
+var S={satOn:false,drive:3,enabled:false,chMode:0,freq:120,lowDb:0,highDb:0,lowCut:0,guardDb:-8,punch:60,safeLim:true,leak:0,
   rvOn:false,rvRoom:0,rvHf:0,rvDecay:1651,rvRatio:0.97,rvLevel:13,rvDiff:0,rvDens:100,sharp:false,
   tnOn:false,mxMuteL:false,mxMuteH:false,mxSoloL:false,mxSoloH:false,mxInvL:false,mxInvH:false,mxDlyL:0,mxDlyH:0,mxCmpL:false,mxCmpH:false,mxThrL:-12,mxThrH:-12,mxRatL:3,mxRatH:3,mxMkL:0,mxMkH:0,mxDs:false,mxDsF:6500,mxDsT:-30,mxDsR:6,paBass:0,paTreble:0,tnBassF:90,tnTrebleF:10000,paBassQ:0.8,paTrebleQ:0.6};
 // Setelan terakhir disimpan di halaman, supaya WebView/halaman baru langsung memakai nilai yang benar.
@@ -562,12 +562,16 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     clearTimeout(A.tnTimer); if (!A.tone[0].cur) toneUpdate(); else A.tnTimer = setTimeout(toneUpdate, 90);
   }
 
+  function satSet(src){var c=null;if(S.satOn){var k=S.drive/3;c=new Float32Array(1025);for(var i=0;i<1025;i++)c[i]=Math.tanh(k*(i/512-1))/Math.tanh(k)}src.__s.curve=c}
   function route(src) {
-    try { src.disconnect(); } catch (e) {}
-    src.connect(A.tapIn);
-    if (S.enabled) { src.connect(A.mono); return; }
-    src.connect(A.ctx.destination);
-    if (S.rvOn) src.connect(A.mono); // crossover mati: suara asli tetap stereo, reverb ditambahkan
+    if (!src.__s) { src.__s = A.ctx.createWaveShaper(); src.__s.oversample = '4x'; satSet(src); }
+    var out = src.__s;
+    try { src.disconnect(); out.disconnect(); } catch (e) {}
+    src.connect(out);
+    out.connect(A.tapIn);
+    if (S.enabled) { out.connect(A.mono); return; }
+    out.connect(A.ctx.destination);
+    if (S.rvOn) out.connect(A.mono); // crossover mati: suara asli tetap stereo, reverb ditambahkan
   }
   function routeAll() {
     var vs = document.getElementsByTagName('video');
@@ -606,7 +610,7 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
     return btoa(t) + '|' + pl.toFixed(5) + '|' + pr.toFixed(5);
   };
   function tryHook() {
-    if (!S.enabled && !S.rvOn && !(Date.now() - (A.needT || 0) < 2000)) return;   // RTA tampil: tetap disadap walau Crossover Off
+    if (!S.enabled && !S.rvOn && !S.satOn && !(Date.now() - (A.needT || 0) < 2000)) return;   // RTA tampil: tetap disadap walau Crossover Off
     if (window.jz && window.jz.hold) return;   // halaman siaga: tidak membuat mesin audio (hemat CPU)
     var vs = document.getElementsByTagName('video');
     if (!vs.length) return;
@@ -630,6 +634,6 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
   
 window.jzEq=function(str){try{var was=S.enabled+'|'+S.rvOn,wasRv=S.rvOn;load(JSON.parse(str));
 try{localStorage.setItem('jzEq',JSON.stringify(S))}catch(e){}
-if(A.ctx){wire();params();if(was!==S.enabled+'|'+S.rvOn){reverbOut();routeAll()}
+if(A.ctx){wire();params();[].forEach.call(document.getElementsByTagName('video'),function(v){if(v.__jcSrc&&v.__jcSrc.__s)satSet(v.__jcSrc)});if(was!==S.enabled+'|'+S.rvOn){reverbOut();routeAll()}
 clearTimeout(A.irTimer);A.irTimer=setTimeout(function(){buildReverb(!wasRv&&S.rvOn)},150)}tryHook()}catch(e){}};
 })();
