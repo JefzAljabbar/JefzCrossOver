@@ -259,13 +259,11 @@ public class EqPanel extends ScrollView {
         final android.widget.TextView st = new android.widget.TextView(col.getContext());
         st.setTextColor(0xFF9AA4B2);
         st.post(new Runnable() { public void run() { st.setText(Fx.status); st.postDelayed(this, 500); } });
-        String fx = "Widener · Tube · Saturation";
-        col.addView(pane(fx, "wts", true, cardReset(fx, "wid", "tube", "satOn", "drive", "virtMode"),
-                slider("Widener (%)", "", "wid", 0, 100, 1, 0, false),
+        String fx = "Tube · Saturation";
+        col.addView(pane(fx, "wts", true, cardReset(fx, "tube", "satOn", "drive"),
                 slider("Tube Drive", "", "tube", 0, 15, 0.1f, 0, true),
-                toggle("Saturation (versi sendiri)", "Bukan mesin TaGunner; hanya video di aplikasi ini", "satOn", false),
+                toggle("Saturation", "Hanya video di aplikasi ini", "satOn", false),
                 slider("Drive", "", "drive", 1, 10, 1, 3, false),
-                slider("Mode Widener: 0 Auto, 1 Headphone, 2 Speaker", "", "virtMode", 0, 2, 1, 0, false),
                 st));
         TextView more = label("EQ parametrik · FFT · Enhance  →  RTA Penuh", 15);
         more.setGravity(Gravity.CENTER); more.setPadding(0, dp(18), 0, dp(18));
