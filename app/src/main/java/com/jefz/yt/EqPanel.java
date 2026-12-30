@@ -194,13 +194,10 @@ public class EqPanel extends ScrollView {
                 row2(knob("Bass", "paBass", 0, 100, 1, 0, false, 112), knob("Treble", "paTreble", 0, 100, 1, 0, false, 112)),
                 row2(knob("Bass Freq", "tnBassF", 20, 250, 1, 90, false, 84), knob("Treble Freq", "tnTrebleF", 5000, 15000, 10, 10000, false, 84)),
                 row2(knob("Bass Q", "paBassQ", 0.1f, 2f, 0.05f, 0.8f, false, 84), knob("Treble Q", "paTrebleQ", 0.1f, 2f, 0.05f, 0.6f, false, 84))));
-        col.addView(pane("Crossover", "xo", true, cardReset("Crossover", "enabled", "sharp", "freq", "punch", "guardDb", "safeLim", "lowCut", "leak", "chMode", "swap"),
+        col.addView(pane("Crossover", "xo", true, cardReset("Crossover", "enabled", "sharp", "freq", "freqH", "lowCut", "leak", "chMode", "swap"),
                 toggle("Crossover aktif", "Pisahkan bass dan mid/high ke kanal berbeda", "enabled", false),
                 toggle("Crossover tajam", "Mati = alami (24 dB/okt) · Nyala = brickwall, sub bisa berdengung", "sharp", false),
-                slider("Frekuensi crossover", "Di bawah titik ini = Low (bass)", "freq", 40, 500, 5, 120, false),
-                slider("Hentakan Bass", "Hanya awal pukulan yang diangkat · 0 = mati", "punch", 0, 100, 5, 60, false),
-                slider("Penjaga sub", "Di bawah 45 Hz ditahan halus saat lebih keras dari ini · 0 = mati", "guardDb", -24, 0, 1, -8, false),
-                toggle("Limiter SubBass", "Menjaga SubBass tidak pecah. MidHigh tidak pernah dilimit", "safeLim", true),
+                freqPair(),
                 slider("Potong bawah", "Opsional · Mati = semua frekuensi lewat", "lowCut", 0, 60, 1, 0, false),
                 slider("Kebocoran CrossOver", "0% = anti bocor · 100% = mono", "leak", 0, 100, 1, 0, false),
                 dropdown("Channel Mode", "Normal: Low → R, Mid/High → L · Swap: kebalikannya · Mono: L = R setelah crossover",
@@ -250,10 +247,10 @@ public class EqPanel extends ScrollView {
     }
 
     private void buildMixer(LinearLayout col) {
-        col.addView(pane("Master", "mxm", true, cardReset("Master", "freq"),
+        col.addView(pane("Master", "mxm", true, cardReset("Master", "freq", "freqH"),
                 toggle("Crossover aktif", "Strip di bawah bekerja saat Crossover aktif", "enabled", false),
                 toggle("Tone aktif", "Bass → SubBass · Treble → MidHigh", "tnOn", false),
-                slider("Frekuensi crossover", "Batas SubBass / MidHigh", "freq", 40, 500, 5, 120, false)));
+                freqPair()));
         col.addView(strip(0, "SubBass", "L"));
         col.addView(strip(1, "MidHigh", "H"));
         final android.widget.TextView st = new android.widget.TextView(col.getContext());
@@ -269,6 +266,45 @@ public class EqPanel extends ScrollView {
         more.setGravity(Gravity.CENTER); more.setPadding(0, dp(18), 0, dp(18));
         more.setOnClickListener(v -> cx.startActivity(new android.content.Intent(cx, com.rta.stereo.RtaActivity.class)));
         col.addView(more);
+    }
+
+    private View freqPair() {
+        LinearLayout box = new LinearLayout(cx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        String[] names = {"SubBass · kanal R", "MidHigh · kanal L", "Balance"};
+        String[] keys = {"freq", "freqH", null};
+        final TextView[] t = new TextView[3];
+        final android.widget.SeekBar[] s = new android.widget.SeekBar[3];
+        final boolean[] held = new boolean[3];
+        final Runnable show = () -> {
+            SysBal.refresh(cx);
+            for (int i = 0; i < 3; i++) {
+                float v = i == 2 ? SysBal.get() : Eq.f(cx, keys[i], Eq.f(cx, "freq", 120));
+                if (!held[i]) s[i].setProgress((int) Math.round(i == 2 ? v + 100 : Math.cbrt(v / 25000.0) * 1000));
+                t[i].setText(names[i] + ": " + Math.round(v) + (i == 2 ? " %" : " Hz"));
+            }
+        };
+        for (int i = 0; i < 3; i++) {
+            final int k = i;
+            t[i] = label("", 15);
+            s[i] = new android.widget.SeekBar(cx);
+            s[i].setMax(k == 2 ? 200 : 1000);
+            if (k == 1) s[i].setScaleX(-1f);
+            s[i].setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+                public void onProgressChanged(android.widget.SeekBar b, int p, boolean user) {
+                    if (!user) return;
+                    if (k == 2) SysBal.set(p - 100);
+                    else Eq.setF(cx, keys[k], Math.round(25000 * Math.pow(p / 1000.0, 3)));
+                    show.run();
+                }
+                public void onStartTrackingTouch(android.widget.SeekBar b) { held[k] = true; }
+                public void onStopTrackingTouch(android.widget.SeekBar b) { held[k] = false; }
+            });
+            box.addView(t[i]);
+            box.addView(s[i], new LinearLayout.LayoutParams(-1, dp(44)));
+        }
+        box.post(new Runnable() { public void run() { show.run(); box.postDelayed(this, 500); } });
+        return box;
     }
 
     private View strip(int i, String name, String k) {
@@ -288,7 +324,8 @@ public class EqPanel extends ScrollView {
         v.add(toggle("Kompresor", "Meratakan puncak jalur ini", "mxCmp" + k, false));
         v.add(row2(knob("Threshold", "mxThr" + k, -30, 0, 1, -12, false, 84), knob("Ratio", "mxRat" + k, 1, 8, 0.5f, 3, false, 84)));
         if (!high) {
-            java.util.Collections.addAll(keys, "punch", "guardDb", "lowCut");
+            java.util.Collections.addAll(keys, "punch", "guardDb", "safeLim", "lowCut");
+            v.add(toggle("Limiter SubBass", "Menjaga SubBass tidak pecah. MidHigh tidak pernah dilimit", "safeLim", true));
             v.add(slider("Hentakan Bass", "Hanya awal pukulan yang diangkat · 0 = mati", "punch", 0, 100, 5, 60, false));
             v.add(slider("Penjaga sub", "Di bawah 45 Hz ditahan halus saat lebih keras dari ini · 0 = mati", "guardDb", -24, 0, 1, -8, false));
             v.add(slider("Potong bawah", "Opsional · Mati = semua frekuensi lewat", "lowCut", 0, 60, 1, 0, false));

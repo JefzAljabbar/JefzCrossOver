@@ -48,8 +48,8 @@ final class RtaCard extends LinearLayout {
         }
         boolean on = Rta.on(cx) && Rta.master(cx);
         addView(text(on ? "RTA ON" : "RTA OFF", on, () -> { if (!on) Rta.masterOn(cx); Rta.power(cx, !on); Eq.sync(cx); reload(); all.run(); }));
-        String[] names = {"Vocal", "SubBass", "PreAmp", "Gain", "Balance"};
-        int[] min = {-24, -24, -60, -60, -24}, max = {24, 24, 20, 20, 24};
+        String[] names = {"Vocal", "SubBass", "PreAmp", "Gain"};
+        int[] min = {-24, -24, -60, -60}, max = {24, 24, 20, 20};
         for (int i = 0; i < names.length; i++) {
             final int k = i;
             TextView label = text("", false, null);

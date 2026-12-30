@@ -887,7 +887,7 @@ fun ToneTab() {
             SecHdr("PreAmp · Balance · Gain", "level") { resetLevel() }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
                 KnobCell("PreAmp", Model.pre, -24f, 24f, "dB", ll, ls, Modifier.weight(1f)) { Model.pre = it; Eq.request() }
-                KnobCell(if (Model.stereo) "Balance" else "Balance (mono)", Model.balance, -100f, 100f, "%", ll || !Model.stereo, ls, Modifier.weight(1f)) { Model.balance = it; Eq.request() }
+                KnobCell(if (Model.stereo) "Balance" else "Balance (mono)", com.jefz.yt.SysBal.get(), -100f, 100f, "%", ll || !Model.stereo, ls, Modifier.weight(1f)) { com.jefz.yt.SysBal.set(it); Eq.request() }
                 KnobCell("Gain", Model.gain, -24f, 24f, "dB", ll, ls, Modifier.weight(1f)) { Model.gain = it; Eq.request() }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -1,5 +1,5 @@
 (function(){if(window.jzEq)return;
-var S={satOn:false,drive:3,enabled:false,chMode:0,freq:120,lowDb:0,highDb:0,lowCut:0,guardDb:-8,punch:60,safeLim:true,leak:0,
+var S={freqH:120,satOn:false,drive:3,enabled:false,chMode:0,freq:120,lowDb:0,highDb:0,lowCut:0,guardDb:-8,punch:60,safeLim:true,leak:0,
   rvOn:false,rvRoom:0,rvHf:0,rvDecay:1651,rvRatio:0.97,rvLevel:13,rvDiff:0,rvDens:100,sharp:false,
   tnOn:false,mxMuteL:false,mxMuteH:false,mxSoloL:false,mxSoloH:false,mxInvL:false,mxInvH:false,mxDlyL:0,mxDlyH:0,mxCmpL:false,mxCmpH:false,mxThrL:-12,mxThrH:-12,mxRatL:3,mxRatH:3,mxMkL:0,mxMkH:0,mxDs:false,mxDsF:6500,mxDsT:-30,mxDsR:6,paBass:0,paTreble:0,tnBassF:90,tnTrebleF:10000,paBassQ:0.8,paTrebleQ:0.6};
 // Setelan terakhir disimpan di halaman, supaya WebView/halaman baru langsung memakai nilai yang benar.
@@ -484,8 +484,8 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
   }
   // ---- FIR tajam: dibangun ulang (dengan crossfade) saat frekuensi berubah ----
   function firBuild() {
-    var ctx = A.ctx, fs = ctx.sampleRate, fc = S.freq;
-    var k = firKernels(fc, fs, firWidth(fc), FIR_ATT, FIR_MAXTAPS);
+    var ctx = A.ctx, fs = ctx.sampleRate, fc = Math.max(10, S.freq), fh = Math.max(10, S.freqH), w = firWidth(Math.min(fc, fh));
+    var k = firKernels(fc, fs, w, FIR_ATT, FIR_MAXTAPS), kh = firKernels(fh, fs, w, FIR_ATT, FIR_MAXTAPS);
     function conv(kern) {
       var c = ctx.createConvolver();
       c.normalize = false;                         // harus sebelum buffer: tanpa normalisasi gain
@@ -495,14 +495,14 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
       c.buffer = b;
       return c;
     }
-    var lc = conv(k.low), hc = conv(k.high), lg = ctx.createGain(), hg = ctx.createGain();
+    var lc = conv(k.low), hc = conv(kh.high), lg = ctx.createGain(), hg = ctx.createGain();
     A.split.connect(lc); A.split.connect(hc);
     lc.connect(lg); hc.connect(hg);
     lg.connect(A.lowG); hg.connect(A.highG);
     var t = ctx.currentTime;
     lg.gain.setValueAtTime(0, t); hg.gain.setValueAtTime(0, t);
     lg.gain.linearRampToValueAtTime(1, t + 0.06); hg.gain.linearRampToValueAtTime(1, t + 0.06);
-    return { key: fc + '@' + fs, lc: lc, hc: hc, lg: lg, hg: hg };
+    return { key: S.freq + '/' + S.freqH + '@' + fs, lc: lc, hc: hc, lg: lg, hg: hg };
   }
   function firRetire(s) {
     if (!s) return;
@@ -517,7 +517,7 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
   }
   function firUpdate() {
     if (!A.ctx || !S.sharp) return;
-    var key = S.freq + '@' + A.ctx.sampleRate;
+    var key = S.freq + '/' + S.freqH + '@' + A.ctx.sampleRate;
     if (A.fir && A.fir.key === key) return;
     clearTimeout(A.firT);
     function go() {
@@ -545,7 +545,8 @@ var A = { ctx: null, mono: null, lp: [], hp: [], lpOut: [], hpOut: [], lowG: nul
   function params() {
     if (!A.ctx) return;
     var t = A.ctx.currentTime;
-    A.lp.concat(A.hp, A.lpOut, A.hpOut).forEach(function (n) { n.frequency.setTargetAtTime(S.freq, t, 0.02); });
+    A.lp.concat(A.lpOut).forEach(function (n) { n.frequency.setTargetAtTime(S.freq, t, 0.02); });
+    A.hp.concat(A.hpOut).forEach(function (n) { n.frequency.setTargetAtTime(S.freqH, t, 0.02); });
     var k = Math.max(0, Math.min(1, S.leak / 100)); // 0 = anti bocor, 1 = mono (L = R)
     A.lowX.gain.setTargetAtTime(k, t, 0.02); A.highX.gain.setTargetAtTime(k, t, 0.02);
     applyMode();

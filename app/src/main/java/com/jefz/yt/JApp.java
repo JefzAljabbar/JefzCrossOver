@@ -40,6 +40,7 @@ public class JApp extends Application {
             if (PlayerHolder.player != null) PlayerHolder.player.pause();
             stopService(new android.content.Intent(this, PlaybackService.class));
         });
+        SysBal.refresh(this);
         Fx.apply(this);
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             private final Map<Activity, String> seen = new WeakHashMap<>();

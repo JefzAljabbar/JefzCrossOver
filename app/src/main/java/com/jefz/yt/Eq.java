@@ -64,7 +64,7 @@ final class Eq {
     static String json(Context c) {
         try {
             return new JSONObject().put("satOn", b(c, "master", false) && b(c, "satOn", false)).put("drive", f(c, "drive", 3)).put("enabled", b(c, "master", false) && b(c, "enabled", false)).put("chMode", chMode(c))
-                    .put("freq", f(c, "freq", 120)).put("lowDb", f(c, "lowDb", 0)).put("highDb", f(c, "highDb", 0))
+                    .put("freq", f(c, "freq", 120)).put("freqH", f(c, "freqH", f(c, "freq", 120))).put("lowDb", f(c, "lowDb", 0)).put("highDb", f(c, "highDb", 0))
                     .put("mxMuteL", b(c, "mxMuteL", false)).put("mxSoloL", b(c, "mxSoloL", false)).put("mxInvL", b(c, "mxInvL", false)).put("mxCmpL", b(c, "mxCmpL", false))
                     .put("mxDlyL", f(c, "mxDlyL", 0)).put("mxThrL", f(c, "mxThrL", -12)).put("mxRatL", f(c, "mxRatL", 3)).put("mxMkL", f(c, "mxMkL", 0))
                     .put("mxMuteH", b(c, "mxMuteH", false)).put("mxSoloH", b(c, "mxSoloH", false)).put("mxInvH", b(c, "mxInvH", false)).put("mxCmpH", b(c, "mxCmpH", false))
