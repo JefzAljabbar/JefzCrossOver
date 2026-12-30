@@ -272,39 +272,60 @@ public class EqPanel extends ScrollView {
         LinearLayout box = new LinearLayout(cx);
         box.setOrientation(LinearLayout.VERTICAL);
         String[] names = {"SubBass · kanal R", "MidHigh · kanal L", "Balance"};
-        String[] keys = {"freq", "freqH", null};
+        String[] subs = {"0 Hz → 25 kHz", "25 kHz → 0 Hz", "Kiri ↔ kanan"};
         final TextView[] t = new TextView[3];
-        final android.widget.SeekBar[] s = new android.widget.SeekBar[3];
+        final SeekBar[] s = new SeekBar[3];
         final boolean[] held = new boolean[3];
         final Runnable show = () -> {
             SysBal.refresh(cx);
             for (int i = 0; i < 3; i++) {
-                float v = i == 2 ? SysBal.get() : Eq.f(cx, keys[i], Eq.f(cx, "freq", 120));
-                if (!held[i]) s[i].setProgress((int) Math.round(i == 2 ? v + 100 : Math.cbrt(v / 25000.0) * 1000));
-                t[i].setText(names[i] + ": " + Math.round(v) + (i == 2 ? " %" : " Hz"));
+                float v = i == 2 ? SysBal.get() : Eq.f(cx, i == 0 ? "freq" : "freqH", Eq.f(cx, "freq", 120));
+                if (!held[i]) s[i].setProgress(freqPos(i, v));
+                t[i].setText(i == 2 ? Math.round(v) + " %" : v >= 1000 ? String.format(java.util.Locale.US, "%.1f kHz", v / 1000) : Math.round(v) + " Hz");
             }
         };
         for (int i = 0; i < 3; i++) {
             final int k = i;
+            LinearLayout row = new LinearLayout(cx);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(0, dp(8), 0, dp(4));
+            LinearLayout top = new LinearLayout(cx);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout tx = new LinearLayout(cx);
+            tx.setOrientation(LinearLayout.VERTICAL);
+            tx.addView(label(names[i], 16)); tx.addView(label(subs[i], 12));
+            top.addView(tx, new LinearLayout.LayoutParams(0, -2, 1f));
             t[i] = label("", 15);
-            s[i] = new android.widget.SeekBar(cx);
+            top.addView(t[i]);
+            row.addView(top);
+            s[i] = bar();
             s[i].setMax(k == 2 ? 200 : 1000);
-            if (k == 1) s[i].setScaleX(-1f);
-            s[i].setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
-                public void onProgressChanged(android.widget.SeekBar b, int p, boolean user) {
+            ((GlossBar) s[i]).reset = freqPos(k, k == 2 ? 0 : 120);
+            s[i].setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                public void onProgressChanged(SeekBar b, int p, boolean user) {
                     if (!user) return;
                     if (k == 2) SysBal.set(p - 100);
-                    else Eq.setF(cx, keys[k], Math.round(25000 * Math.pow(p / 1000.0, 3)));
+                    else {
+                        double x = (k == 0 ? p : 1000 - p) / 1000.0;
+                        Eq.setF(cx, k == 0 ? "freq" : "freqH", Math.round(25000 * x * x * x));
+                    }
                     show.run();
                 }
-                public void onStartTrackingTouch(android.widget.SeekBar b) { held[k] = true; }
-                public void onStopTrackingTouch(android.widget.SeekBar b) { held[k] = false; }
+                public void onStartTrackingTouch(SeekBar b) { held[k] = true; }
+                public void onStopTrackingTouch(SeekBar b) { held[k] = false; }
             });
-            box.addView(t[i]);
-            box.addView(s[i], new LinearLayout.LayoutParams(-1, dp(44)));
+            row.addView(s[i], new LinearLayout.LayoutParams(-1, -2));
+            box.addView(row);
         }
         box.post(new Runnable() { public void run() { show.run(); box.postDelayed(this, 500); } });
         return box;
+    }
+
+    /** Posisi slider: kanal R 0 Hz di kiri, kanal L 25 kHz di kiri; skala melengkung agar bass mudah diatur. */
+    private static int freqPos(int i, float v) {
+        if (i == 2) return Math.round(v) + 100;
+        int p = (int) Math.round(Math.cbrt(v / 25000.0) * 1000);
+        return i == 0 ? p : 1000 - p;
     }
 
     private View strip(int i, String name, String k) {
